@@ -1,0 +1,6 @@
+{
+  "name": "0.6.4-stable",
+  "mos-api": "d4455cf3b75488b39503f78ebc00db6baab71793",
+  "mos-rootfs": "a4f919d2717517fbcfdf533b0fd779751ce09845",
+  "kernel": "6.18.66-mos"
+}

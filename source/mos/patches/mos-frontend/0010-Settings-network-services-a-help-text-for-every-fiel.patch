@@ -1,0 +1,292 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:27:16 +0200
+Subject: [PATCH] Settings, network services: a help text for every field
+
+---
+ src/locales/en.json                       |  21 +++
+ src/views/mosSettings/networkServices.vue | 185 +++++++++++++---------
+ 2 files changed, 133 insertions(+), 73 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index aea686e..481155a 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -2025,6 +2025,27 @@
+       "https_proxy": "The proxy for HTTPS, often the same address as above. Empty: none. Takes effect after a restart.",
+       "ftp_proxy": "The proxy for FTP. Empty: none. Takes effect after a restart.",
+       "no_proxy": "Hosts reached without the proxy, separated by commas. Example: localhost,127.0.0.1,.local. Takes effect after a restart."
++    },
++    "network": {
++      "ssh": "A command line on the server from another computer (SSH, port 22). Default: on. Turn it off if you only use this web interface.",
++      "nfs": "Offers folders to Linux and Unix computers over NFS. Which folders is set per share on the Shares page. Default: off.",
++      "remote_mounting": "Lets the server use folders of other servers (SMB or NFS), set up under Remote mounting. Switching off unmounts them all. Default: off.",
++      "nut": "Watches a UPS (battery backup) and can shut the server down when its battery runs low. Set it up under Settings, NUT. Default: off.",
++      "dnsmasq": "Starts the system-wide dnsmasq, a small DNS and DHCP server. MOS has no page to set it up: leave it off unless you configured it yourself. A second DHCP server in a network causes trouble. Default: off.",
++      "rsyncd": "Lets other machines copy files to and from this server with rsync, for example for backups. What they may reach is set under Settings, Rsync. Default: off.",
++      "samba": "Offers shared folders to Windows, Mac and Linux computers over SMB. Which folders is set on the Shares page. Default: off.",
++      "localmaster": "Lets this server keep the list of computers of the workgroup, which older Windows network browsing uses. Leave it off unless that list is unreliable. Default: off.",
++      "discovery": "Announces the server, so it shows up by itself in the network view of Windows and other computers. Without it you still reach it by name or address. Default: off.",
++      "workgroup": "Windows workgroup name. Use the same as on your computers. Default: WORKGROUP.",
++      "tailscale": "A private network (VPN) from the Tailscale service, to reach the server from elsewhere. Needs an account; log in with the button below after saving. On first use the program is downloaded. Default: off.",
++      "tailscale_update": "When Tailscale starts, a newer version is downloaded and used if there is one. Off: the downloaded version is kept. Default: off.",
++      "tailscale_web": "Tailscale's own small web page for this device, served on the address and port below. Default: off.",
++      "tailscale_address": "The address of the server that Tailscale's web page answers on. 0.0.0.0, the default, means all.",
++      "tailscale_port": "Port of Tailscale's web page. Default: 8088. Example: http://server:8088.",
++      "tailscale_params": "Extra options added to the start of the tailscaled program, for special cases. Empty, the default, is right for most.",
++      "netbird": "A private network (VPN) with NetBird, to reach the server from elsewhere. Needs an account or your own NetBird server; log in with the button below after saving. On first use the program is downloaded. Default: off.",
++      "netbird_update": "When NetBird starts, a newer version is downloaded and used if there is one. Off: the downloaded version is kept. Default: off.",
++      "netbird_params": "Extra options added to the start of the NetBird service, for special cases. Empty, the default, is right for most."
+     }
+   }
+ }
+diff --git a/src/views/mosSettings/networkServices.vue b/src/views/mosSettings/networkServices.vue
+index 92da630..9a752e7 100644
+--- a/src/views/mosSettings/networkServices.vue
++++ b/src/views/mosSettings/networkServices.vue
+@@ -17,44 +17,64 @@
+           <v-card-text>
+             <v-row no-gutters>
+               <v-col cols="12" md="6">
+-                <v-switch :label="$t('ssh')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.ssh.enabled"></v-switch>
+-                <v-switch :label="$t('nfs')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.nfs.enabled"></v-switch>
+-                <v-switch :label="$t('remote mounting')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.remote_mounting.enabled"></v-switch>
++                <helpTip :text="$t('helpText.network.ssh')" inline>
++                  <v-switch :label="$t('ssh')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.ssh.enabled"></v-switch>
++                </helpTip>
++                <helpTip :text="$t('helpText.network.nfs')" inline>
++                  <v-switch :label="$t('nfs')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.nfs.enabled"></v-switch>
++                </helpTip>
++                <helpTip :text="$t('helpText.network.remote_mounting')" inline>
++                  <v-switch :label="$t('remote mounting')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.remote_mounting.enabled"></v-switch>
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="6">
+-                <v-switch :label="$t('nut')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.nut.enabled"></v-switch>
+-                <v-switch :label="$t('dnsmasq')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.dnsmasq.enabled"></v-switch>
+-                <v-switch :label="$t('rsync daemon')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.rsync_daemon.enabled"></v-switch>
++                <helpTip :text="$t('helpText.network.nut')" inline>
++                  <v-switch :label="$t('nut')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.nut.enabled"></v-switch>
++                </helpTip>
++                <helpTip :text="$t('helpText.network.dnsmasq')" inline>
++                  <v-switch :label="$t('dnsmasq')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.dnsmasq.enabled"></v-switch>
++                </helpTip>
++                <helpTip :text="$t('helpText.network.rsyncd')" inline>
++                  <v-switch :label="$t('rsync daemon')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.rsync_daemon.enabled"></v-switch>
++                </helpTip>
+               </v-col>
+             </v-row>
+             <v-divider class="my-4"></v-divider>
+             <span class="text-title-medium font-weight-medium">{{ $t('samba') }}</span>
+             <v-row no-gutters class="pt-2 pb-2">
+               <v-col cols="12" md="6">
+-                <v-switch :label="$t('samba')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.samba.enabled"></v-switch>
+-                <v-switch
+-                  :label="$t('localmaster')"
+-                  :disabled="!settingsNetwork.samba.enabled"
+-                  color="green"
+-                  inset
+-                  hide-details="auto"
+-                  density="compact"
+-                  v-model="settingsNetwork.samba.localmaster"
+-                ></v-switch>
++                <helpTip :text="$t('helpText.network.samba')" inline>
++                  <v-switch :label="$t('samba')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.samba.enabled"></v-switch>
++                </helpTip>
++                <helpTip :text="$t('helpText.network.localmaster')" inline>
++                  <v-switch
++                    :label="$t('localmaster')"
++                    :disabled="!settingsNetwork.samba.enabled"
++                    color="green"
++                    inset
++                    hide-details="auto"
++                    density="compact"
++                    v-model="settingsNetwork.samba.localmaster"
++                  ></v-switch>
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="6">
+-                <v-switch
+-                  :label="$t('samba discovery')"
+-                  color="green"
+-                  inset
+-                  hide-details="auto"
+-                  density="compact"
+-                  v-model="settingsNetwork.samba_discovery.enabled"
+-                  :disabled="!settingsNetwork.samba.enabled"
+-                ></v-switch>
++                <helpTip :text="$t('helpText.network.discovery')" inline>
++                  <v-switch
++                    :label="$t('samba discovery')"
++                    color="green"
++                    inset
++                    hide-details="auto"
++                    density="compact"
++                    v-model="settingsNetwork.samba_discovery.enabled"
++                    :disabled="!settingsNetwork.samba.enabled"
++                  ></v-switch>
++                </helpTip>
+               </v-col>
+             </v-row>
+-            <v-text-field class="mt-2" :label="$t('workgroup')" color="green" inset hide-details="auto" v-model="settingsNetwork.samba.workgroup"></v-text-field>
++            <helpTip :text="$t('helpText.network.workgroup')">
++              <v-text-field class="mt-2" :label="$t('workgroup')" color="green" inset hide-details="auto" v-model="settingsNetwork.samba.workgroup"></v-text-field>
++            </helpTip>
+             <v-btn v-if="settingsNetwork.samba.enabled" class="mt-3" color="secondary" variant="outlined" size="small" @click="openSambaConfigDialog">
+               <v-icon class="mr-2">mdi-file-cog</v-icon>
+               {{ $t('edit extra configuration') }}
+@@ -64,59 +84,69 @@
+             <v-chip size="small" v-if="settingsNetwork.tailscale.online" color="green">{{ $t('online') }}</v-chip>
+             <v-row no-gutters class="pt-2 pb-2">
+               <v-col cols="12" md="6">
+-                <v-switch
+-                  :label="$t('tailscale')"
+-                  color="green"
+-                  inset
+-                  hide-details="auto"
+-                  density="compact"
+-                  v-model="settingsNetwork.tailscale.enabled"
+-                  @change="onTailscaleEnabledChange(settingsNetwork.tailscale.enabled)"
+-                ></v-switch>
++                <helpTip :text="$t('helpText.network.tailscale')" inline>
++                  <v-switch
++                    :label="$t('tailscale')"
++                    color="green"
++                    inset
++                    hide-details="auto"
++                    density="compact"
++                    v-model="settingsNetwork.tailscale.enabled"
++                    @change="onTailscaleEnabledChange(settingsNetwork.tailscale.enabled)"
++                  ></v-switch>
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="6">
+-                <v-switch
+-                  :label="$t('tailscale update check')"
+-                  color="green"
+-                  inset
+-                  hide-details="auto"
+-                  density="compact"
+-                  v-model="settingsNetwork.tailscale.update_check"
+-                  :readonly="!settingsNetwork.tailscale.enabled"
+-                ></v-switch>
++                <helpTip :text="$t('helpText.network.tailscale_update')" inline>
++                  <v-switch
++                    :label="$t('tailscale update check')"
++                    color="green"
++                    inset
++                    hide-details="auto"
++                    density="compact"
++                    v-model="settingsNetwork.tailscale.update_check"
++                    :readonly="!settingsNetwork.tailscale.enabled"
++                  ></v-switch>
++                </helpTip>
+               </v-col>
+             </v-row>
+             <v-row no-gutters class="pt-2 pb-2 align-center tailscale-web-row">
+               <v-col cols="12" md="3" class="tailscale-web-col tailscale-switch-col">
+-                <v-switch
+-                  :label="$t('tailscale web')"
+-                  color="green"
+-                  inset
+-                  hide-details="auto"
+-                  density="compact"
+-                  v-model="settingsNetwork.tailscale.web.enabled"
+-                  :readonly="!settingsNetwork.tailscale.enabled"
+-                ></v-switch>
++                <helpTip :text="$t('helpText.network.tailscale_web')" inline>
++                  <v-switch
++                    :label="$t('tailscale web')"
++                    color="green"
++                    inset
++                    hide-details="auto"
++                    density="compact"
++                    v-model="settingsNetwork.tailscale.web.enabled"
++                    :readonly="!settingsNetwork.tailscale.enabled"
++                  ></v-switch>
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="4" class="tailscale-web-col tailscale-address-col">
+-                <v-text-field
+-                  :label="$t('tailscale web address')"
+-                  color="green"
+-                  inset
+-                  hide-details="auto"
+-                  v-model="settingsNetwork.tailscale.web.address"
+-                  :disabled="!settingsNetwork.tailscale.web.enabled"
+-                ></v-text-field>
++                <helpTip :text="$t('helpText.network.tailscale_address')">
++                  <v-text-field
++                    :label="$t('tailscale web address')"
++                    color="green"
++                    inset
++                    hide-details="auto"
++                    v-model="settingsNetwork.tailscale.web.address"
++                    :disabled="!settingsNetwork.tailscale.web.enabled"
++                  ></v-text-field>
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="2" class="tailscale-web-col tailscale-port-col">
+-                <v-text-field
+-                  :label="$t('tailscale web port')"
+-                  color="green"
+-                  inset
+-                  hide-details="auto"
+-                  v-model="settingsNetwork.tailscale.web.port"
+-                  :disabled="!settingsNetwork.tailscale.web.enabled"
+-                ></v-text-field>
++                <helpTip :text="$t('helpText.network.tailscale_port')">
++                  <v-text-field
++                    :label="$t('tailscale web port')"
++                    color="green"
++                    inset
++                    hide-details="auto"
++                    v-model="settingsNetwork.tailscale.web.port"
++                    :disabled="!settingsNetwork.tailscale.web.enabled"
++                  ></v-text-field>
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="3" class="tailscale-web-col tailscale-button-col">
+                 <v-btn variant="text" size="small" class="tailscale-open-btn" style="color: green" @click="openTailscaleWeb()" :disabled="!settingsNetwork.tailscale.web.enabled">
+@@ -125,7 +155,9 @@
+                 </v-btn>
+               </v-col>
+             </v-row>
+-            <v-text-field class="mt-2" :label="$t('tailscale params')" v-model="settingsNetwork.tailscale.tailscaled_params"></v-text-field>
++            <helpTip :text="$t('helpText.network.tailscale_params')">
++              <v-text-field class="mt-2" :label="$t('tailscale params')" v-model="settingsNetwork.tailscale.tailscaled_params"></v-text-field>
++            </helpTip>
+             <v-btn
+               v-if="apiSettingsNetwork && apiSettingsNetwork.tailscale.enabled && !settingsNetwork.tailscale.online"
+               variant="text"
+@@ -157,13 +189,19 @@
+             <v-chip size="small" v-if="settingsNetwork.netbird.online" color="green">{{ $t('online') }}</v-chip>
+             <v-row no-gutters class="pt-2 pb-2">
+               <v-col cols="12" md="6">
+-                <v-switch :label="$t('netbird')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.netbird.enabled"></v-switch>
++                <helpTip :text="$t('helpText.network.netbird')" inline>
++                  <v-switch :label="$t('netbird')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.netbird.enabled"></v-switch>
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="6">
+-                <v-switch :label="$t('netbird update check')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.netbird.update_check"></v-switch>
++                <helpTip :text="$t('helpText.network.netbird_update')" inline>
++                  <v-switch :label="$t('netbird update check')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.netbird.update_check"></v-switch>
++                </helpTip>
+               </v-col>
+             </v-row>
+-            <v-text-field class="mt-2" :label="$t('netbird service params')" v-model="settingsNetwork.netbird.netbird_service_params"></v-text-field>
++            <helpTip :text="$t('helpText.network.netbird_params')">
++              <v-text-field class="mt-2" :label="$t('netbird service params')" v-model="settingsNetwork.netbird.netbird_service_params"></v-text-field>
++            </helpTip>
+             <v-btn
+               v-if="apiSettingsNetwork && apiSettingsNetwork.netbird.enabled && !settingsNetwork.netbird.online"
+               variant="text"
+@@ -273,6 +311,7 @@ import { useTheme } from 'vuetify';
+ import { EditorView, basicSetup } from 'codemirror';
+ import { EditorState } from '@codemirror/state';
+ import { oneDark } from '@codemirror/theme-one-dark';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const { t } = useI18n();

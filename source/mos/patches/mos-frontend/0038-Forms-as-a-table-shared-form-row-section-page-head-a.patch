@@ -1,0 +1,567 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 09:12:08 +0200
+Subject: [PATCH] Forms as a table: shared form row, section, page head and
+ apply bar
+
+Parts for forms: the name beside the field, the help button with the name, one bar with Apply and
+Discard at the end of the form (there only after a change, says what applying restarts, asks before
+the page is left). No page uses them yet.
+---
+ src/components/form/applyBar.vue    |  75 ++++++++++++++++
+ src/components/form/formPage.vue    |  31 +++++++
+ src/components/form/formRow.vue     |  36 ++++++++
+ src/components/form/formSection.vue |  34 ++++++++
+ src/components/form/pageHead.vue    |  13 +++
+ src/components/helpTip.vue          |  20 +++--
+ src/composables/useFormState.js     |  84 ++++++++++++++++++
+ src/locales/en.json                 |  15 +++-
+ src/main.js                         |   1 +
+ src/styles/form.css                 | 131 ++++++++++++++++++++++++++++
+ 10 files changed, 432 insertions(+), 8 deletions(-)
+ create mode 100644 src/components/form/applyBar.vue
+ create mode 100644 src/components/form/formPage.vue
+ create mode 100644 src/components/form/formRow.vue
+ create mode 100644 src/components/form/formSection.vue
+ create mode 100644 src/components/form/pageHead.vue
+ create mode 100644 src/composables/useFormState.js
+ create mode 100644 src/styles/form.css
+
+diff --git a/src/components/form/applyBar.vue b/src/components/form/applyBar.vue
+new file mode 100644
+index 0000000..582ed89
+--- /dev/null
++++ b/src/components/form/applyBar.vue
+@@ -0,0 +1,75 @@
++<!-- Apply, at the end of the form it belongs to and in view while scrolling. It is there only
++     when something changed (or always for a form that creates something), says what changed and
++     what applying does beyond saving, and asks before the page is left with changes.
++     The room for it is always kept, so nothing moves when it appears. -->
++<template>
++  <div class="apply-slot">
++    <div class="apply-bar" :class="{ 'apply-bar--idle': !visible }" role="region" :aria-label="$t('form.apply_region')">
++      <div class="apply-bar__text" role="status">
++        <template v-if="count && !leaveText">
++          <strong>{{ count === 1 ? $t('form.one_change') : $t('form.changes', { count }) }}</strong>
++          {{ names }}
++        </template>
++        <span v-for="effect in effects" :key="effect" class="apply-bar__effect">
++          <v-icon icon="mdi-alert-circle-outline" size="16" /> {{ effect }}
++        </span>
++      </div>
++      <div class="apply-bar__buttons">
++        <v-btn variant="text" :disabled="!count" @click="form.discard()">{{ $t('form.discard') }}</v-btn>
++        <v-btn color="primary" variant="flat" @click="$emit('apply')">{{ applyLabel || $t('form.apply') }}</v-btn>
++      </div>
++    </div>
++  </div>
++
++  <v-dialog v-model="asking" max-width="440" @after-leave="answer(false)">
++    <v-card :title="$t('form.leave_title')">
++      <v-card-text>{{ leaveText || `${count === 1 ? $t('form.one_change') : $t('form.changes', { count })} ${names}` }}</v-card-text>
++      <v-card-actions>
++        <v-spacer />
++        <v-btn @click="answer(false)">{{ $t('form.stay') }}</v-btn>
++        <v-btn color="error" @click="answer(true)">{{ $t('form.leave') }}</v-btn>
++      </v-card-actions>
++    </v-card>
++  </v-dialog>
++</template>
++
++<script setup>
++import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
++import { onBeforeRouteLeave } from 'vue-router';
++
++const props = defineProps({
++  form: { type: Object, required: true },
++  effects: { type: Array, default: () => [] },
++  applyLabel: { type: String, default: '' },
++  always: { type: Boolean, default: false },
++  // A form that creates something: said instead of the list of changes.
++  leaveText: { type: String, default: '' },
++});
++defineEmits(['apply']);
++
++const count = computed(() => props.form.changed.value.length);
++const names = computed(() => {
++  const all = props.form.changed.value;
++  return all.length > 4 ? `${all.slice(0, 4).join(', ')} +${all.length - 4}` : all.join(', ');
++});
++const visible = computed(() => props.always || count.value > 0);
++
++const asking = ref(false);
++let resolve = null;
++const answer = (leave) => {
++  asking.value = false;
++  resolve?.(leave);
++  resolve = null;
++};
++onBeforeRouteLeave(() => {
++  if (!count.value) return true;
++  asking.value = true;
++  return new Promise((r) => (resolve = r));
++});
++
++const warn = (event) => {
++  if (count.value) event.preventDefault();
++};
++onMounted(() => window.addEventListener('beforeunload', warn));
++onBeforeUnmount(() => window.removeEventListener('beforeunload', warn));
++</script>
+diff --git a/src/components/form/formPage.vue b/src/components/form/formPage.vue
+new file mode 100644
+index 0000000..902397b
+--- /dev/null
++++ b/src/components/form/formPage.vue
+@@ -0,0 +1,31 @@
++<!-- A settings page: sections in one column, an index of them on long pages, the apply bar at the end. -->
++<template>
++  <div class="f-page">
++    <pageHead :title="title" back><slot name="head" /></pageHead>
++    <div class="f-body">
++      <nav v-if="sections.length > 3" class="f-index" :aria-label="$t('form.sections')">
++        <a v-for="s in sections" :key="s.id" :href="`#${s.id}`" @click.prevent="go(s.id)">{{ s.title() }}</a>
++      </nav>
++      <div class="f-column">
++        <div class="f-sections"><slot /></div>
++        <slot name="bar" />
++      </div>
++    </div>
++  </div>
++</template>
++
++<script setup>
++import { provide, shallowReactive } from 'vue';
++import pageHead from './pageHead.vue';
++
++defineProps({ title: { type: String, required: true } });
++
++const sections = shallowReactive([]);
++provide('formSections', sections);
++
++const go = (id) => {
++  const el = document.getElementById(id);
++  el.scrollIntoView({ block: 'start' });
++  el.querySelector('h2').focus({ preventScroll: true });
++};
++</script>
+diff --git a/src/components/form/formRow.vue b/src/components/form/formRow.vue
+new file mode 100644
+index 0000000..587dee0
+--- /dev/null
++++ b/src/components/form/formRow.vue
+@@ -0,0 +1,36 @@
++<!-- One setting: its name, its explanation and the field. The field takes its id from the slot:
++       <formRow :label="..." :help="..." path="system.hostname" width="m" v-slot="{ id }">
++         <v-text-field :id="id" v-model="..." />
++       </formRow>
++     width says how long the content is: xs (port, count), s, m, l, full. -->
++<template>
++  <div ref="row" :class="['f-row', `f-w-${width}`, { 'f-row--switch': toggle, 'f-row--changed': form?.isChanged(path) }]">
++    <div class="f-row__name">
++      <label :for="id">{{ label }}</label>
++      <helpTip v-if="help" :text="help" :for="id" />
++      <span v-if="path && form?.isChanged(path)" class="f-row__flag">{{ $t('form.changed') }}</span>
++    </div>
++    <div class="f-row__control"><slot :id="id" /></div>
++  </div>
++</template>
++
++<script setup>
++import { inject, useId, watchEffect } from 'vue';
++import helpTip from '@/components/helpTip.vue';
++import { FORM } from '@/composables/useFormState';
++
++const props = defineProps({
++  label: { type: String, required: true },
++  help: { type: String, default: '' },
++  path: { type: String, default: '' },
++  name: { type: String, default: '' },
++  width: { type: String, default: 'm' },
++  toggle: { type: Boolean, default: false },
++});
++
++const id = `f-${useId()}`;
++const form = inject(FORM, null);
++watchEffect(() => {
++  if (props.path) form?.register(props.path, props.name || props.label);
++});
++</script>
+diff --git a/src/components/form/formSection.vue b/src/components/form/formSection.vue
+new file mode 100644
+index 0000000..1018261
+--- /dev/null
++++ b/src/components/form/formSection.vue
+@@ -0,0 +1,34 @@
++<!-- A group of settings with a heading, one line about it and, for a list, its add button. -->
++<template>
++  <section :id="id" class="f-section" :aria-labelledby="anchor || `${id}-h`">
++    <header class="f-section__head">
++      <div>
++        <div class="f-section__title">
++          <h2 :id="anchor || `${id}-h`" tabindex="-1">{{ title }}</h2>
++          <helpTip v-if="help" :text="help" />
++        </div>
++        <p v-if="intro">{{ intro }}</p>
++      </div>
++      <div v-if="$slots.actions" class="f-section__actions"><slot name="actions" /></div>
++    </header>
++    <div class="f-section__body"><slot /></div>
++  </section>
++</template>
++
++<script setup>
++import { inject, onBeforeUnmount, useId } from 'vue';
++import helpTip from '@/components/helpTip.vue';
++
++const props = defineProps({
++  title: { type: String, required: true },
++  intro: { type: String, default: '' },
++  help: { type: String, default: '' },
++  // Id of the heading, for a link from another page.
++  anchor: { type: String, default: '' },
++});
++const id = `s-${useId()}`;
++const sections = inject('formSections', null);
++const entry = { id, title: () => props.title };
++sections?.push(entry);
++onBeforeUnmount(() => sections?.splice(sections.indexOf(entry), 1));
++</script>
+diff --git a/src/components/form/pageHead.vue b/src/components/form/pageHead.vue
+new file mode 100644
+index 0000000..ef6b1b0
+--- /dev/null
++++ b/src/components/form/pageHead.vue
+@@ -0,0 +1,13 @@
++<!-- Title of a page, with back and, at the right of the title, what acts on the whole page or its list. -->
++<template>
++  <div class="page-head">
++    <v-btn v-if="back" icon="mdi-arrow-left" variant="text" size="small" :aria-label="$t('form.back')" @click="$router.back()" />
++    <span class="page-head__mark" aria-hidden="true"></span>
++    <h1 class="page-head__title">{{ title }}</h1>
++    <div class="page-head__actions"><slot /></div>
++  </div>
++</template>
++
++<script setup>
++defineProps({ title: { type: String, required: true }, back: { type: Boolean, default: false } });
++</script>
+diff --git a/src/components/helpTip.vue b/src/components/helpTip.vue
+index 534d728..3f58f92 100644
+--- a/src/components/helpTip.vue
++++ b/src/components/helpTip.vue
+@@ -23,7 +23,7 @@
+       @keydown.esc="onEscape"
+     >
+       <v-icon icon="mdi-information-outline" size="18" />
+-      <v-tooltip v-model="open" activator="parent" :disabled="helpAll" :open-on-hover="hovers" :open-on-focus="false" :open-on-click="false" location="top" max-width="320">
++      <v-tooltip v-model="open" activator="parent" eager :aria-label="text" :disabled="helpAll" :open-on-hover="hovers" :open-on-focus="false" :open-on-click="false" location="top" max-width="320">
+         {{ text }}
+       </v-tooltip>
+     </v-btn>
+@@ -32,12 +32,14 @@
+ </template>
+ 
+ <script setup>
+-import { onBeforeUnmount, onMounted, ref, useId } from 'vue';
++import { nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue';
+ import { useHelp } from '@/composables/useHelp';
+ 
+-defineProps({
++const props = defineProps({
+   text: { type: String, required: true },
+   inline: { type: Boolean, default: false },
++  // Without content: the id of the field this text explains.
++  for: { type: String, default: '' },
+ });
+ 
+ const id = `help-${useId()}`;
+@@ -65,17 +67,21 @@ const onEscape = (event) => {
+ // again now and then, so the id is added again when it is gone.
+ let observer = null;
+ const describe = () => {
+-  field.value.querySelectorAll('input:not([type="hidden"]), textarea').forEach((input) => {
++  const found = field.value ? field.value.querySelectorAll('input:not([type="hidden"]), textarea') : [document.getElementById(props.for)].filter(Boolean);
++  found.forEach((input) => {
+     const ids = (input.getAttribute('aria-describedby') || '').split(' ').filter(Boolean);
+     if (!ids.includes(id)) input.setAttribute('aria-describedby', [...ids, id].join(' '));
+   });
+ };
+ 
+-onMounted(() => {
+-  if (!field.value) return;
++// the field named by 'for' is rendered after this button
++onMounted(async () => {
++  await nextTick();
++  const target = field.value || document.getElementById(props.for)?.closest('.v-input');
++  if (!target) return;
+   describe();
+   observer = new MutationObserver(describe);
+-  observer.observe(field.value, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-describedby'] });
++  observer.observe(target, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-describedby'] });
+ });
+ onBeforeUnmount(() => observer?.disconnect());
+ </script>
+diff --git a/src/composables/useFormState.js b/src/composables/useFormState.js
+new file mode 100644
+index 0000000..0918280
+--- /dev/null
++++ b/src/composables/useFormState.js
+@@ -0,0 +1,84 @@
++// What the person changed on a settings page and has not applied yet.
++//
++//   const form = useFormState({ get: () => ({ system: a.value, proxies: b.value }),
++//                               set: (key, value) => { ... } });
++//   form.commit('system')   // after loading or saving: this is what the server has
++//
++// form.changes lists the changed paths ('system.webui.ports.http'), form.changed the
++// names to show for them. formRow registers its name and marks itself when its path changed.
++import { computed, provide, reactive, ref } from 'vue';
++
++export const FORM = Symbol('formState');
++
++const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
++const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
++// A number field gives text back: 80 and "80" are the same value, and so are '', null and a missing one.
++const text = (v) => (v === null || v === undefined ? '' : String(v));
++// Lists of numbers come from checkboxes, where the order says nothing.
++const list = (v) => JSON.stringify(v.every((x) => typeof x === 'number') ? [...v].sort((a, b) => a - b) : v);
++
++const diff = (a, b, path, out) => {
++  if (isObject(a) || isObject(b)) {
++    new Set([...Object.keys(a || {}), ...Object.keys(b || {})]).forEach((k) => diff(a?.[k], b?.[k], path ? `${path}.${k}` : k, out));
++  } else if (Array.isArray(a) || Array.isArray(b)) {
++    if (list(a || []) !== list(b || [])) out.push(path);
++  } else if (text(a) !== text(b)) {
++    out.push(path);
++  }
++  return out;
++};
++
++// names: { path prefix: text or function }, or a function that returns one, for what has no formRow.
++// flags: false for a form that creates something, where marking every filled field says nothing.
++export function useFormState({ get, set, names = {}, flags = true }) {
++  const baseline = ref({});
++  const registered = reactive({});
++
++  // Without a key: everything. A dotted key ('providers.ntfy') commits that part only, for
++  // something that was saved or removed on its own while other changes still wait.
++  const commit = (key) => {
++    const now = get();
++    if (!key?.includes('.')) {
++      (key ? [key] : Object.keys(now)).forEach((k) => (baseline.value[k] = clone(now[k])));
++      return;
++    }
++    const parts = key.split('.');
++    const last = parts.pop();
++    const from = parts.reduce((o, p) => o?.[p], now);
++    const to = parts.reduce((o, p) => (o[p] ??= {}), baseline.value);
++    if (from?.[last] === undefined) delete to[last];
++    else to[last] = clone(from[last]);
++  };
++
++  const changes = computed(() => {
++    const now = get();
++    return Object.keys(baseline.value).flatMap((k) => diff(baseline.value[k], now[k], k, []));
++  });
++
++  const under = (path, prefix) => path === prefix || path.startsWith(`${prefix}.`);
++
++  const changed = computed(() => {
++    const all = { ...registered, ...(typeof names === 'function' ? names() : names) };
++    const found = changes.value.map((path) => {
++      const key = Object.keys(all)
++        .filter((p) => under(path, p))
++        .sort((a, b) => b.length - a.length)[0];
++      const name = key ? all[key] : path;
++      return typeof name === 'function' ? name() : name;
++    });
++    return [...new Set(found)];
++  });
++
++  const discard = () => Object.keys(baseline.value).forEach((k) => set(k, clone(baseline.value[k])));
++
++  const state = {
++    commit,
++    discard,
++    changes,
++    changed,
++    register: (path, name) => (registered[path] = name),
++    isChanged: (path) => flags && changes.value.some((c) => under(c, path)),
++  };
++  provide(FORM, state);
++  return state;
++}
+diff --git a/src/locales/en.json b/src/locales/en.json
+index c586db4..c07faae 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -2651,5 +2651,18 @@
+   "why roll back mos": "Reason to do this: something that worked before the update no longer does, for example a service does not start.",
+   "mos rollback could not be initiated": "MOS Rollback could not be initiated",
+   "mos rollback done, restart to use it": "MOS rolled back. Restart to use it.",
+-  "kernel rollback done, restart to use it": "Kernel rolled back. Restart to use it."
++  "kernel rollback done, restart to use it": "Kernel rolled back. Restart to use it.",
++  "form": {
++    "back": "Back",
++    "sections": "Sections",
++    "changed": "changed",
++    "apply": "Apply",
++    "discard": "Discard",
++    "apply_region": "Changes not applied",
++    "one_change": "1 change not applied:",
++    "changes": "{count} changes not applied:",
++    "leave_title": "Leave without applying?",
++    "stay": "Stay on this page",
++    "leave": "Leave and lose them"
++  }
+ }
+diff --git a/src/main.js b/src/main.js
+index 3bc8e0d..12b91fa 100644
+--- a/src/main.js
++++ b/src/main.js
+@@ -44,6 +44,7 @@ import 'vue-sonner/style.css';
+ import CronVuetifyPlugin from '@vue-js-cron/vuetify';
+ import '@vue-js-cron/vuetify/dist/vuetify.css';
+ import 'vuetify/styles';
++import './styles/form.css';
+ import { createVuetify } from 'vuetify';
+ import * as components from 'vuetify/components';
+ import * as directives from 'vuetify/directives';
+diff --git a/src/styles/form.css b/src/styles/form.css
+new file mode 100644
+index 0000000..fb55990
+--- /dev/null
++++ b/src/styles/form.css
+@@ -0,0 +1,131 @@
++/* Settings forms, form dialogs and list pages: name left, field right, one setting a line. */
++
++.f-page,
++.list-page,
++.f-dialog {
++  --f-muted: color-mix(in srgb, rgb(var(--v-theme-on-background)) 74%, rgb(var(--v-theme-background)));
++  --f-line: color-mix(in srgb, rgb(var(--v-theme-on-background)) 14%, rgb(var(--v-theme-background)));
++  --f-tint: color-mix(in srgb, rgb(var(--v-theme-on-background)) 5%, rgb(var(--v-theme-background)));
++  /* MOS green is 4.0:1 on the dark background: lighter there, for text on the page only */
++  --f-accent: color-mix(in srgb, rgb(var(--v-theme-primary)) 82%, rgb(var(--v-theme-on-background)));
++}
++/* App.vue gives the page no space of its own; the old pages got it from v-container */
++.f-page,
++.list-page { width: 100%; max-width: 1920px; padding: 0 16px; }
++.f-page .v-btn.text-primary:not(.v-btn--variant-flat),
++.list-page .v-btn.text-primary:not(.v-btn--variant-flat) { color: var(--f-accent) !important; }
++
++/* head */
++.page-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 20px; }
++.page-head__mark { width: 4px; height: 28px; border-radius: 2px; background: rgb(var(--v-theme-primary)); }
++.page-head__title { font-size: 1.5rem; font-weight: 600; line-height: 1.2; min-width: 0; overflow-wrap: anywhere; hyphens: auto; }
++.page-head__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: 16px; }
++
++/* page: index and column */
++.f-body { display: flex; align-items: flex-start; gap: 40px; }
++.f-column { flex: 1 1 auto; min-width: 0; max-width: 62rem; }
++.f-index { position: sticky; top: 88px; flex: 0 0 11rem; display: flex; flex-direction: column; gap: 2px; }
++.f-index a { padding: 6px 10px; border-radius: 6px; color: var(--f-muted); text-decoration: none; font-size: 0.875rem; line-height: 1.3; hyphens: auto; }
++.f-index a:hover { background: var(--f-tint); color: rgb(var(--v-theme-on-background)); }
++.f-page :focus-visible,
++.f-dialog :focus-visible { outline: 2px solid var(--f-accent); outline-offset: 2px; }
++.f-page .v-field :focus-visible,
++.f-dialog .v-field :focus-visible { outline: none; }
++
++/* sections */
++.f-section { scroll-margin-top: 88px; margin-bottom: 32px; }
++.f-dialog .f-section { margin-bottom: 20px; }
++.f-section__head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 16px; padding-bottom: 8px; border-bottom: 2px solid var(--f-line); }
++.f-section__head h2 { font-size: 1.125rem; font-weight: 600; line-height: 1.3; }
++.f-section__head p { color: var(--f-muted); font-size: 0.875rem; line-height: 1.5; max-width: 68ch; margin: 2px 0 0; }
++.f-section__actions { display: flex; flex-wrap: wrap; gap: 8px; }
++.f-section__body { display: flex; flex-direction: column; }
++.f-section__title { display: flex; align-items: center; gap: 4px; }
++.f-sub { font-size: 0.9375rem; font-weight: 600; margin: 16px 0 4px; }
++
++/* row */
++.f-row { display: grid; grid-template-columns: minmax(0, 19rem) minmax(0, 1fr); gap: 4px 24px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--f-line); min-width: 0; }
++.f-row__name { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; min-width: 0; }
++.f-row__name label { font-size: 0.875rem; font-weight: 500; line-height: 1.35; cursor: pointer; min-width: 0; max-width: calc(100% - 36px); overflow-wrap: anywhere; hyphens: auto; }
++.f-row__name .help-tip__text { margin-bottom: 4px; color: var(--f-muted) !important; max-width: 68ch; }
++.f-row__flag { font-size: 0.75rem; font-weight: 600; color: var(--f-accent); border: 1px solid currentcolor; border-radius: 999px; padding: 0 8px; margin-left: 4px; }
++.f-row__control { min-width: 0; }
++.f-row__control .v-input { width: 100%; }
++.f-w-xs .f-row__control { max-width: 9rem; }
++.f-w-s .f-row__control { max-width: 16rem; }
++.f-w-m .f-row__control { max-width: 26rem; }
++.f-w-l .f-row__control { max-width: 36rem; }
++.f-row--switch .f-row__control .v-input { width: auto; }
++.f-row__control .v-field { --v-input-control-height: 40px; --v-input-padding-top: 0px; --v-field-padding-top: 8px; --v-field-padding-bottom: 8px; }
++.f-row__control .v-field__input { min-height: 40px; }
++/* what a field says under itself */
++.f-note { grid-column: 2; font-size: 0.8125rem; color: var(--f-muted); }
++
++.f-warn { color: rgb(var(--v-theme-on-background)); font-size: 0.8125rem; border-left: 3px solid rgb(var(--v-theme-warning)); padding-left: 8px; margin-top: 4px; }
++.f-empty { color: var(--f-muted); font-size: 0.875rem; margin: 0; padding: 8px 0; }
++.f-buttons { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0 8px 20.5rem; }
++.f-buttons .v-btn { max-width: 100%; height: auto; min-height: 36px; white-space: normal; }
++.f-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 16px 32px; }
++.f-group h3 { display: flex; align-items: center; gap: 4px; font-size: 0.9375rem; font-weight: 600; }
++.f-group .f-row { grid-template-columns: 1fr 8rem; border: 0; }
++/* no room for the word beside a short name in a column: a dot, with the word still read out */
++.f-group .f-row__flag { font-size: 0; width: 8px; height: 8px; padding: 0; background: currentcolor; }
++.f-checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: 0 16px; }
++.f-checks .v-label { opacity: 1; }
++/* one entry of a list inside a form: its fields side by side, names above */
++.f-item { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; border: 0; border-top: 1px solid var(--f-line); padding: 12px 0; min-width: 0; }
++.f-item .f-row { display: block; flex: 1 1 9rem; border: 0; padding: 0; }
++.f-item .f-w-xs { flex: 0 1 8rem; }
++.f-item .f-w-m { flex: 2 1 14rem; }
++.f-item .f-w-l { flex: 3 1 18rem; }
++.f-item .f-row__control { max-width: none; }
++.f-item__remove { align-self: flex-end; margin-left: auto; }
++
++/* quiet field borders, clear focus and error */
++.f-page .v-field--variant-outlined,
++.f-dialog .v-field--variant-outlined { --v-field-border-opacity: 0.42; }
++.f-page .v-field--variant-outlined.v-field--focused,
++.f-dialog .v-field--variant-outlined.v-field--focused { --v-field-border-opacity: 1; box-shadow: 0 0 0 2px var(--f-accent); border-radius: 4px; }
++.f-page .v-field--variant-outlined.v-field--error,
++.f-dialog .v-field--variant-outlined.v-field--error { box-shadow: 0 0 0 1px rgb(var(--v-theme-error)); border-radius: 4px; }
++.f-page .v-field input { scroll-margin-bottom: 140px; }
++
++/* apply bar: the room is kept, so nothing moves when it appears */
++.apply-slot { position: sticky; bottom: 0; z-index: 6; padding: 12px 0; }
++.apply-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 64px; padding: 10px 16px;
++  background: rgb(var(--v-theme-surface)); border: 1px solid var(--f-line); border-top: 2px solid rgb(var(--v-theme-primary)); border-radius: 10px;
++  box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.18); }
++.apply-bar--idle { visibility: hidden; }
++.apply-bar__text { flex: 1 1 18rem; font-size: 0.875rem; line-height: 1.45; min-width: 0; overflow-wrap: anywhere; }
++.apply-bar__effect { display: block; }
++.apply-bar__buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
++
++/* list pages */
++.list-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 24px 0 8px; }
++.list-head h2 { font-size: 1.125rem; font-weight: 600; }
++.list-page__body { max-width: 62rem; }
++.pool-list > .v-card { margin-bottom: 0 !important; border-radius: 0 !important; border-bottom: 0; }
++.pool-list > .v-card:last-child { border-bottom: 1px solid; }
++
++/* a dialog is narrow whatever the window is */
++.f-dialog { container-type: inline-size; }
++.f-dialog .f-row { grid-template-columns: minmax(0, 13rem) minmax(0, 1fr); gap: 4px 16px; }
++.f-dialog .f-buttons { padding-left: 0; }
++@container (max-width: 32rem) {
++  .f-dialog .f-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
++  .f-dialog .f-row--switch { grid-template-columns: minmax(0, 1fr) auto; }
++  .f-dialog .f-note { grid-column: 1; }
++}
++
++@media (max-width: 960px) {
++  .f-body { flex-direction: column; gap: 16px; }
++  .f-column { width: 100%; }
++  .f-index { display: none; }
++  :is(.f-page, .list-page) .f-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
++  :is(.f-page, .list-page) .f-row--switch { grid-template-columns: minmax(0, 1fr) auto; }
++  :is(.f-page, .list-page) .f-note { grid-column: 1; }
++  .f-buttons { padding-left: 0; }
++  .apply-slot { margin: 0 -16px; padding-bottom: 0; }
++  .apply-bar { border-radius: 10px 10px 0 0; }
++  .apply-bar__buttons { width: 100%; justify-content: flex-end; }
++}

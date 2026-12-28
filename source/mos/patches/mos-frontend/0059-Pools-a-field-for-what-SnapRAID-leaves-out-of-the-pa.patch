@@ -1,0 +1,78 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 12:56:40 +0200
+Subject: [PATCH] Pools: a field for what SnapRAID leaves out of the parity
+
+In the MergerFS settings of a pool with parity, one pattern per line, with what
+is left out, why, and examples. Sent only when it was changed.
+---
+ src/locales/en.json |  2 ++
+ src/views/pools.vue | 14 ++++++++++++++
+ 2 files changed, 16 insertions(+)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 6a6d396..475fedb 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -91,6 +91,7 @@
+       "sr_check_when": "Cron time: minute, hour, day of month, month, weekday. The calendar icon helps to build it. Default 0 0 * */3 SUN: at midnight on Sundays of every third month.",
+       "sr_scrub_on": "Reads data on a schedule and compares it with the stored checksums, to find silent damage. Off by default.",
+       "sr_scrub_when": "Cron time: minute, hour, day of month, month, weekday. The calendar icon helps to build it. Default 0 4 * * WED: Wednesdays 04:00.",
++      "sr_exclude": "What SnapRAID does not protect, one pattern per line: these files cannot be restored after a disk fails or a file is deleted. Leave out what changes all the time or can be made again, so sync stays quick and finds no changed files. *.iso is every file of that kind, downloads/ every folder of that name, /downloads/ only the folder at the top of a disk. A change takes effect at the next sync.",
+       "sr_stop_apps": "Stops Docker containers, LXC containers and virtual machines before a sync and starts them again after it, so files do not change while parity is written. They are unavailable for the whole sync. Off by default.",
+       "mf_minfreespace": "A disk with less free space than this gets no new files; another disk is used. Default 20G. Use K, M or G. Keep it below the free space of at least one disk, or creating files fails.",
+       "mf_global": "Mount options of the joined folder, comma separated. Default: cache.files=off,dropcacheonclose=true. Free space, policy and move-on-full options have their own fields and are dropped here.",
+@@ -1149,6 +1150,7 @@
+   "scrub": "Scrub",
+   "check": "Check",
+   "sync schedule (cron)": "Sync Schedule (Cron)",
++  "left out of the parity": "Left out of the parity",
+   "stop applications during sync": "Stop applications during sync",
+   "global options": "Global options",
+   "scrub schedule (cron)": "Scrub Schedule (Cron)",
+diff --git a/src/views/pools.vue b/src/views/pools.vue
+index 3354997..14778e3 100644
+--- a/src/views/pools.vue
++++ b/src/views/pools.vue
+@@ -1669,6 +1669,9 @@
+                />
+             </div>
+           </formRow>
++          <formRow :label="$t('left out of the parity')" :help="(mergerfsSettingsDialog.exclude_note ? mergerfsSettingsDialog.exclude_note + ' ' : '') + $t('pageHelp.pools.sr_exclude')" width="l" v-slot="{ id }">
++            <v-textarea :id="id" v-model="mergerfsSettingsDialog.exclude" rows="6" auto-grow max-rows="12" hide-details="auto" density="compact" spellcheck="false" />
++          </formRow>
+           <v-divider class="mt-6 mb-4"></v-divider>
+         </template>
+         <span class="text-title-medium font-weight-medium">{{ $t('options') }}</span>
+@@ -2278,6 +2281,9 @@ const multiOperationDialog = reactive({
+   options: ['start', 'pause', 'resume', 'cancel'],
+ });
+ const mergerfsSettingsDialog = reactive({
++  exclude: '',
++  exclude_loaded: '',
++  exclude_note: '',
+   value: false,
+   pool: null,
+   sync: {
+@@ -2818,6 +2824,10 @@ const openMergerfsSettingsDialog = async (pool) => {
+     }),
+   );
+ 
++  mergerfsSettingsDialog.exclude = (poolConfig.snapraid_exclude || []).join('\n');
++  mergerfsSettingsDialog.exclude_loaded = mergerfsSettingsDialog.exclude;
++  mergerfsSettingsDialog.exclude_note = poolConfig.snapraid_exclude_note || '';
++
+   mergerfsSettingsDialog.spindown.data_devices = (pool.data_devices || [])
+     .filter((d) => d.spindown !== undefined && d.spindown !== null)
+     .map((d) => ({ slot: d.slot, device: d.device, value: d.spindown }));
+@@ -3460,6 +3470,10 @@ const saveMergerfsSettings = async () => {
+         global_options: mergerfsSettingsDialog.global_options,
+         usage_alert: mergerfsSettingsDialog.usage_alert,
+         spindown: cleanSpindownConfig(mergerfsSettingsDialog.spindown),
++        // only when changed: a pool without a list of its own keeps the old one until then
++        ...(mergerfsSettingsDialog.exclude === mergerfsSettingsDialog.exclude_loaded
++          ? {}
++          : { snapraid_exclude: mergerfsSettingsDialog.exclude.split('\n').map((line) => line.trim()).filter(Boolean) }),
+       },
+       errorLabel: t('mergerfs settings could not be saved'),
+       successLabel: t('mergerfs settings saved successfully'),

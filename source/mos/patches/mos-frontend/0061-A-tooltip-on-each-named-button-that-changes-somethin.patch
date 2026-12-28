@@ -1,0 +1,271 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 13:11:28 +0200
+Subject: [PATCH] A tooltip on each named button that changes something: what
+ it does and what it leaves alone
+
+---
+ src/components/form/applyBar.vue | 10 ++++++++--
+ src/locales/de.json              |  9 +++++++++
+ src/locales/en.json              |  9 +++++++++
+ src/locales/es.json              |  9 +++++++++
+ src/locales/fr.json              |  9 +++++++++
+ src/locales/vi.json              |  9 +++++++++
+ src/locales/zh-TW.json           |  9 +++++++++
+ src/locales/zh.json              |  9 +++++++++
+ src/views/disks.vue              | 10 ++++++++--
+ src/views/docker.vue             |  2 ++
+ src/views/mosHub.vue             |  5 ++++-
+ src/views/notifications.vue      |  5 ++++-
+ src/views/plugins.vue            |  5 ++++-
+ 13 files changed, 93 insertions(+), 7 deletions(-)
+
+diff --git a/src/components/form/applyBar.vue b/src/components/form/applyBar.vue
+index 582ed89..f0da9de 100644
+--- a/src/components/form/applyBar.vue
++++ b/src/components/form/applyBar.vue
+@@ -15,8 +15,14 @@
+         </span>
+       </div>
+       <div class="apply-bar__buttons">
+-        <v-btn variant="text" :disabled="!count" @click="form.discard()">{{ $t('form.discard') }}</v-btn>
+-        <v-btn color="primary" variant="flat" @click="$emit('apply')">{{ applyLabel || $t('form.apply') }}</v-btn>
++        <v-btn variant="text" :disabled="!count" @click="form.discard()">
++          {{ $t('form.discard') }}
++          <v-tooltip eager activator="parent" location="bottom" max-width="420">{{ $t('discard tip') }}</v-tooltip>
++        </v-btn>
++        <v-btn color="primary" variant="flat" @click="$emit('apply')">
++          {{ applyLabel || $t('form.apply') }}
++          <v-tooltip eager activator="parent" location="bottom" max-width="420">{{ $t('apply tip') }}</v-tooltip>
++        </v-btn>
+       </div>
+     </div>
+   </div>
+diff --git a/src/locales/de.json b/src/locales/de.json
+index afb71db..83a05b1 100644
+--- a/src/locales/de.json
++++ b/src/locales/de.json
+@@ -1714,6 +1714,15 @@
+   "single settings saved successfully": "Single Einstellungen erfolgreich gespeichert",
+   "sleep all": "Ruhezustand Alle",
+   "wake all": "Aufwecken Alle",
++  "sleep all tip": "Versetzt jede Festplatte dieser Liste in den Ruhezustand, auch Pool-Festplatten, auch während der Nutzung: beim nächsten Zugriff läuft sie wieder an. NVMe-Laufwerke bleiben an. Dateien und Einhängepunkte ändern sich nicht.",
++  "wake all tip": "Liest von jeder Festplatte dieser Liste einen Block, damit sie anläuft. Schreibt keine Daten. Bei einer Festplatte, die nicht auf das Lesen antwortet, wird der Spindown-Timer abgeschaltet.",
++  "check docker updates tip": "Fragt bei den Registries, ob es neuere Images gibt. Lädt kein Image herunter und ändert keinen Container.",
++  "update all containers tip": "Aktualisiert, was die letzte Prüfung gefunden hat, außer wo automatische Updates abgeschaltet sind. Jeder Container wird angehalten und neu aus seiner Vorlage erstellt (ein angehaltener bleibt angehalten). Ein Compose-Stack wird heruntergefahren und gestartet, auch wenn er angehalten war. Zugeordnete Ordner bleiben, andere Änderungen im Container gehen verloren. Images ohne Tag werden entfernt.",
++  "check plugin updates tip": "Fragt im Repository jedes Plugins nach der neuesten Version. Installiert nichts.",
++  "refresh repositories tip": "Lädt die Hub-Repositories neu herunter und baut diese Liste neu auf. Installierte Container und Plugins bleiben, wie sie sind. Schlagen nur einige Downloads fehl, fehlen deren Einträge bis zu einer späteren Aktualisierung.",
++  "mark all read tip": "Markiert nach Rückfrage jede Benachrichtigung als gelesen. Löscht keine.",
++  "apply tip": "Speichert die in dieser Leiste aufgeführten Änderungen.",
++  "discard tip": "Setzt die Felder auf die gespeicherten Werte zurück. Sendet nichts an den Server.",
+   "disks could not be put to sleep": "Festplatten konnten nicht in den Ruhezustand versetzt werden",
+   "disks successfully put to sleep": "Festplatten erfolgreich in den Ruhezustand versetzt",
+   "disks could not be woken up": "Festplatten konnten nicht aufgeweckt werden",
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 475fedb..8ae4998 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -2030,6 +2030,15 @@
+   "single settings saved successfully": "Single settings saved successfully",
+   "sleep all": "Sleep All",
+   "wake all": "Wake All",
++  "sleep all tip": "Spins down every disk in this list, pool disks too, even when in use: a disk wakes again at the next access. NVMe disks stay on. No files or mounts change.",
++  "wake all tip": "Reads one block from every disk in this list so that it spins up. Writes no data. A disk that fails to answer the read gets its spin-down timer switched off.",
++  "check docker updates tip": "Asks the registries whether newer images exist. Downloads no image and changes no container.",
++  "update all containers tip": "Updates what the last check found, except where automatic updates are switched off. Each container is stopped and made again from its template (a stopped one stays stopped). A Compose stack is taken down and started, even if it was stopped. Mapped folders stay, other changes inside a container are lost. Untagged images are removed.",
++  "check plugin updates tip": "Asks each plugin's repository for its newest release. Installs nothing.",
++  "refresh repositories tip": "Downloads the hub repositories again and rebuilds this list. Installed containers and plugins stay as they are. If only some downloads fail, their entries are missing until a later refresh.",
++  "mark all read tip": "Marks every notification as read, after asking. Deletes none.",
++  "apply tip": "Saves the changes listed in this bar.",
++  "discard tip": "Puts the fields back to the saved values. Sends nothing to the server.",
+   "disks could not be put to sleep": "Disks could not be put to sleep",
+   "disks successfully put to sleep": "Disks successfully put to sleep",
+   "disks could not be woken up": "Disks could not be woken up",
+diff --git a/src/locales/es.json b/src/locales/es.json
+index be98aa4..c12ae32 100644
+--- a/src/locales/es.json
++++ b/src/locales/es.json
+@@ -1725,6 +1725,15 @@
+   "usage alert settings saved successfully": "Configuración de alertas de uso guardada correctamente",
+   "sleep all": "Poner todos en reposo",
+   "wake all": "Reactivar todos",
++  "sleep all tip": "Detiene todos los discos de esta lista, también los de los pools, incluso si están en uso: un disco vuelve a arrancar en el siguiente acceso. Los discos NVMe siguen encendidos. No cambian archivos ni montajes.",
++  "wake all tip": "Lee un bloque de cada disco de esta lista para que arranque. No escribe datos. A un disco que no responde a la lectura se le desactiva el temporizador de parada.",
++  "check docker updates tip": "Pregunta a los registros si hay imágenes más nuevas. No descarga imágenes ni cambia contenedores.",
++  "update all containers tip": "Actualiza lo que encontró la última comprobación, salvo donde las actualizaciones automáticas están desactivadas. Cada contenedor se detiene y se vuelve a crear desde su plantilla (uno detenido sigue detenido). Un stack de Compose se baja y se inicia, aunque estuviera detenido. Las carpetas asignadas se conservan; los demás cambios dentro del contenedor se pierden. Se eliminan las imágenes sin etiqueta.",
++  "check plugin updates tip": "Pregunta al repositorio de cada plugin cuál es su versión más reciente. No instala nada.",
++  "refresh repositories tip": "Vuelve a descargar los repositorios del hub y rehace esta lista. Los contenedores y plugins instalados quedan como están. Si fallan solo algunas descargas, sus entradas faltan hasta una actualización posterior.",
++  "mark all read tip": "Marca todas las notificaciones como leídas, tras preguntar. No borra ninguna.",
++  "apply tip": "Guarda los cambios que aparecen en esta barra.",
++  "discard tip": "Devuelve los campos a los valores guardados. No envía nada al servidor.",
+   "disks could not be put to sleep": "No se pudieron poner los discos en reposo",
+   "disks successfully put to sleep": "Discos puestos en reposo correctamente",
+   "disks could not be woken up": "No se pudieron sacar los discos del reposo",
+diff --git a/src/locales/fr.json b/src/locales/fr.json
+index 3805d21..7e4f625 100644
+--- a/src/locales/fr.json
++++ b/src/locales/fr.json
+@@ -1700,6 +1700,15 @@
+   "usage alert settings saved successfully": "Paramètres des alertes d'utilisation enregistrés avec succès",
+   "sleep all": "Mettre tout en veille",
+   "wake all": "Réveiller tout",
++  "sleep all tip": "Met en veille tous les disques de cette liste, ceux des pools aussi, même en cours d'utilisation : un disque redémarre au prochain accès. Les disques NVMe restent actifs. Ni fichiers ni montages ne changent.",
++  "wake all tip": "Lit un bloc sur chaque disque de cette liste pour qu'il démarre. N'écrit aucune donnée. Pour un disque qui ne répond pas à la lecture, la temporisation de mise en veille est désactivée.",
++  "check docker updates tip": "Demande aux registres s'il existe des images plus récentes. Ne télécharge aucune image et ne modifie aucun conteneur.",
++  "update all containers tip": "Met à jour ce que la dernière vérification a trouvé, sauf là où les mises à jour automatiques sont désactivées. Chaque conteneur est arrêté puis recréé à partir de son modèle (un conteneur arrêté le reste). Une pile Compose est arrêtée puis démarrée, même si elle était arrêtée. Les dossiers associés restent, les autres changements dans un conteneur sont perdus. Les images sans étiquette sont supprimées.",
++  "check plugin updates tip": "Demande au dépôt de chaque plugin sa dernière version. N'installe rien.",
++  "refresh repositories tip": "Retélécharge les dépôts du hub et reconstruit cette liste. Les conteneurs et plugins installés restent tels quels. Si seuls certains téléchargements échouent, leurs entrées manquent jusqu'à une actualisation ultérieure.",
++  "mark all read tip": "Marque toutes les notifications comme lues, après confirmation. N'en supprime aucune.",
++  "apply tip": "Enregistre les changements listés dans cette barre.",
++  "discard tip": "Remet les champs aux valeurs enregistrées. N'envoie rien au serveur.",
+   "disks could not be put to sleep": "Impossible de mettre les disques en veille",
+   "disks successfully put to sleep": "Disques mis en veille avec succès",
+   "disks could not be woken up": "Impossible de réveiller les disques",
+diff --git a/src/locales/vi.json b/src/locales/vi.json
+index ae45c40..8adac97 100644
+--- a/src/locales/vi.json
++++ b/src/locales/vi.json
+@@ -1713,6 +1713,15 @@
+   "single settings saved successfully": "Đã lưu cài đặt ổ đơn thành công",
+   "sleep all": "Cho ngủ tất cả",
+   "wake all": "Đánh thức tất cả",
++  "sleep all tip": "Cho ngủ mọi ổ đĩa trong danh sách, kể cả ổ của pool, cả khi đang dùng: ổ sẽ thức lại ở lần truy cập tiếp theo. Ổ NVMe vẫn chạy. Tệp và điểm gắn kết không thay đổi.",
++  "wake all tip": "Đọc một khối trên mỗi ổ đĩa trong danh sách để ổ quay lại. Không ghi dữ liệu. Ổ không đáp lại lệnh đọc sẽ bị tắt hẹn giờ ngừng quay.",
++  "check docker updates tip": "Hỏi các registry xem có image mới hơn không. Không tải image nào và không thay đổi container nào.",
++  "update all containers tip": "Cập nhật những gì lần kiểm tra gần nhất đã tìm thấy, trừ nơi đã tắt cập nhật tự động. Mỗi container bị dừng và tạo lại từ mẫu của nó (container đang dừng vẫn dừng). Stack Compose bị hạ xuống rồi khởi động, kể cả khi đang dừng. Thư mục được ánh xạ được giữ lại, thay đổi khác bên trong container bị mất. Image không có thẻ bị xoá.",
++  "check plugin updates tip": "Hỏi kho của từng plugin bản phát hành mới nhất. Không cài đặt gì.",
++  "refresh repositories tip": "Tải lại các kho của hub và dựng lại danh sách này. Container và plugin đã cài vẫn giữ nguyên. Nếu chỉ một số lượt tải thất bại, mục của chúng sẽ vắng cho đến lần làm mới sau.",
++  "mark all read tip": "Đánh dấu mọi thông báo là đã đọc, sau khi hỏi lại. Không xoá thông báo nào.",
++  "apply tip": "Lưu các thay đổi được liệt kê trên thanh này.",
++  "discard tip": "Đưa các trường về giá trị đã lưu. Không gửi gì đến máy chủ.",
+   "disks could not be put to sleep": "Không cho ổ đĩa ngủ được",
+   "disks successfully put to sleep": "Đã cho ổ đĩa ngủ thành công",
+   "disks could not be woken up": "Không đánh thức được ổ đĩa",
+diff --git a/src/locales/zh-TW.json b/src/locales/zh-TW.json
+index d756690..654593a 100644
+--- a/src/locales/zh-TW.json
++++ b/src/locales/zh-TW.json
+@@ -1757,6 +1757,15 @@
+   "single settings saved successfully": "Single 設定已儲存",
+   "sleep all": "全部休眠",
+   "wake all": "全部喚醒",
++  "sleep all tip": "讓此清單中的每顆磁碟停轉休眠，包括儲存池的磁碟，即使正在使用：下次存取時磁碟會再次喚醒。NVMe 磁碟維持運作。檔案與掛載點不變。",
++  "wake all tip": "從此清單中的每顆磁碟讀取一個區塊，使其啟動。不寫入任何資料。對讀取沒有回應的磁碟，會關閉其停轉計時器。",
++  "check docker updates tip": "向映像檔登錄庫查詢是否有更新的映像檔。不下載映像檔，也不變更任何容器。",
++  "update all containers tip": "更新上次檢查找到的項目，已關閉自動更新者除外。每個容器會停止並依範本重新建立（原本停止的仍保持停止）。Compose 堆疊會先下線再啟動，即使原本已停止。對應的資料夾保留，容器內的其他變更會遺失。沒有標籤的映像檔會被移除。",
++  "check plugin updates tip": "向每個外掛程式的儲存庫查詢最新版本。不安裝任何內容。",
++  "refresh repositories tip": "重新下載 Hub 儲存庫並重建此清單。已安裝的容器與外掛程式維持原狀。若只有部分下載失敗，其項目會缺少，直到下次重新整理。",
++  "mark all read tip": "確認後將所有通知標為已讀。不刪除任何通知。",
++  "apply tip": "儲存此列中列出的變更。",
++  "discard tip": "將各欄位還原為已儲存的值。不向伺服器傳送任何內容。",
+   "disks could not be put to sleep": "無法讓磁碟休眠",
+   "disks successfully put to sleep": "磁碟已休眠",
+   "disks could not be woken up": "無法喚醒磁碟",
+diff --git a/src/locales/zh.json b/src/locales/zh.json
+index fdffa91..0645c56 100644
+--- a/src/locales/zh.json
++++ b/src/locales/zh.json
+@@ -1754,6 +1754,15 @@
+   "single settings saved successfully": "Single 设置已保存",
+   "sleep all": "全部休眠",
+   "wake all": "全部唤醒",
++  "sleep all tip": "让此列表中的每个磁盘停转休眠，包括存储池的磁盘，即使正在使用：下次访问时磁盘会再次唤醒。NVMe 磁盘保持运行。文件和挂载点不变。",
++  "wake all tip": "从此列表中的每个磁盘读取一个数据块，使其启动。不写入任何数据。对读取无响应的磁盘，会关闭其停转定时器。",
++  "check docker updates tip": "向镜像仓库查询是否有更新的镜像。不下载镜像，也不更改任何容器。",
++  "update all containers tip": "更新上次检查发现的项目，已关闭自动更新的除外。每个容器会停止并按模板重新创建（原本停止的仍保持停止）。Compose 堆栈会先下线再启动，即使原本已停止。映射的文件夹保留，容器内的其他改动会丢失。无标签的镜像会被删除。",
++  "check plugin updates tip": "向每个插件的仓库查询最新版本。不安装任何内容。",
++  "refresh repositories tip": "重新下载 Hub 仓库并重建此列表。已安装的容器和插件保持不变。如果只有部分下载失败，其条目会缺失，直到下次刷新。",
++  "mark all read tip": "确认后将所有通知标记为已读。不删除任何通知。",
++  "apply tip": "保存此栏中列出的更改。",
++  "discard tip": "将各字段恢复为已保存的值。不向服务器发送任何内容。",
+   "disks could not be put to sleep": "无法让磁盘休眠",
+   "disks successfully put to sleep": "磁盘已休眠",
+   "disks could not be woken up": "无法唤醒磁盘",
+diff --git a/src/views/disks.vue b/src/views/disks.vue
+index f30f2d6..ea997ad 100644
+--- a/src/views/disks.vue
++++ b/src/views/disks.vue
+@@ -5,8 +5,14 @@
+         <div class="d-flex align-center flex-wrap ga-3 mb-4">
+           <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+           <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ t('disks') }}</h2>
+-          <v-btn color="primary" variant="flat" prepend-icon="mdi-sleep" @click="sleepAll()">{{ $t('sleep all') }}</v-btn>
+-          <v-btn variant="flat" prepend-icon="mdi-sleep-off" @click="wakeAll()">{{ $t('wake all') }}</v-btn>
++          <v-btn color="primary" variant="flat" prepend-icon="mdi-sleep" @click="sleepAll()">
++            {{ $t('sleep all') }}
++            <v-tooltip eager activator="parent" location="bottom" max-width="420">{{ $t('sleep all tip') }}</v-tooltip>
++          </v-btn>
++          <v-btn variant="flat" prepend-icon="mdi-sleep-off" @click="wakeAll()">
++            {{ $t('wake all') }}
++            <v-tooltip eager activator="parent" location="bottom" max-width="420">{{ $t('wake all tip') }}</v-tooltip>
++          </v-btn>
+         </div>
+       </v-container>
+       <v-container fluid class="pa-0">
+diff --git a/src/views/docker.vue b/src/views/docker.vue
+index 166d965..50efc3b 100644
+--- a/src/views/docker.vue
++++ b/src/views/docker.vue
+@@ -41,12 +41,14 @@
+                     <v-icon>mdi-update</v-icon>
+                   </template>
+                   <v-list-item-title>{{ $t('check for updates') }}</v-list-item-title>
++                  <v-tooltip eager activator="parent" location="bottom" max-width="420">{{ $t('check docker updates tip') }}</v-tooltip>
+                 </v-list-item>
+                 <v-list-item @click="updateAll()">
+                   <template v-slot:prepend>
+                     <v-icon>mdi-refresh</v-icon>
+                   </template>
+                   <v-list-item-title>{{ $t('update all') }}</v-list-item-title>
++                  <v-tooltip eager activator="parent" location="bottom" max-width="420">{{ $t('update all containers tip') }}</v-tooltip>
+                 </v-list-item>
+               </v-list>
+             </v-menu>
+diff --git a/src/views/mosHub.vue b/src/views/mosHub.vue
+index fca1adc..3e99510 100644
+--- a/src/views/mosHub.vue
++++ b/src/views/mosHub.vue
+@@ -6,7 +6,10 @@
+           <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+           <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ t('mos hub') }}</h2>
+           <v-btn color="primary" variant="flat" prepend-icon="mdi-source-repository" @click="openHubRepositoriesDialog()">{{ $t('repositories') }}</v-btn>
+-          <v-btn variant="flat" prepend-icon="mdi-refresh" @click="refreshRepositories()">{{ $t('refresh repositories') }}</v-btn>
++          <v-btn variant="flat" prepend-icon="mdi-refresh" @click="refreshRepositories()">
++            {{ $t('refresh repositories') }}
++            <v-tooltip eager activator="parent" location="bottom" max-width="420">{{ $t('refresh repositories tip') }}</v-tooltip>
++          </v-btn>
+         </div>
+       </v-container>
+       <v-container fluid class="pa-0">
+diff --git a/src/views/notifications.vue b/src/views/notifications.vue
+index 46042d7..433e20c 100644
+--- a/src/views/notifications.vue
++++ b/src/views/notifications.vue
+@@ -5,7 +5,10 @@
+         <div class="d-flex align-center flex-wrap ga-3 mb-4">
+           <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+           <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ t('notifications') }}</h2>
+-          <v-btn color="primary" variant="flat" prepend-icon="mdi-check-all" @click="openReadAllDialog()">{{ $t('mark all as read') }}</v-btn>
++          <v-btn color="primary" variant="flat" prepend-icon="mdi-check-all" @click="openReadAllDialog()">
++            {{ $t('mark all as read') }}
++            <v-tooltip eager activator="parent" location="bottom" max-width="420">{{ $t('mark all read tip') }}</v-tooltip>
++          </v-btn>
+           <v-spacer></v-spacer>
+           <v-btn text class="d-flex align-center" density="compact" @click="switchNotificationsOrder()">
+             <v-icon small class="mr-1">{{ notificationsOrder === 'desc' ? 'mdi-sort-descending' : 'mdi-sort-ascending' }}</v-icon>
+diff --git a/src/views/plugins.vue b/src/views/plugins.vue
+index 7c98b7b..a3adba1 100644
+--- a/src/views/plugins.vue
++++ b/src/views/plugins.vue
+@@ -12,7 +12,10 @@
+           </div>
+           <div class="d-flex flex-wrap align-center ga-3 mb-4 px-3">
+             <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="addPlugins()">{{ $t('add plugins') }}</v-btn>
+-            <v-btn variant="flat" prepend-icon="mdi-refresh" @click="checkUpdatePlugins()">{{ $t('check for updates') }}</v-btn>
++            <v-btn variant="flat" prepend-icon="mdi-refresh" @click="checkUpdatePlugins()">
++              {{ $t('check for updates') }}
++              <v-tooltip eager activator="parent" location="bottom" max-width="420">{{ $t('check plugin updates tip') }}</v-tooltip>
++            </v-btn>
+           </div>
+         </v-row>
+       </v-container>

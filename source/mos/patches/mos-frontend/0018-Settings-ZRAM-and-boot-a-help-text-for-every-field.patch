@@ -1,0 +1,237 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:31:23 +0200
+Subject: [PATCH] Settings, ZRAM and boot: a help text for every field
+
+---
+ src/locales/en.json            | 19 +++++++++
+ src/views/mosSettings/boot.vue | 75 +++++++++++++++++++---------------
+ src/views/mosSettings/zram.vue | 69 +++++++++++++++++++++++--------
+ 3 files changed, 112 insertions(+), 51 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 6890df8..c75961c 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -2177,6 +2177,25 @@
+       "password2": "The same password again, to catch typing mistakes.",
+       "role": "admin: can sign in to this web interface and change everything. samba_only: only for reaching shared folders, cannot sign in here.",
+       "samba_user": "Lets this user open protected shared folders over the network (SMB). Which folders is set on the Shares page."
++    },
++    "zram": {
++      "enabled": "Compressed disks in memory, used as extra swap space or as a fast temporary disk. This switch takes effect at once. Default: off.",
++      "device_enabled": "Off: the device is kept in the list but not set up.",
++      "name": "What you call the device. Example: swap0.",
++      "type": "swap: room for memory that is rarely used, compressed. ramdisk: a fast temporary disk in memory; what is on it is lost at every restart.",
++      "algorithm": "How data is compressed. zstd packs best and is the usual choice; lz4 is faster but packs less.",
++      "size": "Largest amount of data it holds before compression. It uses memory only as it fills. Example: 4G or 512M.",
++      "priority": "For swap: the space with the higher number is used first. Give zram a higher one than swap on disk. Example: 100.",
++      "uuid": "Fixed identifier of the ramdisk, made by MOS. It cannot be changed.",
++      "filesystem": "File system the ramdisk is formatted with at each start. ext4 is the simple choice."
++    },
++    "boot": {
++      "disk": "The drive MOS is installed to. Everything on it is erased. Only drives not used elsewhere are listed.",
++      "filesystem": "File system of the new system drive. vfat suits a USB stick and is not recommended for internal drives; ext4, btrfs or xfs suit those.",
++      "extra_partition": "Keeps about 16 GB for MOS and makes the rest of the drive a second partition you can use as a pool. Not possible with vfat. Default: off.",
++      "backup_label": "Names the new drive as a backup (label ending in _BACKUP), so it is not mistaken for the running one. Default: off.",
++      "restore": "Puts the settings from a MOS backup file on the new drive instead of the current ones. Default: off.",
++      "tar_file": "The backup file to take the settings from."
+     }
+   }
+ }
+diff --git a/src/views/mosSettings/boot.vue b/src/views/mosSettings/boot.vue
+index 03dd8c8..a20b6d8 100644
+--- a/src/views/mosSettings/boot.vue
++++ b/src/views/mosSettings/boot.vue
+@@ -49,42 +49,48 @@
+     <v-card class="pa-0" :title="$t('install to disk')" prepend-icon="mdi-harddisk-plus">
+       <v-card-text>
+         <p class="mb-4">{{ $t('transfer usb data to disk device') }}</p>
+-        <v-select
+-          v-model="installToDiskDialog.disk"
+-          :items="
+-            Array.isArray(unassignedDisks)
+-              ? unassignedDisks.map((disk) => ({
+-                  title: `${disk.device} (${disk.size_human})`,
+-                  value: disk.device,
+-                }))
+-              : []
+-          "
+-          item-title="title"
+-          item-value="value"
+-          :label="$t('device')"
+-          density="comfortable"
+-        />
+-        <v-select v-model="installToDiskDialog.filesystem" :items="['ext4', 'btrfs', 'xfs', 'vfat']" :label="$t('filesystem')" required outlined density="comfortable"></v-select>
+-        <v-switch v-model="installToDiskDialog.extra_partition" :label="$t('extra partition')" inset color="green" density="compact" hide-details="auto"></v-switch>
++        <helpTip :text="$t('helpText.boot.disk')">
++          <v-select
++            v-model="installToDiskDialog.disk"
++            :items="
++              Array.isArray(unassignedDisks)
++                ? unassignedDisks.map((disk) => ({
++                    title: `${disk.device} (${disk.size_human})`,
++                    value: disk.device,
++                  }))
++                : []
++            "
++            item-title="title"
++            item-value="value"
++            :label="$t('device')"
++            density="comfortable"
++          />
++        </helpTip>
++        <helpTip :text="$t('helpText.boot.filesystem')">
++          <v-select v-model="installToDiskDialog.filesystem" :items="['ext4', 'btrfs', 'xfs', 'vfat']" :label="$t('filesystem')" required outlined density="comfortable"></v-select>
++        </helpTip>
++        <helpTip :text="$t('helpText.boot.extra_partition')" inline>
++          <v-switch v-model="installToDiskDialog.extra_partition" :label="$t('extra partition')" inset color="green" density="compact" hide-details="auto"></v-switch>
++        </helpTip>
+         <div class="d-flex align-center">
+-          <v-switch v-model="installToDiskDialog.backup_label" :label="$t('set backup label on new device')" inset color="green" density="compact" hide-details="auto"></v-switch>
+-          <v-tooltip :text="$t('new device gets label mos_backup')" open-on-click :open-on-hover="false">
+-            <template #activator="{ props }">
+-              <v-icon size="small" icon="mdi-information-outline" color="blue" class="ml-2" v-bind="props"></v-icon>
+-            </template>
+-          </v-tooltip>
++          <helpTip :text="$t('helpText.boot.backup_label')" inline>
++            <v-switch v-model="installToDiskDialog.backup_label" :label="$t('set backup label on new device')" inset color="green" density="compact" hide-details="auto"></v-switch>
++          </helpTip>
+         </div>
+-        <v-switch v-model="installToDiskDialog.restore" :label="$t('restore from file (mos backup)')" inset color="green" density="compact" hide-details="auto"></v-switch>
+-        <v-select
+-          v-if="bootBackupFiles.length > 0 && bootBackupFiles[0] !== '' && installToDiskDialog.restore"
+-          v-model="installToDiskDialog.tar_file"
+-          :items="bootBackupFiles"
+-          :label="$t('tar file')"
+-          outlined
+-          density="comfortable"
+-          class="mt-4"
+-          hide-details="auto"
+-        ></v-select>
++        <helpTip :text="$t('helpText.boot.restore')" inline>
++          <v-switch v-model="installToDiskDialog.restore" :label="$t('restore from file (mos backup)')" inset color="green" density="compact" hide-details="auto"></v-switch>
++        </helpTip>
++        <helpTip v-if="bootBackupFiles.length > 0 && bootBackupFiles[0] !== '' && installToDiskDialog.restore" :text="$t('helpText.boot.tar_file')">
++          <v-select
++            v-model="installToDiskDialog.tar_file"
++            :items="bootBackupFiles"
++            :label="$t('tar file')"
++            outlined
++            density="comfortable"
++            class="mt-4"
++            hide-details="auto"
++          ></v-select>
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -142,6 +148,7 @@ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
+ import FileEditDialog from '@/components/fileEditDialog.vue';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const editFileDialogVisible = ref(false);
+ const selectedFilePath = ref('');
+diff --git a/src/views/mosSettings/zram.vue b/src/views/mosSettings/zram.vue
+index 59a1b5d..4a6dcb6 100644
+--- a/src/views/mosSettings/zram.vue
++++ b/src/views/mosSettings/zram.vue
+@@ -15,7 +15,9 @@
+       <v-container fluid class="pa-0">
+         <v-card fluid style="margin-bottom: 80px" class="pa-0">
+           <v-card-text class="pb-0">
+-            <v-switch :label="$t('zram enabled')" color="green" inset v-model="zram.enabled" hide-details="auto" @update:model-value="setZram()" density="compact"></v-switch>
++            <helpTip :text="$t('helpText.zram.enabled')" inline>
++              <v-switch :label="$t('zram enabled')" color="green" inset v-model="zram.enabled" hide-details="auto" @update:model-value="setZram()" density="compact"></v-switch>
++            </helpTip>
+           </v-card-text>
+           <v-card-text class="pa-0">
+             <v-list>
+@@ -60,14 +62,30 @@
+     <v-card class="pa-0">
+       <v-card-title>{{ $t('create zram device') }}</v-card-title>
+       <v-card-text class="py-0" style="overflow-y: auto">
+-        <v-switch v-model="createZramDeviceDialog.enabled" :label="$t('enabled')" inset color="green" density="compact"></v-switch>
+-        <v-text-field v-model="createZramDeviceDialog.name" :label="$t('name')" required></v-text-field>
+-        <v-select v-model="createZramDeviceDialog.type" :label="$t('type')" :items="['swap', 'ramdisk']" required></v-select>
+-        <v-select v-model="createZramDeviceDialog.algorithm" :label="$t('algorithm')" :items="zramAlgorithms" required></v-select>
+-        <v-text-field v-model="createZramDeviceDialog.size" :label="$t('size')" required></v-text-field>
+-        <v-text-field v-model="createZramDeviceDialog.config.priority" :label="$t('priority')" type="number"></v-text-field>
+-        <v-text-field v-model="createZramDeviceDialog.config.uuid" :label="$t('uuid')" readonly></v-text-field>
+-        <v-select v-if="createZramDeviceDialog.type === 'ramdisk'" v-model="createZramDeviceDialog.config.filesystem" :label="$t('filesystem')" :items="['ext4', 'xfs', 'btrfs']"></v-select>
++        <helpTip :text="$t('helpText.zram.device_enabled')" inline>
++          <v-switch v-model="createZramDeviceDialog.enabled" :label="$t('enabled')" inset color="green" density="compact"></v-switch>
++        </helpTip>
++        <helpTip :text="$t('helpText.zram.name')">
++          <v-text-field v-model="createZramDeviceDialog.name" :label="$t('name')" required></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('helpText.zram.type')">
++          <v-select v-model="createZramDeviceDialog.type" :label="$t('type')" :items="['swap', 'ramdisk']" required></v-select>
++        </helpTip>
++        <helpTip :text="$t('helpText.zram.algorithm')">
++          <v-select v-model="createZramDeviceDialog.algorithm" :label="$t('algorithm')" :items="zramAlgorithms" required></v-select>
++        </helpTip>
++        <helpTip :text="$t('helpText.zram.size')">
++          <v-text-field v-model="createZramDeviceDialog.size" :label="$t('size')" required></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('helpText.zram.priority')">
++          <v-text-field v-model="createZramDeviceDialog.config.priority" :label="$t('priority')" type="number"></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('helpText.zram.uuid')">
++          <v-text-field v-model="createZramDeviceDialog.config.uuid" :label="$t('uuid')" readonly></v-text-field>
++        </helpTip>
++        <helpTip v-if="createZramDeviceDialog.type === 'ramdisk'" :text="$t('helpText.zram.filesystem')">
++          <v-select v-model="createZramDeviceDialog.config.filesystem" :label="$t('filesystem')" :items="['ext4', 'xfs', 'btrfs']"></v-select>
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -83,14 +101,30 @@
+     <v-card class="pa-0">
+       <v-card-title>{{ $t('change zram device') }}</v-card-title>
+       <v-card-text class="py-0" style="overflow-y: auto">
+-        <v-switch v-model="changeZramDeviceDialog.enabled" :label="$t('enabled')" inset color="green" density="compact"></v-switch>
+-        <v-text-field v-model="changeZramDeviceDialog.name" :label="$t('name')"></v-text-field>
+-        <v-select v-model="changeZramDeviceDialog.type" :label="$t('type')" :items="['swap', 'ramdisk']" required></v-select>
+-        <v-select v-model="changeZramDeviceDialog.algorithm" :label="$t('algorithm')" :items="zramAlgorithms" required></v-select>
+-        <v-text-field v-model="changeZramDeviceDialog.size" :label="$t('size')" required></v-text-field>
+-        <v-text-field v-model="changeZramDeviceDialog.config.priority" :label="$t('priority')" type="number"></v-text-field>
+-        <v-text-field v-model="changeZramDeviceDialog.config.uuid" :label="$t('uuid')" readonly></v-text-field>
+-        <v-select v-if="changeZramDeviceDialog.type === 'ramdisk'" v-model="changeZramDeviceDialog.config.filesystem" :label="$t('filesystem')" :items="['ext4', 'xfs', 'btrfs']"></v-select>
++        <helpTip :text="$t('helpText.zram.device_enabled')" inline>
++          <v-switch v-model="changeZramDeviceDialog.enabled" :label="$t('enabled')" inset color="green" density="compact"></v-switch>
++        </helpTip>
++        <helpTip :text="$t('helpText.zram.name')">
++          <v-text-field v-model="changeZramDeviceDialog.name" :label="$t('name')"></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('helpText.zram.type')">
++          <v-select v-model="changeZramDeviceDialog.type" :label="$t('type')" :items="['swap', 'ramdisk']" required></v-select>
++        </helpTip>
++        <helpTip :text="$t('helpText.zram.algorithm')">
++          <v-select v-model="changeZramDeviceDialog.algorithm" :label="$t('algorithm')" :items="zramAlgorithms" required></v-select>
++        </helpTip>
++        <helpTip :text="$t('helpText.zram.size')">
++          <v-text-field v-model="changeZramDeviceDialog.size" :label="$t('size')" required></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('helpText.zram.priority')">
++          <v-text-field v-model="changeZramDeviceDialog.config.priority" :label="$t('priority')" type="number"></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('helpText.zram.uuid')">
++          <v-text-field v-model="changeZramDeviceDialog.config.uuid" :label="$t('uuid')" readonly></v-text-field>
++        </helpTip>
++        <helpTip v-if="changeZramDeviceDialog.type === 'ramdisk'" :text="$t('helpText.zram.filesystem')">
++          <v-select v-model="changeZramDeviceDialog.config.filesystem" :label="$t('filesystem')" :items="['ext4', 'xfs', 'btrfs']"></v-select>
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -129,6 +163,7 @@ import { onMounted, ref, reactive } from 'vue';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const zram = ref({

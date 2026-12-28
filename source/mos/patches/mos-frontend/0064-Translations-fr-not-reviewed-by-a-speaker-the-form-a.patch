@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 13:11:35 +0200
+Subject: [PATCH] Translations (fr, not reviewed by a speaker): the form and
+ apply bar strings
+
+---
+ src/locales/fr.json | 63 ++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 62 insertions(+), 1 deletion(-)
+
+diff --git a/src/locales/fr.json b/src/locales/fr.json
+index 7e4f625..4d6e8b4 100644
+--- a/src/locales/fr.json
++++ b/src/locales/fr.json
+@@ -1774,5 +1774,66 @@
+   "or add more repositories to expand your selection": "Ou ajoutez d'autres référentiels pour agrandir votre sélection",
+   "manage repositories": "Gérer les référentiels",
+   "spaces in the container name are removed automatically": "Spaces in the container name are removed automatically",
+-  "items selected": "éléments sélectionnés"
++  "items selected": "éléments sélectionnés",
++  "form": {
++    "back": "Retour",
++    "sections": "Sections",
++    "changed": "modifié",
++    "apply": "Appliquer",
++    "discard": "Annuler les changements",
++    "apply_region": "Changements non appliqués",
++    "one_change": "1 changement non appliqué :",
++    "changes": "{count} changements non appliqués :",
++    "leave_title": "Quitter sans appliquer ?",
++    "stay": "Rester sur cette page",
++    "leave": "Quitter et les perdre",
++    "ntp_servers": "Serveurs NTP",
++    "preset_kernel": "Noyau dans les mises à jour manuelles",
++    "auto_kernel": "Noyau dans les mises à jour automatiques",
++    "intro": {
++      "system": "Nom, clavier et horloge de ce serveur, et ce qui survit à un redémarrage.",
++      "webui": "Comment on atteint ces pages : chiffrement, ports et connexions réseau concernées.",
++      "time": "L'horloge du serveur, réglée à la main ou par des serveurs de temps (NTP).",
++      "updates": "La recherche de nouvelles versions et ce que comprend une mise à jour que vous lancez.",
++      "auto": "Installer les mises à jour selon une planification, sans vous.",
++      "swap": "Un fichier sur un pool qui prend le relais quand la mémoire est pleine.",
++      "logs": "Les journaux sont conservés en mémoire et perdus au redémarrage.",
++      "display": "L'écran branché au serveur.",
++      "sounds": "Les bips du haut-parleur du serveur.",
++      "binfmt": "Exécuter des programmes compilés pour un autre processeur.",
++      "proxy": "Pour les réseaux qui n'atteignent Internet que par un proxy. Sinon, laissez vide.",
++      "checks": "Quand les disques sont vérifiés et à quelle fréquence vous êtes prévenu."
++    },
++    "effect": {
++      "webui": "Redémarre le serveur web : cette page peut être injoignable un instant ou changer d’adresse.",
++      "certificates": "Crée de nouveaux certificats : les navigateurs redemandent de leur faire confiance.",
++      "ntp": "Redémarre ou arrête le service de temps.",
++      "logs": "Redimensionne le dossier des journaux en mémoire.",
++      "swap": "Reconfigure le fichier d'échange.",
++      "binfmt_off": "La désactivation de binfmt prend effet après un redémarrage.",
++      "smart": "La surveillance des disques (smartd) relit ses paramètres.",
++      "docker": "L'enregistrement arrête Docker puis le redémarre : les conteneurs en cours sont interrompus.",
++      "lxc": "Redémarre le service LXC : les conteneurs en cours sont arrêtés.",
++      "vm": "Redémarre le service des VM : les machines virtuelles en cours sont affectées.",
++      "hub": "Réécrit les planifications de mise à jour (cron).",
++      "rsync": "Redémarre le service rsync s'il est en cours.",
++      "network": "Démarre, arrête ou redémarre les services modifiés ; les connexions qui passent par eux sont interrompues.",
++      "nut": "Redémarre les services de l'onduleur (NUT) : l'onduleur n'est pas surveillé un instant.",
++      "interfaces": "L'application redémarre le réseau. Vous devez confirmer rapidement, sinon les anciens paramètres reviennent."
++    },
++    "checks": "Vérifications et messages",
++    "add_network": "Ajouter un réseau",
++    "refresh_log": "Relire",
++    "general": "Général",
++    "add_provider": "Ajouter un fournisseur",
++    "add_cron": "Ajouter une tâche cron",
++    "add_user": "Ajouter un utilisateur",
++    "add_zram": "Ajouter un périphérique ZRAM",
++    "add_driver": "Installer un pilote",
++    "add_initiator": "Ajouter une cible",
++    "add_target": "Ajouter une cible",
++    "edit_view": "Modifier la vue",
++    "create_sensor": "Créer un capteur",
++    "security": "Sécurité"
++  }
+ }

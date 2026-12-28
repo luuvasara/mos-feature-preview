@@ -1,0 +1,1102 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:37:03 +0200
+Subject: [PATCH] Virtual machines: a help text for every field
+
+Says what CPU pinning, virtio, the network types and the graphics address mean, what removing disks and NVRAM
+deletes,. The text for autostart, cores and huge pages stands once
+at its heading. The delete buttons of the device cards have a name.
+---
+ src/locales/en.json |  32 ++
+ src/views/vm.vue    | 749 +++++++++++++++++++++++++-------------------
+ 2 files changed, 460 insertions(+), 321 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 6b5c388..85f3698 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -188,6 +188,38 @@
+       "stack_icon": "The picture of the stack: the web address of a PNG file, or an icon name starting with mdi-. Empty: a generic icon.",
+       "stack_web_ui": "The link behind the web page button of the stack. [ADDRESS] stands for this server, [PORT:80] for the server port that leads to port 80 of one of its containers. Example: http://[ADDRESS]:[PORT:8000]",
+       "stack_no_autoupdate": "Keeps the whole stack out of automatic updates, for example when a new version needs manual steps. Off by default. You can still update it by hand."
++    },
++    "vm": {
++      "search": "Shows only the virtual machines whose name contains this text. Nothing is changed.",
++      "autostart": "On: this virtual machine starts by itself when the VM service starts. Off: you start it by hand.",
++      "name": "The name of the virtual machine: letters, digits, - and _ only. It cannot be changed later in this dialog.",
++      "memory": "RAM the virtual machine gets while it runs. It is taken from this server, so leave enough for MOS and containers. Example: 8 GB for a desktop system.",
++      "hugepages": "Takes this memory from the huge pages reserved in the system settings, which can speed up large machines. The machine does not start if too few are free.",
++      "cores": "How many processor cores the machine gets. Each one is tied to a core of this server, the first ones first; choose which under Core Pinning.",
++      "core_pinning": "CPU pinning: each ticked core or thread is one processor of the machine and runs only there. Core is a physical core, Ht its second thread. Containers and MOS can still use them too.",
++      "machine_type": "The mainboard the machine pretends to have. q35 is the modern one and the usual choice; pc (i440fx) is for old systems. Changing it later can stop an installed Windows from booting.",
++      "machine_version": "The version of that mainboard. The plain name is the newest one; a fixed version keeps the hardware the same after MOS updates.",
++      "bios": "The firmware. ovmf is UEFI, for current systems; ovmf-tpm adds a TPM chip and Secure Boot, as Windows 11 wants; seabios is the old BIOS. An installed system usually boots only with the kind it was installed with.",
++      "disk_source": "The disk image file of the machine. A file that does not exist is created; an existing one is used as it is, and the machine can overwrite it. Example: /mnt/tank/vms/win11/vdisk1.qcow2",
++      "disk_size": "Size of a new disk file, for example 20G. When editing, a larger value grows the disk, a smaller one does not shrink it. The system inside must still enlarge its partition.",
++      "disk_bus": "How the disk is connected. virtio is the fastest and Linux supports it; Windows needs the virtio drivers first. sata works without extra drivers.",
++      "disk_format": "Format of a new disk file. qcow2 takes space as it fills and supports snapshots. raw is simple and fast, without snapshots. It does not convert an existing file.",
++      "boot_order": "The order in which the machine tries to start from disks and CD-ROMs: 1 first. Each device needs a different number.",
++      "cdrom_source": "An ISO image the machine sees as a disc in a drive, for example the installer of an operating system.",
++      "cdrom_bus": "How the drive is connected. sata works with every current installer without extra drivers.",
++      "virtio_iso": "Attaches a disc with virtio drivers for Windows, needed when its disk or network uses virtio. Load them from it during setup. Linux does not need it. The arrow downloads the disc.",
++      "net_type": "bridge: connected to a bridge of this server (br0 puts it in your LAN, virbr0 behind a private NAT network). macvtap: directly on a network card, the server itself then cannot reach it. network: a virtual network of libvirt.",
++      "net_source": "The bridge or device the adapter is connected to. br0 is your LAN, virbr0 a private network that reaches out through this server.",
++      "net_model": "The network card the machine sees. virtio is the fastest but Windows needs the virtio drivers; e1000 works with most systems; rtl8139 is for very old ones.",
++      "net_mac": "The hardware address of the adapter. Empty: a random one is made. Keep it unchanged if your router gives the machine a fixed address by it.",
++      "gfx_type": "How you see the screen of the machine. vnc works in the browser here and with VNC programs; spice needs a SPICE program; none: no screen, for example with a passed-through graphics card.",
++      "gfx_keymap": "The keyboard layout of the remote screen. Choose the one of the keyboard you type on, for example fi or en-us, or some keys come out wrong.",
++      "gfx_port": "The port of the remote screen. Empty: the next free one is taken, which can change between starts. Set one, for example 5910, to connect with your own program.",
++      "gfx_listen": "Which address of the server accepts connections to the screen. 0.0.0.0 means all, 127.0.0.1 only the server itself.",
++      "pci": "A card of this server given to the machine, such as a graphics or network card. While the machine runs, the server cannot use it. A storage controller takes all its disks with it: never give away one that holds a mounted pool.",
++      "usb": "A USB device given to the machine. It must be plugged in when the machine starts, and the server cannot use it meanwhile.",
++      "remove_disks": "Also deletes the disk files of this machine that lie in the VM disk folder of the settings. This cannot be undone. Files elsewhere are kept. A running machine is switched off first.",
++      "remove_nvram": "Also deletes the stored firmware settings and the TPM of the machine. An encrypted Windows may then ask for its recovery key if you use the disks again. Unticked: both are kept."
+     }
+   },
+   "mos slogan": "Your private NAS",
+diff --git a/src/views/vm.vue b/src/views/vm.vue
+index cd1be0f..707407e 100644
+--- a/src/views/vm.vue
++++ b/src/views/vm.vue
+@@ -7,7 +7,9 @@
+             <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+             <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ t('vm') }}</h2>
+             <v-spacer />
+-            <v-text-field v-model="searchTerm" :placeholder="t('search')" density="compact" hide-details clearable class="search-field" prepend-inner-icon="mdi-magnify" />
++            <helpTip class="flex-grow-1" :text="$t('pageHelp.vm.search')">
++              <v-text-field v-model="searchTerm" :aria-label="t('search')" :placeholder="t('search')" density="compact" hide-details clearable class="search-field" prepend-inner-icon="mdi-magnify" />
++            </helpTip>
+           </div>
+         </v-container>
+         <v-container fluid class="pa-0">
+@@ -59,7 +61,9 @@
+                     <v-btn variant="text" icon size="x-small" :loading="vm.calculating_storage" :title="$t('calculate directory size')" color="primary" @click.stop="calculateVMSize(vm)">
+                       <v-icon size="16">mdi-calculator</v-icon>
+                     </v-btn>
+-                    <v-switch v-model="vm.autostart" color="green" hide-details density="compact" class="flex-grow-0" :title="$t('autostart')" @change="switchAutostart(vm)" />
++                    <helpTip :text="$t('pageHelp.vm.autostart')" inline>
++                      <v-switch v-model="vm.autostart" color="green" hide-details density="compact" class="flex-grow-0" :title="$t('autostart')" @change="switchAutostart(vm)" />
++                    </helpTip>
+                   </div>
+                 </v-card>
+               </div>
+@@ -74,7 +78,7 @@
+                     <th style="min-width: 130px">{{ $t('memory') }}</th>
+                     <th>{{ $t('disks') }}</th>
+                     <th>{{ $t('port') }}</th>
+-                    <th style="width: 90px">{{ $t('autostart') }}</th>
++                    <th style="width: 90px">{{ $t('autostart') }} <helpTip :text="$t('pageHelp.vm.autostart')" /></th>
+                     <th style="width: 42px">{{ $t('info') }}</th>
+                   </tr>
+                 </thead>
+@@ -129,7 +133,7 @@
+                     <td>{{ vm.state === 'running' ? vm.vncPort || '-' : '-' }}</td>
+ 
+                     <td>
+-                      <v-switch v-model="vm.autostart" color="green" hide-details density="compact" @change="switchAutostart(vm)" />
++                      <v-switch data-help="header" :aria-label="$t('autostart')" v-model="vm.autostart" color="green" hide-details density="compact" @change="switchAutostart(vm)" />
+                     </td>
+ 
+                     <td>
+@@ -149,59 +153,63 @@
+   <v-dialog v-model="createVmDialog" max-width="800">
+     <v-card class="pa-0" :title="$t('create vm')" prepend-icon="mdi-plus">
+       <v-card-text style="overflow: auto">
+-        <v-text-field v-model="newVm.name" :label="$t('name')" variant="outlined" class="my-2" hide-details="auto">
+-          <template #append-inner>
+-            <v-menu :close-on-content-click="true" location="bottom end">
+-              <template #activator="{ props }">
+-                <div v-bind="props" class="icon-picker">
+-                  <v-img v-if="newVm.icon" :src="`/os_icons/${newVm.icon}.png`" width="24" height="24">
+-                    <template #error>
+-                      <v-icon color="grey-darken-1">mdi-image-off</v-icon>
+-                    </template>
+-                  </v-img>
+-                  <v-icon v-else color="grey-darken-1">mdi-image-plus</v-icon>
+-                </div>
+-              </template>
+-              <v-card max-width="350" max-height="400" style="overflow-x: hidden; overflow-y: auto">
+-                <v-card-text class="pa-2">
+-                  <div class="icon-grid">
+-                    <div
+-                      v-for="iconItem in vmCapabilities.icons || []"
+-                      :key="iconItem.icon"
+-                      class="icon-tile"
+-                      :class="{ 'icon-tile-selected': newVm.icon === iconItem.icon }"
+-                      @click="newVm.icon = iconItem.icon"
+-                    >
+-                      <v-img :src="`/os_icons/${iconItem.icon}.png`" width="32" height="32">
+-                        <template #error>
+-                          <v-icon color="grey-darken-1">mdi-image-off</v-icon>
+-                        </template>
+-                      </v-img>
+-                      <span class="icon-tile-label">{{ iconItem.namePretty }}</span>
+-                    </div>
++        <helpTip :text="$t('pageHelp.vm.name')">
++          <v-text-field v-model="newVm.name" :label="$t('name')" variant="outlined" class="my-2" hide-details="auto">
++            <template #append-inner>
++              <v-menu :close-on-content-click="true" location="bottom end">
++                <template #activator="{ props }">
++                  <div v-bind="props" class="icon-picker">
++                    <v-img v-if="newVm.icon" :src="`/os_icons/${newVm.icon}.png`" width="24" height="24">
++                      <template #error>
++                        <v-icon color="grey-darken-1">mdi-image-off</v-icon>
++                      </template>
++                    </v-img>
++                    <v-icon v-else color="grey-darken-1">mdi-image-plus</v-icon>
+                   </div>
+-                </v-card-text>
+-              </v-card>
+-            </v-menu>
+-          </template>
+-        </v-text-field>
++                </template>
++                <v-card max-width="350" max-height="400" style="overflow-x: hidden; overflow-y: auto">
++                  <v-card-text class="pa-2">
++                    <div class="icon-grid">
++                      <div
++                        v-for="iconItem in vmCapabilities.icons || []"
++                        :key="iconItem.icon"
++                        class="icon-tile"
++                        :class="{ 'icon-tile-selected': newVm.icon === iconItem.icon }"
++                        @click="newVm.icon = iconItem.icon"
++                      >
++                        <v-img :src="`/os_icons/${iconItem.icon}.png`" width="32" height="32">
++                          <template #error>
++                            <v-icon color="grey-darken-1">mdi-image-off</v-icon>
++                          </template>
++                        </v-img>
++                        <span class="icon-tile-label">{{ iconItem.namePretty }}</span>
++                      </div>
++                    </div>
++                  </v-card-text>
++                </v-card>
++              </v-menu>
++            </template>
++          </v-text-field>
++        </helpTip>
+         <v-row class="ga-4">
+           <v-col cols="auto" class="flex-grow-1">
+-            <v-slider
+-              style="margin-top: 12px"
+-              v-model="newVm.memorySize"
+-              :label="$t('Memory Size (GB)')"
+-              step="1"
+-              min="2"
+-              :max="availableSystemMemory - 4"
+-              thumb-label="always"
+-              variant="outlined"
+-              class="mb-0 thumb-bottom"
+-            />
++            <helpTip :text="$t('pageHelp.vm.memory')">
++              <v-slider
++                style="margin-top: 12px"
++                v-model="newVm.memorySize"
++                :label="$t('Memory Size (GB)')"
++                step="1"
++                min="2"
++                :max="availableSystemMemory - 4"
++                thumb-label="always"
++                variant="outlined"
++                class="mb-0 thumb-bottom"
++              />
++            </helpTip>
+           </v-col>
+           <v-col v-if="vmSettings.hugepages?.enabled" cols="auto" class="d-flex flex-column justify-center align-center">
+-            <v-checkbox v-model="newVm.hugepages" hide-details density="compact" />
+-            <small class="text-center mt-0">{{ $t('Hugepages') }}</small>
++            <v-checkbox data-help="header" :aria-label="$t('Hugepages')" v-model="newVm.hugepages" hide-details density="compact" />
++            <small class="text-center mt-0">{{ $t('Hugepages') }} <helpTip :text="$t('pageHelp.vm.hugepages')" /></small>
+           </v-col>
+         </v-row>
+         <v-divider class="my-4" />
+@@ -212,22 +220,24 @@
+               <span class="text-title-medium font-weight-bold">{{ $t('cpu') }}</span>
+             </v-col>
+           </v-row>
+-          <v-slider
+-            :model-value="newVm.selectedCores.length"
+-            @update:model-value="selectFirstNCores"
+-            :label="$t('cores')"
+-            min="1"
+-            :max="(cpu.cores || []).length || 0"
+-            step="1"
+-            thumb-label="always"
+-            variant="outlined"
+-          />
++          <helpTip :text="$t('pageHelp.vm.cores')">
++            <v-slider
++              :model-value="newVm.selectedCores.length"
++              @update:model-value="selectFirstNCores"
++              :label="$t('cores')"
++              min="1"
++              :max="(cpu.cores || []).length || 0"
++              step="1"
++              thumb-label="always"
++              variant="outlined"
++            />
++          </helpTip>
+           <details>
+-            <summary style="cursor: pointer; color: var(--v-theme-primary); text-decoration: underline" class="text-body-2 mb-0">{{ $t('core pinning') }}</summary>
++            <summary style="cursor: pointer" class="text-body-2 mb-0"><span style="color: var(--v-theme-primary); text-decoration: underline">{{ $t('core pinning') }}</span> <helpTip :text="$t('pageHelp.vm.core_pinning')" /></summary>
+             <v-row v-for="(core, i) in (cpu.cores || []).filter((c) => c.isPhysical)" :key="i" density="comfortable" class="align-center flex-wrap ga-2" no-gutters>
+               <v-col cols="auto" class="py-0">
+                 <div class="core-row" style="min-width: 0; display: flex; align-items: center; gap: 6px">
+-                  <v-checkbox v-model="newVm.selectedCores" :name="`core-${core.number}`" :value="core.number" hide-details density="compact" />
++                  <v-checkbox data-help="header" v-model="newVm.selectedCores" :name="`core-${core.number}`" :value="core.number" hide-details density="compact" />
+                   <div class="core-label text-body-2">
+                     <small>
+                       <b>Core-{{ core.number }}</b>
+@@ -237,7 +247,7 @@
+               </v-col>
+               <v-col cols="auto" class="py-0" v-for="(thread, ti) in (cpu.cores || []).filter((c) => c.isHyperThreaded && c.physicalCoreNumber === core.number)" :key="ti">
+                 <div class="core-row" style="min-width: 0; display: flex; align-items: center; gap: 6px">
+-                  <v-checkbox v-model="newVm.selectedCores" :name="`thread-${thread.number}`" :value="thread.number" hide-details density="compact" />
++                  <v-checkbox data-help="header" v-model="newVm.selectedCores" :name="`thread-${thread.number}`" :value="thread.number" hide-details density="compact" />
+                   <div class="core-label text-body-2">
+                     <small>
+                       <b>Ht-{{ thread.number }}</b>
+@@ -249,18 +259,23 @@
+           </details>
+         </div>
+         <v-divider class="my-4" />
+-        <v-select v-model="newVm.machineTypeArchitecture" :items="availableMachineTypeArchitectures" :label="$t('machine type')" variant="outlined" class="mt-8 mb-3" />
+-        <v-select
+-          v-if="newVm.machineTypeArchitecture"
+-          v-model="newVm.machineType"
+-          :items="selectedMachineTypeVersions"
+-          item-title="title"
+-          item-value="value"
+-          :label="$t('version')"
+-          variant="outlined"
+-          class="mb-3"
+-        />
+-        <v-select v-model="newVm.biosType" :items="vmCapabilities.biosTypes" :label="$t('BIOS Type')" variant="outlined" class="mb-4" />
++        <helpTip :text="$t('pageHelp.vm.machine_type')">
++          <v-select v-model="newVm.machineTypeArchitecture" :items="availableMachineTypeArchitectures" :label="$t('machine type')" variant="outlined" class="mt-8 mb-3" />
++        </helpTip>
++        <helpTip v-if="newVm.machineTypeArchitecture" :text="$t('pageHelp.vm.machine_version')">
++          <v-select
++            v-model="newVm.machineType"
++            :items="selectedMachineTypeVersions"
++            item-title="title"
++            item-value="value"
++            :label="$t('version')"
++            variant="outlined"
++            class="mb-3"
++          />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.vm.bios')">
++          <v-select v-model="newVm.biosType" :items="vmCapabilities.biosTypes" :label="$t('BIOS Type')" variant="outlined" class="mb-4" />
++        </helpTip>
+         <v-divider class="my-4" />
+         <!-- Disks Configuration -->
+         <div class="mb-4">
+@@ -277,39 +292,49 @@
+             <div class="d-flex align-items-center mb-2">
+               <span class="text-subtitle-2">{{ $t('disk') }} {{ index + 1 }}</span>
+               <v-spacer />
+-              <v-btn size="x-small" icon="mdi-delete" variant="text" color="error" @click="removeDisk(index)" />
++              <v-btn size="x-small" icon="mdi-delete" :aria-label="$t('remove')" :title="$t('remove')" variant="text" color="error" @click="removeDisk(index)" />
+             </div>
+             <v-row density="comfortable">
+               <v-col cols="12" md="12">
+-                <v-text-field
+-                  v-model="disk.source"
+-                  :label="$t('source')"
+-                  append-inner-icon="mdi-folder"
+-                  variant="outlined"
+-                  density="compact"
+-                  hide-details
+-                  placeholder="/path/to/disk.qcow2"
+-                  @click:append-inner="
+-                    fsDialogDisk = true;
+-                    fsDialogInitialPath = vmCapabilities.vdisk_directory || '/';
+-                    fsDialogCallback = (item) => {
+-                      disk.source = item.path;
+-                    };
+-                  "
+-                />
++                <helpTip :text="$t('pageHelp.vm.disk_source')">
++                  <v-text-field
++                    v-model="disk.source"
++                    :label="$t('source')"
++                    append-inner-icon="mdi-folder"
++                    variant="outlined"
++                    density="compact"
++                    hide-details
++                    placeholder="/path/to/disk.qcow2"
++                    @click:append-inner="
++                      fsDialogDisk = true;
++                      fsDialogInitialPath = vmCapabilities.vdisk_directory || '/';
++                      fsDialogCallback = (item) => {
++                        disk.source = item.path;
++                      };
++                    "
++                  />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="3">
+-                <v-text-field v-model="disk.size" :label="$t('size')" variant="outlined" density="compact" hide-details placeholder="20G" />
++                <helpTip :text="$t('pageHelp.vm.disk_size')">
++                  <v-text-field v-model="disk.size" :label="$t('size')" variant="outlined" density="compact" hide-details placeholder="20G" />
++                </helpTip>
+               </v-col>
+ 
+               <v-col cols="12" md="3">
+-                <v-select v-model="disk.bus" :items="vmCapabilities.diskBuses" :label="$t('bus')" variant="outlined" density="compact" hide-details />
++                <helpTip :text="$t('pageHelp.vm.disk_bus')">
++                  <v-select v-model="disk.bus" :items="vmCapabilities.diskBuses" :label="$t('bus')" variant="outlined" density="compact" hide-details />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="3">
+-                <v-select v-model="disk.format" :items="vmCapabilities.diskFormats" :label="$t('format')" variant="outlined" density="compact" hide-details />
++                <helpTip :text="$t('pageHelp.vm.disk_format')">
++                  <v-select v-model="disk.format" :items="vmCapabilities.diskFormats" :label="$t('format')" variant="outlined" density="compact" hide-details />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="3">
+-                <v-text-field v-model="disk.boot_order" :label="$t('boot order')" variant="outlined" density="compact" hide-details type="number" placeholder="1" />
++                <helpTip :text="$t('pageHelp.vm.boot_order')">
++                  <v-text-field v-model="disk.boot_order" :label="$t('boot order')" variant="outlined" density="compact" hide-details type="number" placeholder="1" />
++                </helpTip>
+               </v-col>
+             </v-row>
+           </v-card>
+@@ -330,32 +355,38 @@
+             <div class="d-flex align-items-center mb-2">
+               <span class="text-subtitle-2">{{ $t('CD-ROM') }} {{ index + 1 }}</span>
+               <v-spacer />
+-              <v-btn size="x-small" icon="mdi-delete" variant="text" color="error" @click="removeCdrom(index)" />
++              <v-btn size="x-small" icon="mdi-delete" :aria-label="$t('remove')" :title="$t('remove')" variant="text" color="error" @click="removeCdrom(index)" />
+             </div>
+             <v-row density="comfortable">
+               <v-col cols="12" md="12">
+-                <v-text-field
+-                  v-model="cdrom.source"
+-                  :label="$t('source')"
+-                  append-inner-icon="mdi-folder"
+-                  variant="outlined"
+-                  density="compact"
+-                  hide-details
+-                  placeholder="/path/to/image.iso"
+-                  @click:append-inner="
+-                    fsDialogCdRom = true;
+-                    fsDialogInitialPath = '/';
+-                    fsDialogCallback = (item) => {
+-                      cdrom.source = item.path;
+-                    };
+-                  "
+-                />
++                <helpTip :text="$t('pageHelp.vm.cdrom_source')">
++                  <v-text-field
++                    v-model="cdrom.source"
++                    :label="$t('source')"
++                    append-inner-icon="mdi-folder"
++                    variant="outlined"
++                    density="compact"
++                    hide-details
++                    placeholder="/path/to/image.iso"
++                    @click:append-inner="
++                      fsDialogCdRom = true;
++                      fsDialogInitialPath = '/';
++                      fsDialogCallback = (item) => {
++                        cdrom.source = item.path;
++                      };
++                    "
++                  />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="8">
+-                <v-select v-model="cdrom.bus" :items="vmCapabilities.diskBuses" :label="$t('bus')" variant="outlined" density="compact" hide-details />
++                <helpTip :text="$t('pageHelp.vm.cdrom_bus')">
++                  <v-select v-model="cdrom.bus" :items="vmCapabilities.diskBuses" :label="$t('bus')" variant="outlined" density="compact" hide-details />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="4">
+-                <v-text-field v-model="cdrom.boot_order" :label="$t('boot order')" variant="outlined" density="compact" hide-details type="number" placeholder="2" />
++                <helpTip :text="$t('pageHelp.vm.boot_order')">
++                  <v-text-field v-model="cdrom.boot_order" :label="$t('boot order')" variant="outlined" density="compact" hide-details type="number" placeholder="2" />
++                </helpTip>
+               </v-col>
+             </v-row>
+           </v-card>
+@@ -367,21 +398,23 @@
+           <div class="d-flex align-items-center mb-2">
+             <span class="text-title-medium font-weight-bold">{{ $t('virtio drivers') }}</span>
+           </div>
+-          <v-select
+-            v-model="newVm.virtioIso"
+-            :items="virtioIsoOptions"
+-            item-title="title"
+-            item-value="value"
+-            :label="$t('virtio iso')"
+-            variant="outlined"
+-            density="compact"
+-            clearable
+-            hide-details
+-            append-icon="mdi-download"
+-            @click:append="downloadVirtioIso()"
+-            append-inner-icon="mdi-refresh"
+-            @click:append-inner="getVmCapabilities()"
+-          />
++          <helpTip :text="$t('pageHelp.vm.virtio_iso')">
++            <v-select
++              v-model="newVm.virtioIso"
++              :items="virtioIsoOptions"
++              item-title="title"
++              item-value="value"
++              :label="$t('virtio iso')"
++              variant="outlined"
++              density="compact"
++              clearable
++              hide-details
++              append-icon="mdi-download"
++              @click:append="downloadVirtioIso()"
++              append-inner-icon="mdi-refresh"
++              @click:append-inner="getVmCapabilities()"
++            />
++          </helpTip>
+         </div>
+         <v-divider class="my-4" />
+ 
+@@ -400,20 +433,28 @@
+             <div class="d-flex align-items-center mb-2">
+               <span class="text-subtitle-2">{{ $t('network') }} {{ index + 1 }}</span>
+               <v-spacer />
+-              <v-btn size="x-small" icon="mdi-delete" variant="text" color="error" @click="removeNetwork(index)" />
++              <v-btn size="x-small" icon="mdi-delete" :aria-label="$t('remove')" :title="$t('remove')" variant="text" color="error" @click="removeNetwork(index)" />
+             </div>
+             <v-row density="comfortable">
+               <v-col cols="12" md="6">
+-                <v-select v-model="network.type" :items="vmCapabilities.networkTypes" :label="$t('type')" variant="outlined" density="compact" hide-details />
++                <helpTip :text="$t('pageHelp.vm.net_type')">
++                  <v-select v-model="network.type" :items="vmCapabilities.networkTypes" :label="$t('type')" variant="outlined" density="compact" hide-details />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="6">
+-                <v-select v-model="network.source" :items="vmCapabilities.networks.bridges" :label="$t('source')" variant="outlined" density="compact" hide-details />
++                <helpTip :text="$t('pageHelp.vm.net_source')">
++                  <v-select v-model="network.source" :items="vmCapabilities.networks.bridges" :label="$t('source')" variant="outlined" density="compact" hide-details />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="6">
+-                <v-select v-model="network.model" :items="vmCapabilities.networkModels" :label="$t('model')" variant="outlined" density="compact" hide-details />
++                <helpTip :text="$t('pageHelp.vm.net_model')">
++                  <v-select v-model="network.model" :items="vmCapabilities.networkModels" :label="$t('model')" variant="outlined" density="compact" hide-details />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="6">
+-                <v-text-field v-model="network.mac" :label="$t('MAC Address')" variant="outlined" density="compact" hide-details placeholder="XX:XX:XX:XX:XX:XX" />
++                <helpTip :text="$t('pageHelp.vm.net_mac')">
++                  <v-text-field v-model="network.mac" :label="$t('MAC Address')" variant="outlined" density="compact" hide-details placeholder="XX:XX:XX:XX:XX:XX" />
++                </helpTip>
+               </v-col>
+             </v-row>
+           </v-card>
+@@ -426,16 +467,24 @@
+           <v-card class="pa-3" variant="outlined">
+             <v-row density="comfortable">
+               <v-col cols="12" md="3">
+-                <v-select v-model="newVm.graphics.type" :items="vmCapabilities.graphicsTypes" :label="$t('type')" variant="outlined" density="compact" hide-details />
++                <helpTip :text="$t('pageHelp.vm.gfx_type')">
++                  <v-select v-model="newVm.graphics.type" :items="vmCapabilities.graphicsTypes" :label="$t('type')" variant="outlined" density="compact" hide-details />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="3">
+-                <v-select v-model="newVm.graphics.keymap" :items="vmCapabilities.vncKeymaps" :label="$t('keymap')" variant="outlined" density="compact" hide-details />
++                <helpTip :text="$t('pageHelp.vm.gfx_keymap')">
++                  <v-select v-model="newVm.graphics.keymap" :items="vmCapabilities.vncKeymaps" :label="$t('keymap')" variant="outlined" density="compact" hide-details />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="3">
+-                <v-text-field v-model="newVm.graphics.port" :label="$t('port')" variant="outlined" density="compact" hide-details placeholder="auto if empty" />
++                <helpTip :text="$t('pageHelp.vm.gfx_port')">
++                  <v-text-field v-model="newVm.graphics.port" :label="$t('port')" variant="outlined" density="compact" hide-details placeholder="auto if empty" />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="3">
+-                <v-text-field v-model="newVm.graphics.listen" :label="$t('listen')" variant="outlined" density="compact" hide-details placeholder="0.0.0.0" />
++                <helpTip :text="$t('pageHelp.vm.gfx_listen')">
++                  <v-text-field v-model="newVm.graphics.listen" :label="$t('listen')" variant="outlined" density="compact" hide-details placeholder="0.0.0.0" />
++                </helpTip>
+               </v-col>
+             </v-row>
+           </v-card>
+@@ -457,19 +506,21 @@
+             <div class="d-flex align-items-center mb-2">
+               <span class="text-subtitle-2">{{ $t('host devices') }} {{ index + 1 }}</span>
+               <v-spacer />
+-              <v-btn size="x-small" icon="mdi-delete" variant="text" color="error" @click="removeHostDevice(index)" />
++              <v-btn size="x-small" icon="mdi-delete" :aria-label="$t('remove')" :title="$t('remove')" variant="text" color="error" @click="removeHostDevice(index)" />
+             </div>
+             <v-row density="comfortable">
+               <v-col cols="12">
+-                <v-select
+-                  v-model="hostdevice.address"
+-                  :items="Object.entries(pcieDevices).map(([value, text]) => ({ value, title: `${value} - ${text}` }))"
+-                  :label="$t('PCI Address')"
+-                  variant="outlined"
+-                  density="compact"
+-                  hide-details
+-                  placeholder="0000:01:00.0"
+-                />
++                <helpTip :text="$t('pageHelp.vm.pci')">
++                  <v-select
++                    v-model="hostdevice.address"
++                    :items="Object.entries(pcieDevices).map(([value, text]) => ({ value, title: `${value} - ${text}` }))"
++                    :label="$t('PCI Address')"
++                    variant="outlined"
++                    density="compact"
++                    hide-details
++                    placeholder="0000:01:00.0"
++                  />
++                </helpTip>
+               </v-col>
+             </v-row>
+           </v-card>
+@@ -491,19 +542,21 @@
+             <div class="d-flex align-items-center mb-2">
+               <span class="text-subtitle-2">{{ $t('usb devices') }} {{ index + 1 }}</span>
+               <v-spacer />
+-              <v-btn size="x-small" icon="mdi-delete" variant="text" color="error" @click="removeUsbDevice(index)" />
++              <v-btn size="x-small" icon="mdi-delete" :aria-label="$t('remove')" :title="$t('remove')" variant="text" color="error" @click="removeUsbDevice(index)" />
+             </div>
+             <v-row density="comfortable">
+               <v-col cols="12">
+-                <v-select
+-                  v-model="usbdevice.device"
+-                  :items="Object.entries(usbDevices).map(([value, text]) => ({ value, title: `${value} - ${text}` }))"
+-                  :label="$t('USB Device')"
+-                  variant="outlined"
+-                  density="compact"
+-                  hide-details
+-                  placeholder="1234:5678"
+-                />
++                <helpTip :text="$t('pageHelp.vm.usb')">
++                  <v-select
++                    v-model="usbdevice.device"
++                    :items="Object.entries(usbDevices).map(([value, text]) => ({ value, title: `${value} - ${text}` }))"
++                    :label="$t('USB Device')"
++                    variant="outlined"
++                    density="compact"
++                    hide-details
++                    placeholder="1234:5678"
++                  />
++                </helpTip>
+               </v-col>
+             </v-row>
+           </v-card>
+@@ -524,59 +577,63 @@
+         <v-alert type="warning" variant="tonal" density="compact" class="mb-2" style="font-size: 0.875rem" icon="mdi-alert-circle" :icon-size="20">
+           {{ $t('Custom XML changes will be overwritten by this dialog') }}
+         </v-alert>
+-        <v-text-field v-model="editedVm.name" :label="$t('name')" variant="outlined" class="my-2" hide-details="auto" readonly>
+-          <template #append-inner>
+-            <v-menu :close-on-content-click="true" location="bottom end">
+-              <template #activator="{ props }">
+-                <div v-bind="props" class="icon-picker">
+-                  <v-img v-if="editedVm.icon" :src="`/os_icons/${editedVm.icon}.png`" width="24" height="24">
+-                    <template #error>
+-                      <v-icon color="grey-darken-1">mdi-image-off</v-icon>
+-                    </template>
+-                  </v-img>
+-                  <v-icon v-else color="grey-darken-1">mdi-image-plus</v-icon>
+-                </div>
+-              </template>
+-              <v-card max-width="350" max-height="400" style="overflow-x: hidden; overflow-y: auto">
+-                <v-card-text class="pa-2">
+-                  <div class="icon-grid">
+-                    <div
+-                      v-for="iconItem in vmCapabilities.icons || []"
+-                      :key="iconItem.icon"
+-                      class="icon-tile"
+-                      :class="{ 'icon-tile-selected': editedVm.icon === iconItem.icon }"
+-                      @click="editedVm.icon = iconItem.icon"
+-                    >
+-                      <v-img :src="`/os_icons/${iconItem.icon}.png`" width="32" height="32">
+-                        <template #error>
+-                          <v-icon color="grey-darken-1">mdi-image-off</v-icon>
+-                        </template>
+-                      </v-img>
+-                      <span class="icon-tile-label">{{ iconItem.namePretty }}</span>
+-                    </div>
++        <helpTip :text="$t('pageHelp.vm.name')">
++          <v-text-field v-model="editedVm.name" :label="$t('name')" variant="outlined" class="my-2" hide-details="auto" readonly>
++            <template #append-inner>
++              <v-menu :close-on-content-click="true" location="bottom end">
++                <template #activator="{ props }">
++                  <div v-bind="props" class="icon-picker">
++                    <v-img v-if="editedVm.icon" :src="`/os_icons/${editedVm.icon}.png`" width="24" height="24">
++                      <template #error>
++                        <v-icon color="grey-darken-1">mdi-image-off</v-icon>
++                      </template>
++                    </v-img>
++                    <v-icon v-else color="grey-darken-1">mdi-image-plus</v-icon>
+                   </div>
+-                </v-card-text>
+-              </v-card>
+-            </v-menu>
+-          </template>
+-        </v-text-field>
++                </template>
++                <v-card max-width="350" max-height="400" style="overflow-x: hidden; overflow-y: auto">
++                  <v-card-text class="pa-2">
++                    <div class="icon-grid">
++                      <div
++                        v-for="iconItem in vmCapabilities.icons || []"
++                        :key="iconItem.icon"
++                        class="icon-tile"
++                        :class="{ 'icon-tile-selected': editedVm.icon === iconItem.icon }"
++                        @click="editedVm.icon = iconItem.icon"
++                      >
++                        <v-img :src="`/os_icons/${iconItem.icon}.png`" width="32" height="32">
++                          <template #error>
++                            <v-icon color="grey-darken-1">mdi-image-off</v-icon>
++                          </template>
++                        </v-img>
++                        <span class="icon-tile-label">{{ iconItem.namePretty }}</span>
++                      </div>
++                    </div>
++                  </v-card-text>
++                </v-card>
++              </v-menu>
++            </template>
++          </v-text-field>
++        </helpTip>
+         <v-row class="align-center" no-gutters>
+           <v-col>
+-            <v-slider
+-              style="margin-top: 12px"
+-              v-model="editedVm.memorySize"
+-              :label="$t('Memory Size (GB)')"
+-              step="1"
+-              min="1"
+-              :max="availableSystemMemory - 4"
+-              thumb-label="always"
+-              variant="outlined"
+-              class="mb-0 thumb-bottom"
+-            />
++            <helpTip :text="$t('pageHelp.vm.memory')">
++              <v-slider
++                style="margin-top: 12px"
++                v-model="editedVm.memorySize"
++                :label="$t('Memory Size (GB)')"
++                step="1"
++                min="1"
++                :max="availableSystemMemory - 4"
++                thumb-label="always"
++                variant="outlined"
++                class="mb-0 thumb-bottom"
++              />
++            </helpTip>
+           </v-col>
+           <v-col v-if="vmSettings.hugepages?.enabled" cols="auto" class="d-flex flex-column justify-center align-center ml-3">
+-            <v-checkbox v-model="editedVm.hugepages" hide-details density="compact" />
+-            <small class="text-center mt-0">{{ $t('Hugepages') }}</small>
++            <v-checkbox data-help="header" :aria-label="$t('Hugepages')" v-model="editedVm.hugepages" hide-details density="compact" />
++            <small class="text-center mt-0">{{ $t('Hugepages') }} <helpTip :text="$t('pageHelp.vm.hugepages')" /></small>
+           </v-col>
+         </v-row>
+         <v-divider class="my-4" />
+@@ -587,23 +644,25 @@
+               <span class="text-title-medium font-weight-bold">{{ $t('cpu') }}</span>
+             </v-col>
+           </v-row>
+-          <v-slider
+-            :model-value="editedVm.selectedCores.length"
+-            @update:model-value="selectFirstNCoresEdit"
+-            :label="$t('cores')"
+-            min="1"
+-            :max="(cpu.cores || []).length || 0"
+-            step="1"
+-            thumb-label="always"
+-            variant="outlined"
+-            class="mb-4"
+-          />
++          <helpTip :text="$t('pageHelp.vm.cores')">
++            <v-slider
++              :model-value="editedVm.selectedCores.length"
++              @update:model-value="selectFirstNCoresEdit"
++              :label="$t('cores')"
++              min="1"
++              :max="(cpu.cores || []).length || 0"
++              step="1"
++              thumb-label="always"
++              variant="outlined"
++              class="mb-4"
++            />
++          </helpTip>
+           <details>
+-            <summary style="cursor: pointer; color: var(--v-theme-primary); text-decoration: underline" class="text-body-2 mb-0">{{ $t('core pinning') }}</summary>
++            <summary style="cursor: pointer" class="text-body-2 mb-0"><span style="color: var(--v-theme-primary); text-decoration: underline">{{ $t('core pinning') }}</span> <helpTip :text="$t('pageHelp.vm.core_pinning')" /></summary>
+             <v-row v-for="(core, i) in (cpu.cores || []).filter((c) => c.isPhysical)" :key="i" density="comfortable" class="align-center flex-wrap ga-2" no-gutters>
+               <v-col cols="auto" class="py-0">
+                 <div class="core-row" style="min-width: 0; display: flex; align-items: center; gap: 6px">
+-                  <v-checkbox v-model="editedVm.selectedCores" :name="`core-${core.number}`" :value="core.number" hide-details density="compact" />
++                  <v-checkbox data-help="header" v-model="editedVm.selectedCores" :name="`core-${core.number}`" :value="core.number" hide-details density="compact" />
+                   <div class="core-label text-body-2">
+                     <small>
+                       <b>Core-{{ core.number }}</b>
+@@ -613,7 +672,7 @@
+               </v-col>
+               <v-col cols="auto" class="py-0" v-for="(thread, ti) in (cpu.cores || []).filter((c) => c.isHyperThreaded && c.physicalCoreNumber === core.number)" :key="ti">
+                 <div class="core-row" style="min-width: 0; display: flex; align-items: center; gap: 6px">
+-                  <v-checkbox v-model="editedVm.selectedCores" :name="`thread-${thread.number}`" :value="thread.number" hide-details density="compact" />
++                  <v-checkbox data-help="header" v-model="editedVm.selectedCores" :name="`thread-${thread.number}`" :value="thread.number" hide-details density="compact" />
+                   <div class="core-label text-body-2">
+                     <small>
+                       <b>Ht-{{ thread.number }}</b>
+@@ -625,18 +684,23 @@
+           </details>
+         </div>
+         <v-divider class="my-4" />
+-        <v-select v-model="editedVm.machineTypeArchitecture" :items="availableMachineTypeArchitectures" :label="$t('machine type')" variant="outlined" class="mt-8 mb-3" />
+-        <v-select
+-          v-if="editedVm.machineTypeArchitecture"
+-          v-model="editedVm.machineType"
+-          :items="selectedMachineTypeVersions"
+-          item-title="title"
+-          item-value="value"
+-          :label="$t('version')"
+-          variant="outlined"
+-          class="mb-3"
+-        />
+-        <v-select v-model="editedVm.biosType" :items="vmCapabilities.biosTypes" :label="$t('BIOS Type')" variant="outlined" class="mb-4" />
++        <helpTip :text="$t('pageHelp.vm.machine_type')">
++          <v-select v-model="editedVm.machineTypeArchitecture" :items="availableMachineTypeArchitectures" :label="$t('machine type')" variant="outlined" class="mt-8 mb-3" />
++        </helpTip>
++        <helpTip v-if="editedVm.machineTypeArchitecture" :text="$t('pageHelp.vm.machine_version')">
++          <v-select
++            v-model="editedVm.machineType"
++            :items="selectedMachineTypeVersions"
++            item-title="title"
++            item-value="value"
++            :label="$t('version')"
++            variant="outlined"
++            class="mb-3"
++          />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.vm.bios')">
++          <v-select v-model="editedVm.biosType" :items="vmCapabilities.biosTypes" :label="$t('BIOS Type')" variant="outlined" class="mb-4" />
++        </helpTip>
+         <v-divider class="my-4" />
+         <!-- Disks Configuration -->
+         <div class="mb-4">
+@@ -653,38 +717,48 @@
+             <div class="d-flex align-items-center mb-2">
+               <span class="text-subtitle-2">{{ $t('disk') }} {{ index + 1 }}</span>
+               <v-spacer />
+-              <v-btn size="x-small" icon="mdi-delete" variant="text" color="error" @click="removeDiskEdit(index)" />
++              <v-btn size="x-small" icon="mdi-delete" :aria-label="$t('remove')" :title="$t('remove')" variant="text" color="error" @click="removeDiskEdit(index)" />
+             </div>
+             <v-row density="comfortable">
+               <v-col cols="12" md="12">
+-                <v-text-field
+-                  v-model="disk.source"
+-                  :label="$t('source')"
+-                  append-inner-icon="mdi-folder"
+-                  variant="outlined"
+-                  density="compact"
+-                  hide-details
+-                  placeholder="/path/to/disk.qcow2"
+-                  @click:append-inner="
+-                    fsDialogDisk = true;
+-                    fsDialogInitialPath = vmCapabilities.vdisk_directory || '/';
+-                    fsDialogCallback = (item) => {
+-                      disk.source = item.path;
+-                    };
+-                  "
+-                />
++                <helpTip :text="$t('pageHelp.vm.disk_source')">
++                  <v-text-field
++                    v-model="disk.source"
++                    :label="$t('source')"
++                    append-inner-icon="mdi-folder"
++                    variant="outlined"
++                    density="compact"
++                    hide-details
++                    placeholder="/path/to/disk.qcow2"
++                    @click:append-inner="
++                      fsDialogDisk = true;
++                      fsDialogInitialPath = vmCapabilities.vdisk_directory || '/';
++                      fsDialogCallback = (item) => {
++                        disk.source = item.path;
++                      };
++                    "
++                  />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="3">
+-                <v-text-field v-model="disk.size" :label="$t('size')" variant="outlined" density="compact" hide-details placeholder="20G" />
++                <helpTip :text="$t('pageHelp.vm.disk_size')">
++                  <v-text-field v-model="disk.size" :label="$t('size')" variant="outlined" density="compact" hide-details placeholder="20G" />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="3">
+-                <v-select v-model="disk.bus" :items="vmCapabilities.diskBuses" :label="$t('bus')" variant="outlined" density="compact" hide-details />
++                <helpTip :text="$t('pageHelp.vm.disk_bus')">
++                  <v-select v-model="disk.bus" :items="vmCapabilities.diskBuses" :label="$t('bus')" variant="outlined" density="compact" hide-details />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="3">
+-                <v-select v-model="disk.format" :items="vmCapabilities.diskFormats" :label="$t('format')" variant="outlined" density="compact" hide-details />
++                <helpTip :text="$t('pageHelp.vm.disk_format')">
++                  <v-select v-model="disk.format" :items="vmCapabilities.diskFormats" :label="$t('format')" variant="outlined" density="compact" hide-details />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="3">
+-                <v-text-field v-model="disk.boot_order" :label="$t('boot order')" variant="outlined" density="compact" hide-details type="number" placeholder="1" />
++                <helpTip :text="$t('pageHelp.vm.boot_order')">
++                  <v-text-field v-model="disk.boot_order" :label="$t('boot order')" variant="outlined" density="compact" hide-details type="number" placeholder="1" />
++                </helpTip>
+               </v-col>
+             </v-row>
+           </v-card>
+@@ -705,32 +779,38 @@
+             <div class="d-flex align-items-center mb-2">
+               <span class="text-subtitle-2">{{ $t('CD-ROM') }} {{ index + 1 }}</span>
+               <v-spacer />
+-              <v-btn size="x-small" icon="mdi-delete" variant="text" color="error" @click="removeCdromEdit(index)" />
++              <v-btn size="x-small" icon="mdi-delete" :aria-label="$t('remove')" :title="$t('remove')" variant="text" color="error" @click="removeCdromEdit(index)" />
+             </div>
+             <v-row density="comfortable">
+               <v-col cols="12" md="12">
+-                <v-text-field
+-                  v-model="cdrom.source"
+-                  :label="$t('source')"
+-                  append-inner-icon="mdi-folder"
+-                  variant="outlined"
+-                  density="compact"
+-                  hide-details
+-                  placeholder="/path/to/image.iso"
+-                  @click:append-inner="
+-                    fsDialogCdRom = true;
+-                    fsDialogInitialPath = '/';
+-                    fsDialogCallback = (item) => {
+-                      cdrom.source = item.path;
+-                    };
+-                  "
+-                />
++                <helpTip :text="$t('pageHelp.vm.cdrom_source')">
++                  <v-text-field
++                    v-model="cdrom.source"
++                    :label="$t('source')"
++                    append-inner-icon="mdi-folder"
++                    variant="outlined"
++                    density="compact"
++                    hide-details
++                    placeholder="/path/to/image.iso"
++                    @click:append-inner="
++                      fsDialogCdRom = true;
++                      fsDialogInitialPath = '/';
++                      fsDialogCallback = (item) => {
++                        cdrom.source = item.path;
++                      };
++                    "
++                  />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="8">
+-                <v-select v-model="cdrom.bus" :items="vmCapabilities.diskBuses" :label="$t('bus')" variant="outlined" density="compact" hide-details />
++                <helpTip :text="$t('pageHelp.vm.cdrom_bus')">
++                  <v-select v-model="cdrom.bus" :items="vmCapabilities.diskBuses" :label="$t('bus')" variant="outlined" density="compact" hide-details />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="4">
+-                <v-text-field v-model="cdrom.boot_order" :label="$t('boot order')" variant="outlined" density="compact" hide-details type="number" placeholder="2" />
++                <helpTip :text="$t('pageHelp.vm.boot_order')">
++                  <v-text-field v-model="cdrom.boot_order" :label="$t('boot order')" variant="outlined" density="compact" hide-details type="number" placeholder="2" />
++                </helpTip>
+               </v-col>
+             </v-row>
+           </v-card>
+@@ -742,21 +822,23 @@
+           <div class="d-flex align-items-center mb-2">
+             <span class="text-title-medium font-weight-bold">{{ $t('virtio drivers') }}</span>
+           </div>
+-          <v-select
+-            v-model="editedVm.virtioIso"
+-            :items="virtioIsoOptions"
+-            item-title="title"
+-            item-value="value"
+-            :label="$t('virtio iso')"
+-            variant="outlined"
+-            density="compact"
+-            clearable
+-            hide-details
+-            append-icon="mdi-download"
+-            @click:append="downloadVirtioIso()"
+-            append-inner-icon="mdi-refresh"
+-            @click:append-inner="getVmCapabilities()"
+-          />
++          <helpTip :text="$t('pageHelp.vm.virtio_iso')">
++            <v-select
++              v-model="editedVm.virtioIso"
++              :items="virtioIsoOptions"
++              item-title="title"
++              item-value="value"
++              :label="$t('virtio iso')"
++              variant="outlined"
++              density="compact"
++              clearable
++              hide-details
++              append-icon="mdi-download"
++              @click:append="downloadVirtioIso()"
++              append-inner-icon="mdi-refresh"
++              @click:append-inner="getVmCapabilities()"
++            />
++          </helpTip>
+         </div>
+         <v-divider class="my-4" />
+ 
+@@ -775,20 +857,28 @@
+             <div class="d-flex align-items-center mb-2">
+               <span class="text-subtitle-2">{{ $t('network') }} {{ index + 1 }}</span>
+               <v-spacer />
+-              <v-btn size="x-small" icon="mdi-delete" variant="text" color="error" @click="removeNetworkEdit(index)" />
++              <v-btn size="x-small" icon="mdi-delete" :aria-label="$t('remove')" :title="$t('remove')" variant="text" color="error" @click="removeNetworkEdit(index)" />
+             </div>
+             <v-row density="comfortable">
+               <v-col cols="12" md="6">
+-                <v-select v-model="network.type" :items="vmCapabilities.networkTypes" :label="$t('type')" variant="outlined" density="compact" hide-details />
++                <helpTip :text="$t('pageHelp.vm.net_type')">
++                  <v-select v-model="network.type" :items="vmCapabilities.networkTypes" :label="$t('type')" variant="outlined" density="compact" hide-details />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="6">
+-                <v-select v-model="network.source" :items="vmCapabilities.networks.bridges" :label="$t('source')" variant="outlined" density="compact" hide-details />
++                <helpTip :text="$t('pageHelp.vm.net_source')">
++                  <v-select v-model="network.source" :items="vmCapabilities.networks.bridges" :label="$t('source')" variant="outlined" density="compact" hide-details />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="6">
+-                <v-select v-model="network.model" :items="vmCapabilities.networkModels" :label="$t('model')" variant="outlined" density="compact" hide-details />
++                <helpTip :text="$t('pageHelp.vm.net_model')">
++                  <v-select v-model="network.model" :items="vmCapabilities.networkModels" :label="$t('model')" variant="outlined" density="compact" hide-details />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="6">
+-                <v-text-field v-model="network.mac" :label="$t('MAC Address')" variant="outlined" density="compact" hide-details placeholder="XX:XX:XX:XX:XX:XX" />
++                <helpTip :text="$t('pageHelp.vm.net_mac')">
++                  <v-text-field v-model="network.mac" :label="$t('MAC Address')" variant="outlined" density="compact" hide-details placeholder="XX:XX:XX:XX:XX:XX" />
++                </helpTip>
+               </v-col>
+             </v-row>
+           </v-card>
+@@ -801,16 +891,24 @@
+           <v-card class="pa-3" variant="outlined">
+             <v-row density="comfortable">
+               <v-col cols="12" md="3">
+-                <v-select v-model="editedVm.graphics.type" :items="vmCapabilities.graphicsTypes" :label="$t('type')" variant="outlined" density="compact" hide-details />
++                <helpTip :text="$t('pageHelp.vm.gfx_type')">
++                  <v-select v-model="editedVm.graphics.type" :items="vmCapabilities.graphicsTypes" :label="$t('type')" variant="outlined" density="compact" hide-details />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="3">
+-                <v-select v-model="editedVm.graphics.keymap" :items="vmCapabilities.vncKeymaps" :label="$t('keymap')" variant="outlined" density="compact" hide-details />
++                <helpTip :text="$t('pageHelp.vm.gfx_keymap')">
++                  <v-select v-model="editedVm.graphics.keymap" :items="vmCapabilities.vncKeymaps" :label="$t('keymap')" variant="outlined" density="compact" hide-details />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="3">
+-                <v-text-field v-model="editedVm.graphics.port" :label="$t('port')" variant="outlined" density="compact" hide-details placeholder="auto if empty" />
++                <helpTip :text="$t('pageHelp.vm.gfx_port')">
++                  <v-text-field v-model="editedVm.graphics.port" :label="$t('port')" variant="outlined" density="compact" hide-details placeholder="auto if empty" />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="3">
+-                <v-text-field v-model="editedVm.graphics.listen" :label="$t('listen')" variant="outlined" density="compact" hide-details placeholder="0.0.0.0" />
++                <helpTip :text="$t('pageHelp.vm.gfx_listen')">
++                  <v-text-field v-model="editedVm.graphics.listen" :label="$t('listen')" variant="outlined" density="compact" hide-details placeholder="0.0.0.0" />
++                </helpTip>
+               </v-col>
+             </v-row>
+           </v-card>
+@@ -832,19 +930,21 @@
+             <div class="d-flex align-items-center mb-2">
+               <span class="text-subtitle-2">{{ $t('Host Device') }} {{ index + 1 }}</span>
+               <v-spacer />
+-              <v-btn size="x-small" icon="mdi-delete" variant="text" color="error" @click="removeHostDeviceEdit(index)" />
++              <v-btn size="x-small" icon="mdi-delete" :aria-label="$t('remove')" :title="$t('remove')" variant="text" color="error" @click="removeHostDeviceEdit(index)" />
+             </div>
+             <v-row density="comfortable">
+               <v-col cols="12">
+-                <v-select
+-                  v-model="hostdevice.address"
+-                  :items="Object.entries(pcieDevices).map(([value, text]) => ({ value, title: `${value} - ${text}` }))"
+-                  :label="$t('PCI Address')"
+-                  variant="outlined"
+-                  density="compact"
+-                  hide-details
+-                  placeholder="0000:01:00.0"
+-                />
++                <helpTip :text="$t('pageHelp.vm.pci')">
++                  <v-select
++                    v-model="hostdevice.address"
++                    :items="Object.entries(pcieDevices).map(([value, text]) => ({ value, title: `${value} - ${text}` }))"
++                    :label="$t('PCI Address')"
++                    variant="outlined"
++                    density="compact"
++                    hide-details
++                    placeholder="0000:01:00.0"
++                  />
++                </helpTip>
+               </v-col>
+             </v-row>
+           </v-card>
+@@ -866,19 +966,21 @@
+             <div class="d-flex align-items-center mb-2">
+               <span class="text-subtitle-2">{{ $t('USB Device') }} {{ index + 1 }}</span>
+               <v-spacer />
+-              <v-btn size="x-small" icon="mdi-delete" variant="text" color="error" @click="removeUsbDeviceEdit(index)" />
++              <v-btn size="x-small" icon="mdi-delete" :aria-label="$t('remove')" :title="$t('remove')" variant="text" color="error" @click="removeUsbDeviceEdit(index)" />
+             </div>
+             <v-row density="comfortable">
+               <v-col cols="12">
+-                <v-select
+-                  v-model="usbdevice.device"
+-                  :items="Object.entries(usbDevices).map(([value, text]) => ({ value, title: `${value} - ${text}` }))"
+-                  :label="$t('USB Device')"
+-                  variant="outlined"
+-                  density="compact"
+-                  hide-details
+-                  placeholder="1234:5678"
+-                />
++                <helpTip :text="$t('pageHelp.vm.usb')">
++                  <v-select
++                    v-model="usbdevice.device"
++                    :items="Object.entries(usbDevices).map(([value, text]) => ({ value, title: `${value} - ${text}` }))"
++                    :label="$t('USB Device')"
++                    variant="outlined"
++                    density="compact"
++                    hide-details
++                    placeholder="1234:5678"
++                  />
++                </helpTip>
+               </v-col>
+             </v-row>
+           </v-card>
+@@ -917,8 +1019,12 @@
+           <strong>{{ deleteVmData.name }}</strong>
+           ?
+         </p>
+-        <v-checkbox v-model="deleteVmData.removeDisks" :label="$t('Remove disks')" hide-details density="compact" />
+-        <v-checkbox v-model="deleteVmData.removeNvram" :label="$t('Remove NVRAM')" hide-details density="compact" />
++        <helpTip :text="$t('pageHelp.vm.remove_disks')" inline>
++          <v-checkbox v-model="deleteVmData.removeDisks" :label="$t('Remove disks')" hide-details density="compact" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.vm.remove_nvram')" inline>
++          <v-checkbox v-model="deleteVmData.removeNvram" :label="$t('Remove NVRAM')" hide-details density="compact" />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+@@ -1146,6 +1252,7 @@ import PullToRefresh from '@/components/pullToRefresh.vue';
+ import VmActions from '@/components/actions/vmActions.vue';
+ import { useDisplay } from 'vuetify';
+ import { useRouter } from 'vue-router';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const vms = ref([]);

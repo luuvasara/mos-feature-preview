@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 12:03:36 +0200
+Subject: [PATCH] mos-mount_disks: import the slot of a NonRAID disk that was
+ started as missing
+
+Starting an array with a disk missing disables the disk and clears its id in
+the superblock. The script left a slot without id out, and the driver refuses
+to start when an active data slot is not imported, so the pool was not mounted
+at boot until the disk was replaced. Such a slot is imported as empty now.
+---
+ rootfs_files/usr/local/bin/mos-mount_disks | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/rootfs_files/usr/local/bin/mos-mount_disks b/rootfs_files/usr/local/bin/mos-mount_disks
+index 31f4c73..8952b72 100644
+--- a/rootfs_files/usr/local/bin/mos-mount_disks
++++ b/rootfs_files/usr/local/bin/mos-mount_disks
+@@ -474,7 +474,13 @@ do
+       # Skip unassigned disks
+       UUID=$(grep "diskId\.$disk=" <<< "$NONRAID_STAT" | cut -d '=' -f2)
+       if [ -z "$UUID" ] ; then
+-        [ "$NONRAID_IMPORTED" = "true" ] && echo "import $disk" > /proc/nmdcmd
++        # A disk that was started as missing has no id left, but the driver wants its slot imported
++        STATE=$(grep "diskState\.$disk=" <<< "$NONRAID_STAT" | cut -d '=' -f2)
++        if [ "$NONRAID_IMPORTED" = "true" ] ; then
++          echo "import $disk" > /proc/nmdcmd
++        elif [ "${STATE:-0}" != "0" ] ; then
++          echo "import $disk '' 0 0 0 ''" > /proc/nmdcmd
++        fi
+         continue
+       fi
+       # Members of an imported array have another id in the superblock than on the disk

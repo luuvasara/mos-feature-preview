@@ -1,0 +1,118 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Sun, 27 Dec 2026 07:11:04 +0200
+Subject: [PATCH] Pools: read-only NonRAID pools with config.readonly
+
+Data disks are mounted ro without replaying the log, MergerFS with ro. Growing filesystems, changing
+devices, a correcting parity check and starting an incomplete array are refused, because they write.
+---
+ src/routes/pools.routes.js    |  1 +
+ src/services/pools.service.js | 40 +++++++++++++++++++++++++++++++----
+ 2 files changed, 37 insertions(+), 4 deletions(-)
+
+diff --git a/src/routes/pools.routes.js b/src/routes/pools.routes.js
+index 3aac535..d6f1e7c 100755
+--- a/src/routes/pools.routes.js
++++ b/src/routes/pools.routes.js
+@@ -3520,6 +3520,7 @@ router.post('/:id/parity', checkRole(['admin']), async (req, res) => {
+         error.message.includes('only supported for') ||
+         error.message.includes('does not have any') ||
+         error.message.includes('No') ||
++        error.message.includes('is read-only') ||
+         error.message.includes('not mounted') ||
+         error.message.includes('not available') ||
+         error.message.includes('Mount point') ||
+diff --git a/src/services/pools.service.js b/src/services/pools.service.js
+index 7e94559..faa0b98 100755
+--- a/src/services/pools.service.js
++++ b/src/services/pools.service.js
+@@ -1599,6 +1599,10 @@ class PoolsService {
+           throw new Error(`Invalid check option. Supported options: ${validCheckOptions.join(', ')}`);
+         }
+ 
++        if (checkOption === 'CORRECT' && this._isReadonlyPool(pool)) {
++          throw new Error(`Pool ${pool.name} is read-only, only a check without correction (NOCORRECT) is possible.`);
++        }
++
+         // Check if already running
+         if (currentlyRunning) {
+           throw new Error('A parity operation is already running. Use "cancel" to stop it first.');
+@@ -9738,6 +9742,25 @@ class PoolsService {
+     }
+   }
+ 
++  /**
++   * Whether a pool is mounted read-only (config.readonly)
++   * @private
++   */
++  _isReadonlyPool(pool) {
++    return String(pool?.config?.readonly) === 'true';
++  }
++
++  /**
++   * Mount options of a NonRAID data disk
++   * Replaying the log would write to the disk, also with ro
++   * @private
++   */
++  _getNonRaidMountOptions(pool, filesystem) {
++    if (!this._isReadonlyPool(pool)) return 'nodiscard';
++    const noReplay = { xfs: ',norecovery', btrfs: ',rescue=nologreplay', ext4: ',noload' };
++    return `ro,nodiscard${noReplay[filesystem] || ''}`;
++  }
++
+   /**
+    * Resolve a device given by the caller to its kernel name
+    * Accepts block devices below /dev only, by-id and similar links are followed
+@@ -9988,7 +10011,7 @@ class PoolsService {
+   // A rebuild onto a larger disk restores the old filesystem size, the grow has to wait until the
+   // rebuild is done because it writes beyond the previously used area
+   async _growNonRaidFilesystems(pool) {
+-    if (!pool || await this._isNonRaidParityOperationRunning()) return;
++    if (!pool || this._isReadonlyPool(pool) || await this._isNonRaidParityOperationRunning()) return;
+ 
+     for (const device of pool.data_devices || []) {
+       const mountPoint = path.join(this.mergerfsBasePath, pool.name, `disk${device.slot}`);
+@@ -10115,6 +10138,9 @@ class PoolsService {
+    * @private
+    */
+   async _lockNonRaidDeviceChange(pool) {
++    if (this._isReadonlyPool(pool)) {
++      throw new Error(`Pool ${pool.name} is read-only. Please set config.readonly to false before changing devices.`);
++    }
+     if (PoolsService._nonRaidDeviceChangeActive) {
+       throw new Error(`Another device operation is already running for pool ${pool.name}`);
+     }
+@@ -12674,8 +12700,14 @@ class PoolsService {
+         }
+ 
+         await this._importUnusedNonRaidSlots(pool, nmdstat);
+-
+         arrayStartedHere = true;
++
++        // Any other state means that starting changes the array
++        const mdState = (await this._readNmdstat())?.mdState;
++        if (this._isReadonlyPool(pool) && mdState !== 'STOPPED') {
++          throw new Error(`Cannot mount read-only NonRAID pool in state "${mdState || 'unknown'}"`);
++        }
++
+         await this._startNonRaidArray();
+       }
+ 
+@@ -12710,7 +12742,7 @@ class PoolsService {
+         const deviceMountPoint = path.join(nonraidBasePath, `disk${slot}`);
+ 
+         await this._createDirectoryWithOwnership(deviceMountPoint);
+-        await execPromise(`mount -t ${device.filesystem || 'xfs'} -o nodiscard ${operationalDevices[i]} ${deviceMountPoint}`);
++        await execPromise(`mount -t ${device.filesystem || 'xfs'} -o ${this._getNonRaidMountOptions(pool, device.filesystem || 'xfs')} ${operationalDevices[i]} ${deviceMountPoint}`);
+ 
+         mountedDevices.push(deviceMountPoint);
+         console.log(`Mounted ${operationalDevices[i]} to ${deviceMountPoint}`);
+@@ -12729,7 +12761,7 @@ class PoolsService {
+       await this._createDirectoryWithOwnership(mountPoint);
+ 
+       // Mount MergerFS
+-      const mergerfsOptions = this._buildMergerfsOptions(pool.config);
++      const mergerfsOptions = this._buildMergerfsOptions(pool.config) + (this._isReadonlyPool(pool) ? ',ro' : '');
+       const mergerfsCommand = `mergerfs ${mountedDevices.join(':')} ${mountPoint} -o ${mergerfsOptions}`;
+       await execPromise(mergerfsCommand);
+ 

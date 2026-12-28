@@ -1,0 +1,165 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 07:43:47 +0200
+Subject: [PATCH] Pools: a second yes to erase a disk when adding it to an
+ array
+
+The API refuses to format a disk that holds a file system or RAID member unless erase_files is sent; the
+create and add dialogs offer that switch when Format is on. The "parity valid" switch leaves the add
+dialog: a disk with files is never covered by the parity, and a blank one is cleared.
+---
+ src/locales/en.json | 14 ++++++++------
+ src/views/pools.vue | 21 ++++++++++++++-------
+ 2 files changed, 22 insertions(+), 13 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 4a13fbb..c64d0b2 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -10,7 +10,7 @@
+       "create_name": "Name of the pool; its files appear under /mnt/<name>. Keep it short, without spaces or special characters. Example: media.",
+       "create_type": "How the disks are joined, and so how your data is protected. single: one disk, no protection. multi: btrfs RAID (raid1 and raid10 keep a second copy, raid0 none). mergerfs: separate disks shown as one, with optional SnapRAID parity updated on a schedule. nonraid: separate disks, parity updated at every write (needs the NonRAID driver plugin).",
+       "create_devices": "The disks that hold your files. With Format on, everything on them is erased; with Format off their existing file system is used and the files stay. single takes exactly one disk.",
+-      "create_snapraid": "Optional parity disks. Parity lets a failed data disk be rebuilt, up to one disk per parity disk, but only as of the last sync. Sync is off for a new pool: switch it on in Pool Settings or nothing is protected. Each must be at least as large as the largest data disk; it gives no storage space.",
++      "create_snapraid": "Optional parity disks. Parity lets a failed data disk be rebuilt, up to one disk per parity disk, but only as of the last sync. Sync is off for a new pool: switch it on in Pool Settings or nothing is protected. Each must be at least as large as the largest data disk; it gives no storage space. MOS leaves some files out of SnapRAID, such as *.bak: parity does not bring those back.",
+       "create_parity": "Up to two parity disks. Parity is updated at every write and lets as many failed data disks be rebuilt. None: a failed disk loses its files. Each must be at least as large as the largest data disk, and everything on it is overwritten.",
+       "create_raid": "raid0 spreads data over the disks with no copy: one failed disk loses the whole pool. raid1 keeps two copies on different disks and survives one failure. raid10 also keeps two copies and is faster with four or more disks.",
+       "create_filesystem": "The file system on the disks. It cannot be changed later without erasing them. With Format off it must match what is already there. xfs is the default for data disks; btrfs has checksums and is what multi pools use.",
+@@ -29,14 +29,15 @@
+       "create_skip_size": "Allows a parity disk smaller than the largest data disk. Whatever does not fit on the parity cannot be protected, and a sync can fail. Needs five clicks. Leave off.",
+       "create_moveonenospc": "When a disk fills up while a file is being written, mergerfs moves the file to another disk and carries on, instead of failing. On by default.",
+       "create_automount": "Mounts the pool by itself when MOS starts (on by default). Off: you mount it by hand after each restart.",
+-      "create_format": "On: ERASES everything on all chosen disks, parity disks included, and makes new file systems. Off (default): disks keep their files and the file system already on them.",
++      "create_format": "On: ERASES everything on all chosen disks, parity disks included, and makes new file systems. Off (default): disks keep their files and the file system already on them. The parity driver works in blocks of 4 KiB, so with Format off a rest of 0.5 to 3.5 KiB at the end of a partition is not used; a disk whose file system reaches into it is refused.",
++      "create_erase": "Format is refused for a disk that already holds a file system or RAID member. On: it is erased anyway, its files are gone. Off (default): nothing that holds files is formatted.",
+       "create_shared": "Not a network share. Makes the mount point pass later mounts below it on to containers that look into it, for example remote folders mounted inside the pool. Default off. Network shares are made on the Shares page.",
+       "create_parity_valid": "Says the parity disks already match the data disks, for example when you take over an existing array, so MOS does not calculate it. If they do not match, a failed disk is rebuilt wrongly. Leave off for a new pool.",
+       "create_encrypted": "Encrypts the disks (LUKS), so a removed or stolen disk cannot be read. Without the passphrase or key file the data is lost for good. It cannot be switched on or off later without erasing.",
+       "create_passphrase": "Opens the encrypted disks. Write it down somewhere else: there is no way to recover it. For disks that are encrypted already (Format off), enter their existing passphrase.",
+       "create_keyfile": "Saves a key file on the boot drive (/boot/config/system/luks) so the pool opens by itself at start. Anyone who has the boot drive together with the disks can then read them. Off: you type the passphrase after each restart.",
+       "mount_passphrase": "The passphrase chosen when the pool was encrypted. It is needed to mount because no key file is stored.",
+-      "add_devices": "Disks to add; their space joins the pool. Choose only disks that are not in use. With Format off their files appear in the pool.",
++      "add_devices": "Disks to add; their space joins the pool. Choose only disks that are not in use. With Format off their files appear in the pool. A path that is on two disks shows once, and removing it removes both copies.",
+       "add_passphrase": "Only for encrypted pools without a key file: the passphrase of the pool, so the new disk can be opened with it.",
+       "add_format": "Off by default. Turn it on only for an empty disk or one whose content you no longer need.",
+       "add_filesystem": "File system for the freshly formatted disk. xfs is the usual choice; btrfs adds checksums.",
+@@ -54,8 +55,8 @@
+       "nr_add_device": "The disk to add as another data disk. It must not be larger than the parity disks. A NonRAID pool takes up to 28 data disks.",
+       "nr_add_filesystem": "File system the new disk gets when it is formatted. It cannot be changed later without erasing the disk.",
+       "nr_add_passphrase": "Only for encrypted pools without a key file: the passphrase of the pool.",
+-      "nr_add_format": "Off by default. Parity is brought up to date in both cases.",
+-      "nr_add_parity_valid": "Leave off unless you zeroed the disk yourself. Default: off.",
++      "nr_add_format": "Off by default. On: the disk is cleared and the parity stays valid. Off: the files stay, and the parity is built again, until then a failed disk cannot be rebuilt. The parity driver works in blocks of 4 KiB, so with Format off a rest of 0.5 to 3.5 KiB at the end of a partition is not used; a disk whose file system reaches into it is refused.",
++      "nr_add_erase": "Only needed when the disk holds a file system or RAID member, format is refused without it. Default: off.",
+       "nr_parity_device": "The new parity disk, at least as large as the largest data disk. Everything on it is overwritten while the parity is calculated; until that ends it does not protect.",
+       "sr_add_devices": "Disks that hold SnapRAID parity, each at least as large as the largest data disk. They give no storage space. Protection starts with the next sync.",
+       "sr_add_format": "ERASES the disk and makes a new file system for the parity file. Off: the disk must already have a usable file system.",
+@@ -2282,7 +2283,8 @@
+   "mergerfs new filesystem": "Default: the same as the first disk of the pool. The disks of a pool may differ.",
+   "mergerfs replace without parity": "This pool has no parity: the files on the old disk are not copied to the new one. They stay on the old disk and are no longer in the pool. To keep them in the pool, add the new disk, move the files over, then remove the old disk.",
+   "nonraid add format": "Everything on the disk is erased and it gets the chosen file system. Off: the file system and the files already on it are kept.",
+-  "nonraid add parity valid": "Only for a disk that holds nothing but zeros: it is then not cleared and the parity is not calculated again. If anything else is on it, the parity is wrong and a failed disk cannot be rebuilt.",
++  "nonraid add erase": "The files on the disk are gone for good. To keep them, turn Format off instead.",
++  "erase what is on the disk": "Erase what is on the disk",
+   "no icon hint": "No icon: the template has none, or MOS could not fetch it. MOS fetches icons itself so that the icon hosts do not see your address.",
+   "add ntp server": "Add NTP server",
+   "ntp server number": "NTP server {number}",
+diff --git a/src/views/pools.vue b/src/views/pools.vue
+index 91b40c7..443fd36 100644
+--- a/src/views/pools.vue
++++ b/src/views/pools.vue
+@@ -705,6 +705,9 @@
+         <helpTip :text="$t('pageHelp.pools.create_format')" inline>
+           <v-switch v-model="createPoolDialog.format" :label="$t('format')" hide-details density="compact" color="red" inset />
+         </helpTip>
++        <helpTip v-if="createPoolDialog.type === 'nonraid' && createPoolDialog.format" :text="$t('pageHelp.pools.create_erase')" inline>
++          <v-switch v-model="createPoolDialog.erase_files" :label="$t('erase what is on the disk')" hide-details density="compact" color="red" inset />
++        </helpTip>
+         <helpTip :text="$t('pageHelp.pools.create_shared')" inline>
+           <v-switch v-model="createPoolDialog.shared" :label="$t('shared')" hide-details density="compact" color="green" inset />
+         </helpTip>
+@@ -1360,8 +1363,8 @@
+         <helpTip :text="$t('pageHelp.pools.nr_add_format')" inline>
+           <v-switch v-model="addNonRaidDeviceDialog.format" :label="$t('format')" :hint="$t('nonraid add format')" persistent-hint density="compact" color="red" inset />
+         </helpTip>
+-        <helpTip :text="$t('pageHelp.pools.nr_add_parity_valid')" inline>
+-          <v-switch v-model="addNonRaidDeviceDialog.parity_valid" :label="$t('parity valid')" :hint="$t('nonraid add parity valid')" persistent-hint density="compact" color="green" inset />
++        <helpTip v-if="addNonRaidDeviceDialog.format" :text="$t('pageHelp.pools.nr_add_erase')" inline>
++          <v-switch v-model="addNonRaidDeviceDialog.erase_files" :label="$t('erase what is on the disk')" :hint="$t('nonraid add erase')" persistent-hint density="compact" color="red" inset />
+         </helpTip>
+       </v-card-text>
+       <v-divider />
+@@ -1369,7 +1372,7 @@
+         <v-btn @click="addNonRaidDeviceDialog.value = false" color="onPrimary">{{ $t('cancel') }}</v-btn>
+         <v-btn
+           @click="
+-            addNonRaidDevice(addNonRaidDeviceDialog.device, addNonRaidDeviceDialog.filesystem, addNonRaidDeviceDialog.passphrase, addNonRaidDeviceDialog.parity_valid, addNonRaidDeviceDialog.format)
++            addNonRaidDevice(addNonRaidDeviceDialog.device, addNonRaidDeviceDialog.filesystem, addNonRaidDeviceDialog.passphrase, addNonRaidDeviceDialog.format, addNonRaidDeviceDialog.erase_files)
+           "
+           color="onPrimary"
+         >
+@@ -2171,6 +2174,7 @@ const createPoolDialog = reactive({
+   showAdvanced: false,
+   parity: [],
+   parity_valid: false,
++  erase_files: false,
+   policies: {
+     create: 'pfrd',
+     search: 'ff',
+@@ -2282,7 +2286,7 @@ const addNonRaidDeviceDialog = reactive({
+   filesystems: [],
+   filesystem: 'xfs',
+   passphrase: '',
+-  parity_valid: false,
++  erase_files: false,
+ });
+ const addNonRaidParityDialog = reactive({
+   value: false,
+@@ -2729,6 +2733,7 @@ const openCreatePoolDialog = async (disk) => {
+   createPoolDialog.showAdvanced = false;
+   createPoolDialog.parity = [];
+   createPoolDialog.parity_valid = false;
++  createPoolDialog.erase_files = false;
+   createPoolDialog.policies = { create: 'pfrd', search: 'ff' };
+   createPoolDialog.skip_size_check = false;
+   createPoolDialog.skip_size_check_clicks = 0;
+@@ -2771,8 +2776,8 @@ const openAddNonRaidDeviceDialog = async (pool) => {
+   addNonRaidDeviceDialog.filesystem = 'xfs';
+   addNonRaidDeviceDialog.filesystems = await getFilesystems('nonraid');
+   addNonRaidDeviceDialog.passphrase = '';
+-  addNonRaidDeviceDialog.parity_valid = false;
+   addNonRaidDeviceDialog.format = false;
++  addNonRaidDeviceDialog.erase_files = false;
+ };
+ const openAddNonRaidParityDialog = (pool) => {
+   addNonRaidParityDialog.value = true;
+@@ -3133,6 +3138,7 @@ const createPoolNonRaid = async () => {
+     format: createPoolDialog.format,
+     parity: createPoolDialog.parity,
+     parity_valid: createPoolDialog.parity_valid,
++    erase_files: createPoolDialog.format && createPoolDialog.erase_files,
+     options: {
+       automount: createPoolDialog.automount,
+       comment: createPoolDialog.comment,
+@@ -3685,11 +3691,11 @@ const sleepDisk = async (disk) => {
+   } catch {}
+ };
+ 
+-const addNonRaidDevice = async (device, filesystem, passphrase, parity_valid, format) => {
++const addNonRaidDevice = async (device, filesystem, passphrase, format, erase_files) => {
+   try {
+     await call('/api/v1/pools/nonraid/adddevice', {
+       method: 'POST',
+-      body: { device, filesystem, passphrase, parity_valid, format },
++      body: { device, filesystem, passphrase, format, erase_files: format && erase_files },
+       errorLabel: t('device could not be added'),
+       successLabel: t('device added successfully'),
+     });
+@@ -3769,6 +3775,7 @@ const switchPoolType = async () => {
+   createPoolDialog.snapraidDevice = [];
+   createPoolDialog.parity = [];
+   createPoolDialog.parity_valid = false;
++  createPoolDialog.erase_files = false;
+   createPoolDialog.cache_devices = [];
+ 
+   createPoolDialog.filesystems = await getFilesystems(createPoolDialog.type);

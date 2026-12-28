@@ -1,0 +1,141 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 12:03:36 +0200
+Subject: [PATCH] Pools: serve a missing NonRAID data disk from the parity
+
+mount_missing started the array and mounted only the disks that are there, so
+the files of the missing one were not in the pool although the driver computes
+that disk from the parity. They are mounted now, in their place among the
+branches, when every missing or invalid data disk has a valid parity. The
+answer says which disks are read from the parity and which are not shown.
+Read-only pools are unchanged.
+---
+ src/services/pools.service.js | 90 ++++++++++++++++++++++++++++++++---
+ 1 file changed, 83 insertions(+), 7 deletions(-)
+
+diff --git a/src/services/pools.service.js b/src/services/pools.service.js
+index 9b4645c..f68353d 100755
+--- a/src/services/pools.service.js
++++ b/src/services/pools.service.js
+@@ -13207,6 +13207,11 @@ class PoolsService {
+       // Members with mount: false take part in the parity only
+       const mountableDevices = availableDataDevices.filter(d => d.mount !== false);
+ 
++      // The driver serves a missing disk from the parity, as long as there is enough of it
++      const emulated = this._isReadonlyPool(pool)
++        ? { served: [], hidden: [], spare: 0 }
++        : await this._getNonRaidEmulatedDisks(pool, missingDataDevices, availableParityDevices);
++
+       // LUKS sits on top of md-nonraid, so the containers can only be opened once the array
+       // is running
+       const operationalDevices = mountableDevices.map(d => `/dev/nmd${parseInt(d.slot)}p1`);
+@@ -13227,17 +13232,44 @@ class PoolsService {
+         }
+       }
+ 
+-      // Mount individual data devices (only available ones)
+-      for (let i = 0; i < mountableDevices.length; i++) {
+-        const device = mountableDevices[i];
+-        const slot = device.slot;
++      // Mount individual data devices, the mergerfs branches keep the order of the pool
++      const unreadable = [];
++      for (const member of pool.data_devices) {
++        const index = mountableDevices.findIndex(d => d.slot === member.slot);
++        const isEmulated = emulated.served.includes(member);
++        if (index < 0 && !isEmulated) continue;
++
++        const slot = member.slot;
++        const filesystem = member.filesystem || 'xfs';
+         const deviceMountPoint = path.join(nonraidBasePath, `disk${slot}`);
++        let source = isEmulated ? `/dev/nmd${parseInt(slot)}p1` : operationalDevices[index];
++
++        try {
++          if (isEmulated && pool.config?.encrypted) {
++            const [luks] = await this._openLuksDevicesWithSlots(
++              [source], pool.name, [parseInt(slot)], options.passphrase || null
++            );
++            pool._luksDevices = [...(pool._luksDevices || []), luks];
++            source = luks.mappedDevice;
++          }
+ 
+-        await this._createDirectoryWithOwnership(deviceMountPoint);
+-        await execPromise(`mount -t ${device.filesystem || 'xfs'} -o ${this._getNonRaidMountOptions(pool, device.filesystem || 'xfs')} ${operationalDevices[i]} ${deviceMountPoint}`);
++          await this._createDirectoryWithOwnership(deviceMountPoint);
++          await execPromise(`mount -t ${filesystem} -o ${this._getNonRaidMountOptions(pool, filesystem)} ${source} ${deviceMountPoint}`);
++        } catch (error) {
++          if (!isEmulated) throw error;
++          // What the parity gives back may not be mountable, the other disks still are
++          console.warn(`Could not mount missing disk${slot} from the parity: ${error.message}`);
++          await fs.rmdir(deviceMountPoint).catch(() => {});
++          if (pool.config?.encrypted) {
++            await this._closeLuksDevicesWithSlots([`/dev/nmd${parseInt(slot)}p1`], pool.name, [parseInt(slot)])
++              .catch(err => console.warn(`Failed to close LUKS devices: ${err.message}`));
++          }
++          unreadable.push({ device: member, reason: error.message });
++          continue;
++        }
+ 
+         mountedDevices.push(deviceMountPoint);
+-        console.log(`Mounted ${operationalDevices[i]} to ${deviceMountPoint}`);
++        console.log(`Mounted ${source} to ${deviceMountPoint}`);
+       }
+ 
+       // Log warning if mounting in degraded mode
+@@ -13266,6 +13298,22 @@ class PoolsService {
+         message += ` (degraded mode: ${missingDataDevices.length} data + ${missingParityDevices.length} parity device(s) missing)`;
+       }
+ 
++      const names = devices => devices.map(d => `disk${d.slot}`).join(', ');
++      const served = emulated.served.filter(d => !unreadable.some(u => u.device === d));
++      if (served.length > 0) {
++        const risk = emulated.spare > 0
++          ? `Only ${emulated.spare} more disk may fail`
++          : 'One more disk failure loses data';
++        message += `. The files of ${names(served)} are read from the parity. ${risk}: replace ${names(served)} soon`;
++      }
++      if (emulated.hidden.length > 0) {
++        message += `. The files of ${names(emulated.hidden)} are not shown, ` +
++          'there is not enough valid parity to compute them';
++      }
++      for (const { device, reason } of unreadable) {
++        message += `. The files of disk${device.slot} are not shown, it could not be mounted from the parity (${reason.trim()})`;
++      }
++
+       this._resumePendingNonRaidDisks(options.passphrase || null)
+         .catch(err => console.warn(`Resuming pending NonRAID disks failed: ${err.message}`));
+       this._growNonRaidFilesystems(pool)
+@@ -13287,6 +13335,34 @@ class PoolsService {
+     }
+   }
+ 
++  /**
++   * Which missing data disks of a started array can be read from the parity
++   * diskState bits: 1 valid, 2 enabled, 4 active. The driver has a /dev/nmd<slot>p1 for an enabled or
++   * active slot and computes it from the others while it is not valid. Every data disk that is missing
++   * or not valid needs one valid parity
++   * @param {Object} pool - NonRAID pool
++   * @param {Array} missingDevices - Entries of data_devices without a device
++   * @param {Array} parityDevices - Entries of parity_devices with a device
++   * @returns {Promise<{served: Array, hidden: Array, spare: number}>} - Disks with mount: false are in neither list
++   * @private
++   */
++  async _getNonRaidEmulatedDisks(pool, missingDevices, parityDevices) {
++    const wanted = missingDevices.filter(d => d.mount !== false);
++    if (wanted.length === 0) return { served: [], hidden: [], spare: 0 };
++
++    const nmdstat = await this._readNmdstat();
++    const state = slot => parseInt(nmdstat?.[`diskState.${slot}`]) || 0;
++
++    const parity = parityDevices.filter(d => state(parseInt(d.slot) === 1 ? 0 : 29) & 1).length;
++    const down = pool.data_devices.filter(d =>
++      missingDevices.includes(d) || (state(parseInt(d.slot)) & 6 && !(state(parseInt(d.slot)) & 1))
++    ).length;
++
++    const readable = nmdstat?.mdState === 'STARTED' && down <= parity;
++    const served = readable ? wanted.filter(d => state(parseInt(d.slot)) & 6) : [];
++    return { served, hidden: wanted.filter(d => !served.includes(d)), spare: Math.max(parity - down, 0) };
++  }
++
+   // An array that was already running (e.g. rebuild after a device change) is left running
+   async _cleanupFailedNonRaidMount(pool, mountedDevices, moduleLoadedHere, arrayStartedHere) {
+     const mountPoint = path.join(this.mountBasePath, pool.name);

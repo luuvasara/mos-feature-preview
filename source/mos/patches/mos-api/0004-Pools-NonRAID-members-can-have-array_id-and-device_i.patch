@@ -1,0 +1,411 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Sun, 27 Dec 2026 07:11:04 +0200
+Subject: [PATCH] Pools: NonRAID members can have array_id and device_id
+
+An array that was created elsewhere has its own disk ids in the superblock and the driver compares
+them. New optional fields of data_devices and parity_devices:
+
+- array_id: id in the superblock, passed to the driver instead of id. The size is passed in whole
+  4 KiB blocks, and empty slots are imported as empty so that the driver counts a disabled Q
+- device_id: name in /dev/disk/by-id/, finds the disk; data disks fall back to the UUID
+
+Pools without these fields are handled as before.
+---
+ src/services/disks.service.js |   7 ++
+ src/services/pools.service.js | 208 ++++++++++++++++++----------------
+ 2 files changed, 116 insertions(+), 99 deletions(-)
+
+diff --git a/src/services/disks.service.js b/src/services/disks.service.js
+index 57e8f40..3238ac6 100755
+--- a/src/services/disks.service.js
++++ b/src/services/disks.service.js
+@@ -1315,6 +1315,13 @@ class DisksService {
+       if (resolved) return resolved;
+     }
+ 
++    // Members of an imported NonRAID array are pinned by their /dev/disk/by-id/ name
++    if (dev.device_id) {
++      try {
++        return await fs.realpath(`/dev/disk/by-id/${dev.device_id}`);
++      } catch (e) { /* not there, try the UUID */ }
++    }
++
+     // Strategy 1: Resolve from UUID (most reliable)
+     if (dev.id) {
+       const resolved = await this._resolveUuidToDevicePath(dev.id);
+diff --git a/src/services/pools.service.js b/src/services/pools.service.js
+index 506efb5..7e94559 100755
+--- a/src/services/pools.service.js
++++ b/src/services/pools.service.js
+@@ -325,7 +325,7 @@ class PoolsService {
+       for (const { pool, entry } of byIdPools) {
+         for (const parity of pool.parity_devices || []) {
+           if (!parity.id) continue;
+-          const device = await this.getRealDevicePathFromId(parity.id);
++          const device = await this._getNonRaidMemberPath(parity, true);
+           if (device) map.set(this._getBaseDiskFromPartition(device), entry);
+         }
+       }
+@@ -4102,7 +4102,7 @@ class PoolsService {
+     }
+ 
+     for (const parity of pool.parity_devices || []) {
+-      add(await this._realPathOrSelf(`/dev/disk/by-id/${parity.id}`));
++      add(await this._realPathOrSelf(`/dev/disk/by-id/${parity.device_id || parity.id}`));
+     }
+ 
+     return disks;
+@@ -6612,7 +6612,7 @@ class PoolsService {
+     // Inject real device paths into data devices (for API display)
+     for (const device of pool.data_devices || []) {
+       if (device.id) {
+-        device.device = await this.getRealDevicePathFromUuid(device.partuuid || device.id);
++        device.device = await this._getNonRaidMemberPath(device);
+       }
+     }
+ 
+@@ -6620,7 +6620,7 @@ class PoolsService {
+     for (const device of pool.parity_devices || []) {
+       if (device.id) {
+         if ( pool.type === 'nonraid') {
+-          device.device = await this.getRealDevicePathFromId(device.id);
++          device.device = await this._getNonRaidMemberPath(device, true);
+         } else {
+           device.device = await this.getRealDevicePathFromUuid(device.id);
+         }
+@@ -7889,9 +7889,9 @@ class PoolsService {
+           try {
+             let devicePath;
+             if (pool.type === 'nonraid' && type === 'parity') {
+-              devicePath = await this.getRealDevicePathFromId(device.id);
++              devicePath = await this._getNonRaidMemberPath(device, true);
+             } else {
+-              devicePath = await this.getRealDevicePathFromUuid(device.partuuid || device.id);
++              devicePath = await this._getNonRaidMemberPath(device);
+             }
+ 
+             // Convert partition path to whole disk for spindown (e.g., /dev/sdk1 -> /dev/sdk)
+@@ -9873,14 +9873,91 @@ class PoolsService {
+     throw new Error(`A ${operation} is running on pool ${pool.name}. Please wait until it is finished or cancel it before changing devices.`);
+   }
+ 
++  /**
++   * Current device of a pool member, null if it is not there
++   * device_id is its name in /dev/disk/by-id/, members of an imported array have one
++   * @param {Object} device - Entry of data_devices or parity_devices
++   * @param {boolean} isNonRaidParity - NonRAID parity has no filesystem, its id is a by-id name, too
++   * @returns {Promise<string|null>}
++   * @private
++   */
++  async _getNonRaidMemberPath(device, isNonRaidParity = false) {
++    if (isNonRaidParity) return this.getRealDevicePathFromId(device.device_id || device.id);
++    if (!device.partuuid && device.device_id) {
++      const resolved = await this.getRealDevicePathFromId(device.device_id);
++      if (resolved) return resolved;
++    }
++    return this.getRealDevicePathFromUuid(device.partuuid || device.id);
++  }
++
++  /**
++   * Import a member of pools.json into the array
++   * The driver compares id and size with its superblock. An imported array brings its own disk
++   * ids (array_id) and counts sizes in whole 4 KiB blocks.
++   * @param {number} slot - Slot of the driver (0 and 29 are parity)
++   * @param {Object} device - Entry of data_devices or parity_devices
++   * @param {string|null} physicalDevice - Where the member is now
++   * @private
++   */
++  async _importNonRaidMember(slot, device, physicalDevice) {
++    if (!physicalDevice) {
++      throw new Error(`Could not find physical device for ${device.id} at slot ${slot}`);
++    }
++    let size = await this._getDeviceSizeInKB(physicalDevice);
++    if (device.array_id && !device.partuuid) size -= size % 4;
++    const id = device.partuuid || device.array_id || device.id;
++    await this._writeNonRaidCommand(`import ${slot} ${path.basename(physicalDevice)} 0 ${size} 0 ${id}`);
++  }
++
++  /**
++   * Import the empty slots of an imported array as empty
++   * Its superblock can list an empty slot as disabled, usually the second parity. The driver counts
++   * disabled disks at import and allows a write error to disable a disk by that count.
++   * @param {Object} pool - NonRAID pool
++   * @param {Object} nmdstat - Driver state before the import
++   * @param {number[]} newSlots - Driver slots that are being added
++   * @private
++   */
++  async _importUnusedNonRaidSlots(pool, nmdstat, newSlots = []) {
++    const members = [...pool.data_devices, ...(pool.parity_devices || [])];
++    if (!members.some(d => d.array_id)) return;
++
++    const used = new Set([
++      ...newSlots,
++      ...pool.data_devices.map(d => parseInt(d.slot)),
++      ...(pool.parity_devices || []).map(d => (parseInt(d.slot) === 1 ? 0 : 29)),
++      ...this._getNonRaidPendingSlots(pool, nmdstat).map(p => p.slot)
++    ]);
++    for (let slot = 0; slot <= 29; slot++) {
++      if (!used.has(slot)) await this._writeNonRaidCommand(`import ${slot}`);
++    }
++  }
++
++  /**
++   * Send one command to the md-nonraid driver
++   * @param {string} command - Words separated by single spaces
++   * @private
++   */
++  async _writeNonRaidCommand(command) {
++    if (!/^[\x21-\x7e]+( [\x21-\x7e]+)*$/.test(command)) {
++      throw new Error('Invalid NonRAID command');
++    }
++    console.log(`NonRAID: ${command}`);
++    await fs.writeFile('/proc/nmdcmd', `${command}\n`);
++  }
++
+   // A replaced old disk keeps the UUID of its slot and with a single data disk the P parity mirrors it,
+   // so a slot is resolved by its partuuid (set on replace) or by an unambiguous non-parity UUID match
+   async _resolveNonRaidDataDevice(pool, device) {
+     if (device.partuuid) return this.getRealDevicePathFromUuid(device.partuuid);
++    if (device.device_id) {
++      const resolved = await this.getRealDevicePathFromId(device.device_id);
++      if (resolved) return resolved;
++    }
+ 
+     const parityDisks = new Set();
+     for (const parity of pool.parity_devices || []) {
+-      parityDisks.add(await this._realPathOrSelf(`/dev/disk/by-id/${parity.id}`));
++      parityDisks.add(await this._realPathOrSelf(`/dev/disk/by-id/${parity.device_id || parity.id}`));
+     }
+     const isParity = name => parityDisks.has(name) || parityDisks.has(PoolHelpers.getBaseDiskFromPartition(name));
+ 
+@@ -9901,7 +9978,7 @@ class PoolsService {
+   // Writes through /dev/nmd* (LUKS header, rebuild) emit no udev event for the physical partition
+   async _refreshNonRaidDeviceSymlinks(pool) {
+     for (const device of pool.data_devices || []) {
+-      if (!await this.getRealDevicePathFromUuid(device.partuuid || device.id)) {
++      if (!await this._getNonRaidMemberPath(device)) {
+         await this._refreshDeviceSymlinks();
+         return;
+       }
+@@ -10404,10 +10481,8 @@ class PoolsService {
+       // Calculate parity sizes (exclude devices being replaced)
+       for (const parityDev of pool.parity_devices || []) {
+         if (!parityReplacements.some(r => String(r.slot) === String(parityDev.slot))) {
+-          const byIdPath = `/dev/disk/by-id/${parityDev.id}`;
+           try {
+-            const { stdout } = await execPromise(`readlink -f ${byIdPath}`);
+-            const actualDevice = stdout.trim();
++            const actualDevice = await this._getNonRaidMemberPath(parityDev, true);
+             const size = await this.getDeviceSize(actualDevice);
+             if (size < smallestParitySize) {
+               smallestParitySize = size;
+@@ -10537,18 +10612,13 @@ class PoolsService {
+           console.log(`Importing NEW data device slot ${slot}: ${importCmd}`);
+           await execPromise(importCmd);
+           device.partuuid = replacement.partuuid;
++          // These named the old disk
++          delete device.array_id;
++          delete device.device_id;
+         } else {
+           // Import existing device
+           const physicalDevice = await this._resolveNonRaidDataDevice(pool, device);
+-          if (!physicalDevice) {
+-            throw new Error(`Could not find physical device for UUID ${device.id} at slot ${slot}`);
+-          }
+-          const deviceSize = await this._getDeviceSizeInKB(physicalDevice);
+-          const deviceBasename = path.basename(physicalDevice);
+-
+-          const importCmd = `echo "import ${slot} ${deviceBasename} 0 ${deviceSize} 0 ${device.partuuid || device.id}" > /proc/nmdcmd`;
+-          console.log(`Importing existing data device slot ${slot}: ${importCmd}`);
+-          await execPromise(importCmd);
++          await this._importNonRaidMember(slot, device, physicalDevice);
+         }
+       }
+ 
+@@ -10570,21 +10640,17 @@ class PoolsService {
+ 
+             // Update pool config
+             parityDevice.id = replacement.byIdPath;
++            delete parityDevice.array_id;
++            delete parityDevice.device_id;
+           } else {
+             // Import existing parity device
+-            const byIdPath = `/dev/disk/by-id/${parityDevice.id}`;
+-            const { stdout } = await execPromise(`readlink -f ${byIdPath}`);
+-            const actualDevice = stdout.trim();
+-            const deviceSize = await this._getDeviceSizeInKB(actualDevice);
+-            const deviceBasename = path.basename(actualDevice);
+-
+-            const importCmd = `echo "import ${arraySlot} ${deviceBasename} 0 ${deviceSize} 0 ${parityDevice.id}" > /proc/nmdcmd`;
+-            console.log(`Importing existing parity device slot ${arraySlot}: ${importCmd}`);
+-            await execPromise(importCmd);
++            await this._importNonRaidMember(arraySlot, parityDevice, await this._getNonRaidMemberPath(parityDevice, true));
+           }
+         }
+       }
+ 
++      await this._importUnusedNonRaidSlots(pool, null);
++
+       // Start array with RECON_DISK for parity reconstruction
+       console.log('Starting NonRAID array with parity reconstruction...');
+       await execPromise('echo "start RECON_DISK" > /proc/nmdcmd');
+@@ -10713,10 +10779,8 @@ class PoolsService {
+         let smallestParitySize = Infinity;
+         let smallestParityDevice = null;
+         for (const parityDev of pool.parity_devices) {
+-          const byIdPath = `/dev/disk/by-id/${parityDev.id}`;
+           try {
+-            const { stdout } = await execPromise(`readlink -f ${byIdPath}`);
+-            const actualDevice = stdout.trim();
++            const actualDevice = await this._getNonRaidMemberPath(parityDev, true);
+             const size = await this.getDeviceSize(actualDevice);
+             if (size < smallestParitySize) {
+               smallestParitySize = size;
+@@ -10833,17 +10897,7 @@ class PoolsService {
+         // The stored UUID is the LUKS container UUID for encrypted pools, so this
+         // resolves to the physical device in both cases
+         const physicalDevice = await this._resolveNonRaidDataDevice(pool, device);
+-
+-        if (!physicalDevice) {
+-          throw new Error(`Could not find physical device for UUID ${device.id} at slot ${slot}`);
+-        }
+-
+-        const deviceSize = await this._getDeviceSizeInKB(physicalDevice);
+-        const deviceBasename = path.basename(physicalDevice);
+-
+-        const importCmd = `echo "import ${slot} ${deviceBasename} 0 ${deviceSize} 0 ${device.partuuid || device.id}" > /proc/nmdcmd`;
+-        console.log(`Importing existing data device slot ${slot}: ${importCmd}`);
+-        await execPromise(importCmd);
++        await this._importNonRaidMember(slot, device, physicalDevice);
+       }
+ 
+       // Import NEW data device
+@@ -10860,18 +10914,12 @@ class PoolsService {
+           const jsonSlot = parseInt(parityDevice.slot);
+           const arraySlot = jsonSlot === 1 ? 0 : 29;
+ 
+-          const byIdPath = `/dev/disk/by-id/${parityDevice.id}`;
+-          const { stdout } = await execPromise(`readlink -f ${byIdPath}`);
+-          const actualDevice = stdout.trim();
+-          const deviceSize = await this._getDeviceSizeInKB(actualDevice);
+-          const deviceBasename = path.basename(actualDevice);
+-
+-          const importCmd = `echo "import ${arraySlot} ${deviceBasename} 0 ${deviceSize} 0 ${parityDevice.id}" > /proc/nmdcmd`;
+-          console.log(`Importing existing parity device slot ${arraySlot}: ${importCmd}`);
+-          await execPromise(importCmd);
++          await this._importNonRaidMember(arraySlot, parityDevice, await this._getNonRaidMemberPath(parityDevice, true));
+         }
+       }
+ 
++      await this._importUnusedNonRaidSlots(pool, null, [nextSlot]);
++
+       await this._startNonRaidArray();
+       console.log('NonRAID array started');
+ 
+@@ -11112,17 +11160,7 @@ class PoolsService {
+         // The stored UUID is the LUKS container UUID for encrypted pools, so this
+         // resolves to the physical device in both cases
+         const physicalDevice = await this._resolveNonRaidDataDevice(pool, device);
+-
+-        if (!physicalDevice) {
+-          throw new Error(`Could not find physical device for UUID ${device.id} at slot ${slot}`);
+-        }
+-
+-        const deviceSize = await this._getDeviceSizeInKB(physicalDevice);
+-        const deviceBasename = path.basename(physicalDevice);
+-
+-        const importCmd = `echo "import ${slot} ${deviceBasename} 0 ${deviceSize} 0 ${device.partuuid || device.id}" > /proc/nmdcmd`;
+-        console.log(`Importing existing data device slot ${slot}: ${importCmd}`);
+-        await execPromise(importCmd);
++        await this._importNonRaidMember(slot, device, physicalDevice);
+       }
+ 
+       // Import existing parity devices
+@@ -11131,15 +11169,7 @@ class PoolsService {
+           const jsonSlot = parseInt(parityDevice.slot);
+           const arraySlot = jsonSlot === 1 ? 0 : 29;
+ 
+-          const byIdPath = `/dev/disk/by-id/${parityDevice.id}`;
+-          const { stdout } = await execPromise(`readlink -f ${byIdPath}`);
+-          const actualDevice = stdout.trim();
+-          const deviceSize = await this._getDeviceSizeInKB(actualDevice);
+-          const deviceBasename = path.basename(actualDevice);
+-
+-          const importCmd = `echo "import ${arraySlot} ${deviceBasename} 0 ${deviceSize} 0 ${parityDevice.id}" > /proc/nmdcmd`;
+-          console.log(`Importing existing parity device slot ${arraySlot}: ${importCmd}`);
+-          await execPromise(importCmd);
++          await this._importNonRaidMember(arraySlot, parityDevice, await this._getNonRaidMemberPath(parityDevice, true));
+         }
+       }
+ 
+@@ -11150,6 +11180,8 @@ class PoolsService {
+       console.log(`Importing NEW parity device slot ${nextArraySlot}: ${importCmd}`);
+       await execPromise(importCmd);
+ 
++      await this._importUnusedNonRaidSlots(pool, null, [nextArraySlot]);
++
+       await this._startNonRaidArray();
+       console.log('NonRAID array started');
+ 
+@@ -12532,11 +12564,8 @@ class PoolsService {
+       // Check parity devices availability (always allow missing parity)
+       if (pool.parity_devices && pool.parity_devices.length > 0) {
+         for (const parityDevice of pool.parity_devices) {
+-          const byIdPath = `/dev/disk/by-id/${parityDevice.id}`;
+-
+           try {
+-            const { stdout } = await execPromise(`readlink -f ${byIdPath}`);
+-            const actualDevice = stdout.trim();
++            const actualDevice = await this._getNonRaidMemberPath(parityDevice, true);
+             await fs.access(actualDevice);
+             availableParityDevices.push({ ...parityDevice, actualDevice });
+           } catch (error) {
+@@ -12591,19 +12620,7 @@ class PoolsService {
+         // Import available data devices into NonRAID array
+         console.log('Importing available data devices into NonRAID array...');
+         for (const device of availableDataDevices) {
+-          const slot = parseInt(device.slot);
+-          const physicalDevice = device.physicalDevice;
+-
+-          // Get device size from physical partition
+-          const deviceSize = await this._getDeviceSizeInKB(physicalDevice);
+-
+-          // Get basename for import command
+-          const deviceBasename = path.basename(physicalDevice);
+-
+-          // Import device into NonRAID array
+-          const importCmd = `echo "import ${slot} ${deviceBasename} 0 ${deviceSize} 0 ${device.partuuid || device.id}" > /proc/nmdcmd`;
+-          console.log(`Importing data device slot ${slot}: ${importCmd}`);
+-          await execPromise(importCmd);
++          await this._importNonRaidMember(parseInt(device.slot), device, device.physicalDevice);
+         }
+ 
+         // New disks that are not cleared/formatted yet are only known to the driver
+@@ -12638,16 +12655,7 @@ class PoolsService {
+             const jsonSlot = parseInt(parityDevice.slot);
+             const arraySlot = jsonSlot === 1 ? 0 : 29;
+ 
+-            // Get device size from physical device (whole disk, not partition)
+-            const deviceSize = await this._getDeviceSizeInKB(parityDevice.actualDevice);
+-
+-            // Get basename for import command (whole disk, no partition)
+-            const deviceBasename = path.basename(parityDevice.actualDevice);
+-
+-            // Import parity device
+-            const importCmd = `echo "import ${arraySlot} ${deviceBasename} 0 ${deviceSize} 0 ${parityDevice.id}" > /proc/nmdcmd`;
+-            console.log(`Importing parity device slot ${arraySlot}: ${importCmd}`);
+-            await execPromise(importCmd);
++            await this._importNonRaidMember(arraySlot, parityDevice, parityDevice.actualDevice);
+           }
+         }
+ 
+@@ -12665,6 +12673,8 @@ class PoolsService {
+           }
+         }
+ 
++        await this._importUnusedNonRaidSlots(pool, nmdstat);
++
+         arrayStartedHere = true;
+         await this._startNonRaidArray();
+       }

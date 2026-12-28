@@ -1,0 +1,235 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 01:41:38 +0200
+Subject: [PATCH] Pools: take a disk out of a NonRAID pool, replace its parity
+
+The list of data disks gets a button to remove one, the list of parity disks one to
+replace one. The dialogs say what happens to the content of the disks and which size
+fits. A missing disk can be chosen as the one to replace: it has a slot, but no device
+name. The API refuses a replacement without format, so the button waits for it.
+---
+ src/locales/en.json |   9 +++-
+ src/views/pools.vue | 107 +++++++++++++++++++++++++++++++++-----------
+ 2 files changed, 88 insertions(+), 28 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 77c311d..86672f4 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -1912,5 +1912,12 @@
+   "connection error": "Connection error",
+   "items selected": "items selected",
+   "frozen": "Frozen",
+-  "no vms found": "No VMs found"
++  "no vms found": "No VMs found",
++  "nonraid new parity size": "At least as large as the largest data disk, ex. 8 TB for data disks up to 8 TB.",
++  "nonraid new data size": "At most as large as the smallest parity disk. It may be larger than the old one: the file system grows after the rebuild.",
++  "nonraid replace format": "Everything on the new disk is erased, then the content of the old one is rebuilt on it from the parity and the other disks.",
++  "nonraid replace parity format": "Everything on the new disk is erased, then the parity is calculated on it. Your files stay on the data disks.",
++  "nonraid remove files": "The files on this disk leave the pool. The disk itself is not erased. To keep its files in the pool, move them to the other disks first.",
++  "nonraid remove parity": "The parity is calculated again without this disk. Until that is done, a disk that fails cannot be rebuilt.",
++  "missing": "missing"
+ }
+diff --git a/src/views/pools.vue b/src/views/pools.vue
+index bf13955..80a36db 100644
+--- a/src/views/pools.vue
++++ b/src/views/pools.vue
+@@ -794,15 +794,15 @@
+ 
+   <!-- Replace NonRaid Device Dialog -->
+   <v-dialog v-model="replaceNonRaidDeviceDialog.value" max-width="600" persistent>
+-    <v-card class="pa-0" :title="t('replace device')" prepend-icon="mdi-file-replace" style="max-height: 60vh; display: flex; flex-direction: column">
++    <v-card class="pa-0" :title="t(replaceNonRaidDeviceDialog.type === 'parity' ? 'replace parity device' : 'replace device')" prepend-icon="mdi-file-replace" style="max-height: 60vh; display: flex; flex-direction: column">
+       <v-card-text style="overflow: auto" class="pt-2">
+         <v-select
+-          v-model="replaceNonRaidDeviceDialog.oldDevice"
++          v-model="replaceNonRaidDeviceDialog.slot"
+           :items="
+             replaceNonRaidDeviceDialog.pool
+-              ? replaceNonRaidDeviceDialog.pool.data_devices.map((device) => ({
+-                  title: `${device.device} (${device.storage?.totalSpace_human || '—'}) (${device.diskInfo?.diskSerial || '—'})`,
+-                  value: device.device,
++              ? (replaceNonRaidDeviceDialog.pool[`${replaceNonRaidDeviceDialog.type}_devices`] || []).map((device) => ({
++                  title: `${device.slot}: ${device.device || t('missing')} (${device.storage?.totalSpace_human || '—'}) (${device.diskInfo?.diskSerial || '—'})`,
++                  value: device.slot,
+                 }))
+               : []
+           "
+@@ -818,10 +818,11 @@
+           item-value="value"
+           :label="$t('new device')"
+           density="comfortable"
+-          hide-details="auto"
++          :hint="t(replaceNonRaidDeviceDialog.type === 'parity' ? 'nonraid new parity size' : 'nonraid new data size')"
++          persistent-hint
+         />
+-        <v-switch v-model="replaceNonRaidDeviceDialog.format" :label="$t('format')" hide-details color="red" inset />
+-        <v-text-field v-model="replaceNonRaidDeviceDialog.passphrase" :label="$t('passphrase (if encrypted)')" type="password" />
++        <v-switch v-model="replaceNonRaidDeviceDialog.format" :label="$t('format')" :hint="t(replaceNonRaidDeviceDialog.type === 'parity' ? 'nonraid replace parity format' : 'nonraid replace format')" persistent-hint color="red" inset />
++        <v-text-field v-if="replaceNonRaidDeviceDialog.pool?.config?.encrypted" v-model="replaceNonRaidDeviceDialog.passphrase" :label="$t('passphrase (if encrypted)')" type="password" />
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+@@ -830,12 +831,14 @@
+           @click="
+             replaceNonRaidDevice(
+               replaceNonRaidDeviceDialog.pool,
+-              replaceNonRaidDeviceDialog.oldDevice,
++              replaceNonRaidDeviceDialog.type,
++              replaceNonRaidDeviceDialog.slot,
+               replaceNonRaidDeviceDialog.newDevice,
+               replaceNonRaidDeviceDialog.format,
+               replaceNonRaidDeviceDialog.passphrase,
+             )
+           "
++          :disabled="!replaceNonRaidDeviceDialog.newDevice || !replaceNonRaidDeviceDialog.format"
+           color="red"
+         >
+           {{ $t('replace') }}
+@@ -844,6 +847,23 @@
+     </v-card>
+   </v-dialog>
+ 
++  <!-- Remove NonRaid Device Dialog -->
++  <v-dialog v-model="removeNonRaidDeviceDialog.value" max-width="600" persistent>
++    <v-card class="pa-0" :title="t('remove device')" prepend-icon="mdi-harddisk-remove" style="max-height: 60vh; display: flex; flex-direction: column">
++      <v-card-text style="overflow: auto">
++        <p class="font-weight-medium mb-3">disk{{ removeNonRaidDeviceDialog.device?.slot }}: {{ removeNonRaidDeviceDialog.device?.device }} ({{ removeNonRaidDeviceDialog.device?.diskInfo?.diskSerial || '—' }})</p>
++        <p class="mb-3">{{ $t('nonraid remove files') }}</p>
++        <v-alert v-if="removeNonRaidDeviceDialog.pool?.parity_devices?.length" type="warning" variant="tonal" density="compact">{{ $t('nonraid remove parity') }}</v-alert>
++        <v-text-field v-if="removeNonRaidDeviceDialog.pool?.config?.encrypted" v-model="removeNonRaidDeviceDialog.passphrase" :label="$t('passphrase (if encrypted)')" type="password" class="mt-3" />
++      </v-card-text>
++      <v-divider />
++      <v-card-actions style="flex-shrink: 0">
++        <v-btn @click="removeNonRaidDeviceDialog.value = false" color="onPrimary">{{ $t('cancel') }}</v-btn>
++        <v-btn @click="removeNonRaidDevice()" color="red">{{ $t('remove') }}</v-btn>
++      </v-card-actions>
++    </v-card>
++  </v-dialog>
++
+   <!-- Sleep / Wake Dialog -->
+   <v-dialog v-model="spinDialog.value" max-width="400" persistent>
+     <v-card class="pa-0" :title="t('wake up / sleep')" prepend-icon="mdi-sleep" style="max-height: 60vh; display: flex; flex-direction: column">
+@@ -976,9 +996,20 @@
+               </div>
+               <template #append>
+                 <div class="d-flex gap-1">
+-                  <v-btn size="x-small" variant="text" icon @click="openReplaceNonRaidDeviceDialog(manageNonRaidDevicesDialog.pool, device.device)" color="orange" title="Replace">
++                  <v-btn size="x-small" variant="text" icon @click="openReplaceNonRaidDeviceDialog(manageNonRaidDevicesDialog.pool, 'data', device.slot)" color="orange" title="Replace">
+                     <v-icon size="18">mdi-file-replace</v-icon>
+                   </v-btn>
++                  <v-btn
++                    v-if="manageNonRaidDevicesDialog.pool.data_devices.length > 1"
++                    size="x-small"
++                    variant="text"
++                    icon
++                    @click="openRemoveNonRaidDeviceDialog(manageNonRaidDevicesDialog.pool, device)"
++                    color="red"
++                    title="Remove"
++                  >
++                    <v-icon size="18">mdi-delete</v-icon>
++                  </v-btn>
+                 </div>
+               </template>
+             </v-list-item>
+@@ -1017,6 +1048,11 @@
+                     {{ device.mountPoint || '—' }} • {{ device.storage?.totalSpace_human || '—' }} • {{ device.diskInfo?.diskSerial || '—' }}
+                   </v-list-item-subtitle>
+                 </div>
++                <template #append>
++                  <v-btn size="x-small" variant="text" icon @click="openReplaceNonRaidDeviceDialog(manageNonRaidParityDevicesDialog.pool, 'parity', device.slot)" color="orange" title="Replace">
++                    <v-icon size="18">mdi-file-replace</v-icon>
++                  </v-btn>
++                </template>
+               </v-list-item>
+             </v-list>
+             <v-divider class="my-3" />
+@@ -2003,10 +2039,17 @@ const manageNonRaidParityDevicesDialog = reactive({
+   value: false,
+   pool: null,
+ });
++const removeNonRaidDeviceDialog = reactive({
++  value: false,
++  pool: null,
++  device: null,
++  passphrase: '',
++});
+ const replaceNonRaidDeviceDialog = reactive({
+   value: false,
+   pool: null,
+-  oldDevice: null,
++  type: 'data',
++  slot: null,
+   newDevice: null,
+   format: false,
+   passphrase: '',
+@@ -2281,10 +2324,14 @@ const openReplaceMergerfsDeviceDialog = (pool, oldDevice = null) => {
+   replaceMergerfsDeviceDialog.newDevice = null;
+   replaceMergerfsDeviceDialog.format = false;
+ };
+-const openReplaceNonRaidDeviceDialog = (pool, oldDevice = null) => {
++const openRemoveNonRaidDeviceDialog = (pool, device) => {
++  Object.assign(removeNonRaidDeviceDialog, { value: true, pool, device, passphrase: '' });
++};
++const openReplaceNonRaidDeviceDialog = (pool, type, slot) => {
+   replaceNonRaidDeviceDialog.value = true;
+   replaceNonRaidDeviceDialog.pool = pool;
+-  replaceNonRaidDeviceDialog.oldDevice = oldDevice;
++  replaceNonRaidDeviceDialog.type = type;
++  replaceNonRaidDeviceDialog.slot = slot;
+   replaceNonRaidDeviceDialog.newDevice = null;
+   replaceNonRaidDeviceDialog.format = false;
+   replaceNonRaidDeviceDialog.passphrase = '';
+@@ -3328,32 +3375,38 @@ const replaceMergerfsDevice = async (poolId, oldDevice, newDevice, format) => {
+   } catch {}
+ };
+ 
+-const replaceNonRaidDevice = async (pool, oldDevice, newDevice, format, passphrase) => {
+-  const selectedDevice = pool?.data_devices?.find((device) => device.device === oldDevice);
+-
++const replaceNonRaidDevice = async (pool, type, slot, newDevice, format, passphrase) => {
+   try {
+-    if (!selectedDevice || selectedDevice.slot == null) {
+-      throw new Error('Could not determine replacement slot');
+-    }
+-
+-    const body = {
+-      replacements: [{ slot: String(selectedDevice.slot), newDevice }],
+-      format,
+-      passphrase,
+-    };
+-
+     await call(`/api/v1/pools/nonraid/replace`, {
+       method: 'POST',
+-      body,
++      body: { replacements: [{ slot: String(slot), newDevice, type }], format, passphrase },
+       errorLabel: t('device could not be replaced'),
+       successLabel: t('device replaced successfully'),
+     });
+     await getPools();
++    syncManagedPoolViews(pool.id);
+     getUnassignedDisks();
+     replaceNonRaidDeviceDialog.value = false;
+   } catch {}
+ };
+ 
++const removeNonRaidDevice = async () => {
++  const { pool, device, passphrase } = removeNonRaidDeviceDialog;
++
++  try {
++    await call('/api/v1/pools/nonraid/removedevice', {
++      method: 'POST',
++      body: { slot: device.slot, passphrase },
++      errorLabel: t('device could not be removed'),
++      successLabel: t('device removed successfully'),
++    });
++    await getPools();
++    syncManagedPoolViews(pool.id);
++    getUnassignedDisks();
++    removeNonRaidDeviceDialog.value = false;
++  } catch {}
++};
++
+ const wakePool = async (pool) => {
+   const devices = [...(pool.data_devices ? pool.data_devices.map((d) => d.device) : []), ...(pool.parity_devices ? pool.parity_devices.map((d) => d.device) : [])];
+ 

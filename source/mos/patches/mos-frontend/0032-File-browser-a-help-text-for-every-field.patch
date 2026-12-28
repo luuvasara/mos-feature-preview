@@ -1,0 +1,336 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:37:04 +0200
+Subject: [PATCH] File browser: a help text for every field
+
+Says what recursive delete, chmod, chown and overwrite lose.
+---
+ src/locales/en.json                |  19 +++
+ src/views/mosTools/filebrowser.vue | 219 ++++++++++++++++++-----------
+ 2 files changed, 153 insertions(+), 85 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 652ffb1..73d25db 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -275,6 +275,25 @@
+     },
+     "fileedit": {
+       "backup": "Keeps the previous content in a file of the same name ending in .backup, replacing an older one."
++    },
++    "files": {
++      "hidden": "Also lists files and folders whose name starts with a dot, which are mostly settings of programs.",
++      "delete_recursive": "Deletes the folder with everything in it. There is no way back. Off: only an empty folder is deleted.",
++      "delete_force": "An item that no longer exists is not reported as an error.",
++      "folder_name": "The name of the new folder, in the folder you are looking at. An existing name is refused.",
++      "file_name": "The name of the new file, for example notes.txt. An existing name is refused.",
++      "owner": "Who will own it. mos (number 500) is the account for shares and apps; root is the administrator; custom: give your own.",
++      "chown_owner": "The new owner. mos (number 500) is the account for shares and apps; root is the administrator; custom: give your own.",
++      "user": "A user name or user number that owns it. Example: 500.",
++      "group": "A group name or group number. Members get the rights of the middle digit of the permissions.",
++      "new_permissions": "Three digits: rights of the owner, the group and everyone else. 4 read, 2 write, 1 run or enter, added up. 777 (the default) lets everyone change and delete; 755 lets others only read.",
++      "chmod": "Three or four digits: owner, group, everyone else. 4 read, 2 write, 1 run or enter, added up. 755 for folders others may read; 777 lets everyone change and delete.",
++      "chmod_recursive": "Also changes everything inside the folder. The old permissions of those items are lost. Files get the same digits as folders.",
++      "chown_recursive": "Also changes the owner of everything inside the folder. The old owners are lost.",
++      "source": "What is copied or moved. A move removes it from here after it has arrived.",
++      "destination": "The folder to put it in. Example: /mnt/tank/media.",
++      "conflict": "What happens when the name exists at the destination. Fail (default): nothing is done. Overwrite: the file there is replaced and lost. Skip: it is kept, and the source file stays.",
++      "new_name": "The new name, without a path. A name in use is refused, except when only capitals differ: then the other file of that name is replaced."
+     }
+   },
+   "mos slogan": "Your private NAS",
+diff --git a/src/views/mosTools/filebrowser.vue b/src/views/mosTools/filebrowser.vue
+index 09a1026..1ce40ad 100644
+--- a/src/views/mosTools/filebrowser.vue
++++ b/src/views/mosTools/filebrowser.vue
+@@ -275,7 +275,9 @@
+               </template>
+             </v-tooltip>
+             <v-spacer />
+-            <v-checkbox v-model="includeHiddenFiles" :label="$t('hidden files')" :disabled="loading" hide-details="auto" density="compact" @update:modelValue="loadPath(currentPath)" />
++            <helpTip :text="$t('pageHelp.files.hidden')" inline>
++              <v-checkbox v-model="includeHiddenFiles" :label="$t('hidden files')" :disabled="loading" hide-details="auto" density="compact" @update:modelValue="loadPath(currentPath)" />
++            </helpTip>
+           </v-card-actions>
+ 
+           <input ref="uploadInput" class="d-none" type="file" @change="onUploadPicked" />
+@@ -298,8 +300,12 @@
+             <span :title="p" style="display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">• {{ p.split('/').pop() }}</span>
+           </v-list-item>
+         </v-list>
+-        <v-checkbox v-if="deleteFileDialog.pathType === 'directory'" v-model="deleteFileDialog.recursive" :label="$t('recursive')" :disabled="loading" hide-details="auto" density="compact" />
+-        <v-checkbox v-model="deleteFileDialog.force" :label="$t('force')" :disabled="loading" hide-details="auto" density="compact" />
++        <helpTip v-if="deleteFileDialog.pathType === 'directory'" :text="$t('pageHelp.files.delete_recursive')" inline>
++          <v-checkbox v-model="deleteFileDialog.recursive" :label="$t('recursive')" :disabled="loading" hide-details="auto" density="compact" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.files.delete_force')" inline>
++          <v-checkbox v-model="deleteFileDialog.force" :label="$t('force')" :disabled="loading" hide-details="auto" density="compact" />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -315,23 +321,33 @@
+     <v-card class="pa-0" :title="$t('create folder')" prepend-icon="mdi-folder-plus">
+       <v-card-text class="py-0">
+         <v-container class="px-0">
+-          <v-text-field v-model="createFolderDialog.folderName" :label="$t('folder name')" :disabled="loading" />
+-          <v-select
+-            v-model="createFolderDialog.userddsel"
+-            :label="$t('user')"
+-            :items="createFolderDialog.userdd"
+-            :disabled="loading"
+-            @update:modelValue="
+-              (val) => {
+-                if (val === 'mos') createFolderDialog.user = createFolderDialog.group = '500';
+-                else if (val === 'root') createFolderDialog.user = createFolderDialog.group = '0';
+-                else createFolderDialog.user = createFolderDialog.group = '';
+-              }
+-            "
+-          />
+-          <v-text-field v-if="createFolderDialog.userddsel === 'custom'" v-model="createFolderDialog.user" :label="$t('user')" :disabled="loading" />
+-          <v-text-field v-if="createFolderDialog.userddsel === 'custom'" v-model="createFolderDialog.group" :label="$t('group')" :disabled="loading" />
+-          <v-text-field v-model="createFolderDialog.permissions" :label="$t('permissions')" :disabled="loading" />
++          <helpTip :text="$t('pageHelp.files.folder_name')">
++            <v-text-field v-model="createFolderDialog.folderName" :label="$t('folder name')" :disabled="loading" />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.files.owner')">
++            <v-select
++              v-model="createFolderDialog.userddsel"
++              :label="$t('user')"
++              :items="createFolderDialog.userdd"
++              :disabled="loading"
++              @update:modelValue="
++                (val) => {
++                  if (val === 'mos') createFolderDialog.user = createFolderDialog.group = '500';
++                  else if (val === 'root') createFolderDialog.user = createFolderDialog.group = '0';
++                  else createFolderDialog.user = createFolderDialog.group = '';
++                }
++              "
++            />
++          </helpTip>
++          <helpTip v-if="createFolderDialog.userddsel === 'custom'" :text="$t('pageHelp.files.user')">
++            <v-text-field v-model="createFolderDialog.user" :label="$t('user')" :disabled="loading" />
++          </helpTip>
++          <helpTip v-if="createFolderDialog.userddsel === 'custom'" :text="$t('pageHelp.files.group')">
++            <v-text-field v-model="createFolderDialog.group" :label="$t('group')" :disabled="loading" />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.files.new_permissions')">
++            <v-text-field v-model="createFolderDialog.permissions" :label="$t('permissions')" :disabled="loading" />
++          </helpTip>
+         </v-container>
+       </v-card-text>
+       <v-divider />
+@@ -350,25 +366,35 @@
+     <v-card class="pa-0" :title="$t('create file')" prepend-icon="mdi-file-plus">
+       <v-card-text class="py-0">
+         <v-container class="px-0">
+-          <v-text-field v-model="createFileDialog.fileName" :label="$t('file name')" :disabled="loading" />
++          <helpTip :text="$t('pageHelp.files.file_name')">
++            <v-text-field v-model="createFileDialog.fileName" :label="$t('file name')" :disabled="loading" />
++          </helpTip>
+           <div class="text-caption mb-1">{{ $t('content') }}</div>
+           <CodeEditor v-model="createFileDialog.content" height="300px" />
+-          <v-select
+-            v-model="createFileDialog.userddsel"
+-            :label="$t('user')"
+-            :items="createFileDialog.userdd"
+-            :disabled="loading"
+-            @update:modelValue="
+-              (val) => {
+-                if (val === 'mos') createFileDialog.user = createFileDialog.group = '500';
+-                else if (val === 'root') createFileDialog.user = createFileDialog.group = '0';
+-                else createFileDialog.user = createFileDialog.group = '';
+-              }
+-            "
+-          />
+-          <v-text-field v-if="createFileDialog.userddsel === 'custom'" v-model="createFileDialog.user" :label="$t('user')" :disabled="loading" />
+-          <v-text-field v-if="createFileDialog.userddsel === 'custom'" v-model="createFileDialog.group" :label="$t('group')" :disabled="loading" />
+-          <v-text-field v-model="createFileDialog.permissions" :label="$t('permissions')" :disabled="loading" />
++          <helpTip :text="$t('pageHelp.files.owner')">
++            <v-select
++              v-model="createFileDialog.userddsel"
++              :label="$t('user')"
++              :items="createFileDialog.userdd"
++              :disabled="loading"
++              @update:modelValue="
++                (val) => {
++                  if (val === 'mos') createFileDialog.user = createFileDialog.group = '500';
++                  else if (val === 'root') createFileDialog.user = createFileDialog.group = '0';
++                  else createFileDialog.user = createFileDialog.group = '';
++                }
++              "
++            />
++          </helpTip>
++          <helpTip v-if="createFileDialog.userddsel === 'custom'" :text="$t('pageHelp.files.user')">
++            <v-text-field v-model="createFileDialog.user" :label="$t('user')" :disabled="loading" />
++          </helpTip>
++          <helpTip v-if="createFileDialog.userddsel === 'custom'" :text="$t('pageHelp.files.group')">
++            <v-text-field v-model="createFileDialog.group" :label="$t('group')" :disabled="loading" />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.files.new_permissions')">
++            <v-text-field v-model="createFileDialog.permissions" :label="$t('permissions')" :disabled="loading" />
++          </helpTip>
+         </v-container>
+       </v-card-text>
+       <v-divider />
+@@ -390,8 +416,12 @@
+     <v-card class="pa-0" :title="setChmodDialog.paths.length > 1 ? `${$t('adjust permissions')} - ${setChmodDialog.paths.length} ${$t('items selected')}` : $t('adjust permissions')" prepend-icon="mdi-lock">
+       <v-card-text class="py-0">
+         <v-container class="px-0">
+-          <v-text-field v-model="setChmodDialog.permissions" :label="$t('permissions')" :disabled="loading" />
+-          <v-checkbox v-model="setChmodDialog.recursive" :label="$t('recursive')" :disabled="loading" hide-details="auto" density="compact" />
++          <helpTip :text="$t('pageHelp.files.chmod')">
++            <v-text-field v-model="setChmodDialog.permissions" :label="$t('permissions')" :disabled="loading" />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.files.chmod_recursive')" inline>
++            <v-checkbox v-model="setChmodDialog.recursive" :label="$t('recursive')" :disabled="loading" hide-details="auto" density="compact" />
++          </helpTip>
+         </v-container>
+       </v-card-text>
+       <v-divider />
+@@ -410,22 +440,30 @@
+     <v-card class="pa-0" :title="setChownDialog.paths.length > 1 ? `${$t('adjust ownership')} - ${setChownDialog.paths.length} ${$t('items selected')}` : $t('adjust ownership')" prepend-icon="mdi-account-lock">
+       <v-card-text class="py-0">
+         <v-container class="px-0">
+-          <v-select
+-            v-model="setChownDialog.userddsel"
+-            :label="$t('user')"
+-            :items="setChownDialog.userdd"
+-            :disabled="loading"
+-            @update:modelValue="
+-              (val) => {
+-                if (val === 'mos') setChownDialog.user = setChownDialog.group = '500';
+-                else if (val === 'root') setChownDialog.user = setChownDialog.group = '0';
+-                else setChownDialog.user = setChownDialog.group = '';
+-              }
+-            "
+-          />
+-          <v-text-field v-if="setChownDialog.userddsel === 'custom'" v-model="setChownDialog.user" :label="$t('user')" :disabled="loading" />
+-          <v-text-field v-if="setChownDialog.userddsel === 'custom'" v-model="setChownDialog.group" :label="$t('group')" :disabled="loading" />
+-          <v-checkbox v-model="setChownDialog.recursive" :label="$t('recursive')" :disabled="loading" hide-details="auto" density="compact" />
++          <helpTip :text="$t('pageHelp.files.chown_owner')">
++            <v-select
++              v-model="setChownDialog.userddsel"
++              :label="$t('user')"
++              :items="setChownDialog.userdd"
++              :disabled="loading"
++              @update:modelValue="
++                (val) => {
++                  if (val === 'mos') setChownDialog.user = setChownDialog.group = '500';
++                  else if (val === 'root') setChownDialog.user = setChownDialog.group = '0';
++                  else setChownDialog.user = setChownDialog.group = '';
++                }
++              "
++            />
++          </helpTip>
++          <helpTip v-if="setChownDialog.userddsel === 'custom'" :text="$t('pageHelp.files.user')">
++            <v-text-field v-model="setChownDialog.user" :label="$t('user')" :disabled="loading" />
++          </helpTip>
++          <helpTip v-if="setChownDialog.userddsel === 'custom'" :text="$t('pageHelp.files.group')">
++            <v-text-field v-model="setChownDialog.group" :label="$t('group')" :disabled="loading" />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.files.chown_recursive')" inline>
++            <v-checkbox v-model="setChownDialog.recursive" :label="$t('recursive')" :disabled="loading" hide-details="auto" density="compact" />
++          </helpTip>
+         </v-container>
+       </v-card-text>
+       <v-divider />
+@@ -445,14 +483,16 @@
+       <v-card-text class="py-0">
+         <v-container class="px-0">
+           <div v-if="Array.isArray(operationDialog.source)" class="mb-4">
+-            <v-text-field
+-              :model-value="`${operationDialog.source.length} ${$t('items selected')}`"
+-              :label="$t('source path')"
+-              :append-inner-icon="operationDialog.showSources ? 'mdi-chevron-up' : 'mdi-chevron-down'"
+-              readonly
+-              hide-details
+-              @click:append-inner="operationDialog.showSources = !operationDialog.showSources"
+-            />
++            <helpTip :text="$t('pageHelp.files.source')">
++              <v-text-field
++                :model-value="`${operationDialog.source.length} ${$t('items selected')}`"
++                :label="$t('source path')"
++                :append-inner-icon="operationDialog.showSources ? 'mdi-chevron-up' : 'mdi-chevron-down'"
++                readonly
++                hide-details
++                @click:append-inner="operationDialog.showSources = !operationDialog.showSources"
++              />
++            </helpTip>
+             <v-expand-transition>
+               <v-list v-if="operationDialog.showSources" density="compact" class="mt-1 pa-0 text-caption" style="max-height: 150px; overflow-y: auto">
+                 <v-list-item v-for="path in operationDialog.source" :key="path" class="px-2" min-height="24">
+@@ -461,27 +501,33 @@
+               </v-list>
+             </v-expand-transition>
+           </div>
+-          <v-text-field v-else v-model="operationDialog.source" :label="$t('source path')" readonly />
+-          <v-text-field
+-            v-model="operationDialog.destination"
+-            :label="$t('destination path')"
+-            append-inner-icon="mdi-folder"
+-            @click:append-inner="
+-              openFsDialog((item) => {
+-                operationDialog.destination = item.path;
+-              })
+-            "
+-            required
+-          />
+-          <v-select
+-            v-model="operationDialog.onConflict"
+-            :items="[
+-              { title: $t('conflict fail'), value: 'fail' },
+-              { title: $t('overwrite'), value: 'overwrite' },
+-              { title: $t('conflict skip'), value: 'skip' },
+-            ]"
+-            :label="$t('on conflict')"
+-          />
++          <helpTip v-else :text="$t('pageHelp.files.source')">
++            <v-text-field v-model="operationDialog.source" :label="$t('source path')" readonly />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.files.destination')">
++            <v-text-field
++              v-model="operationDialog.destination"
++              :label="$t('destination path')"
++              append-inner-icon="mdi-folder"
++              @click:append-inner="
++                openFsDialog((item) => {
++                  operationDialog.destination = item.path;
++                })
++              "
++              required
++            />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.files.conflict')">
++            <v-select
++              v-model="operationDialog.onConflict"
++              :items="[
++                { title: $t('conflict fail'), value: 'fail' },
++                { title: $t('overwrite'), value: 'overwrite' },
++                { title: $t('conflict skip'), value: 'skip' },
++              ]"
++              :label="$t('on conflict')"
++            />
++          </helpTip>
+         </v-container>
+       </v-card-text>
+       <v-divider />
+@@ -500,7 +546,9 @@
+     <v-card class="pa-0" :title="$t('rename')" prepend-icon="mdi-rename">
+       <v-card-text class="py-0">
+         <v-container class="px-0">
+-          <v-text-field v-model="renameFileDialog.new_name" :label="$t('new name')" :disabled="loading" />
++          <helpTip :text="$t('pageHelp.files.new_name')">
++            <v-text-field v-model="renameFileDialog.new_name" :label="$t('new name')" :disabled="loading" />
++          </helpTip>
+         </v-container>
+       </v-card-text>
+       <v-divider />
+@@ -592,6 +640,7 @@ import CodeEditor from '@/components/codeEditor.vue';
+ import fsNavigatorDialog from '@/components/fsNavigatorDialog.vue';
+ import fsOperationsDialog from '@/components/fsOperationsDialog.vue';
+ import draggable from 'vuedraggable';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const modelValue = ref(true);

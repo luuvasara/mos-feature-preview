@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Sun, 27 Dec 2026 13:25:47 +0200
+Subject: [PATCH] mos-snapraid: run operations that carry options
+
+With "sync --force-empty" or "fix -d d1", which the API sends after a disk was removed or replaced, the log file name had a space. The redirect failed, snapraid was stopped by the broken pipe and nothing was synced or fixed, while the run was reported as completed. The log is named after the operation without its options.
+---
+ rootfs_files/usr/local/bin/mos-snapraid | 18 +++++++++---------
+ 1 file changed, 9 insertions(+), 9 deletions(-)
+
+diff --git a/rootfs_files/usr/local/bin/mos-snapraid b/rootfs_files/usr/local/bin/mos-snapraid
+index c2f4988..1b812c4 100644
+--- a/rootfs_files/usr/local/bin/mos-snapraid
++++ b/rootfs_files/usr/local/bin/mos-snapraid
+@@ -88,7 +88,7 @@ done
+   # Send notification and start SnapRAID operation
+   notify -t "SnapRAID" -m "Starting SnapRAID operation $2 for Pool: $1" -p "info"
+   snapraid -c /boot/config/snapraid/$1.conf$FIX_DISKS -l ">&2" $2 2>&1 1>/run/snapraid/$1.socket \
+-    | tail -c "${SNAPRAID_LOG_LIMIT:-20971520}" > /var/log/snapraid/${1}-${2}
++    | tail -c "${SNAPRAID_LOG_LIMIT:-20971520}" > /var/log/snapraid/${1}-${2%% *}
+ 
+   # Sync filesystems and wait for additional 3 minutes
+   sync
+@@ -108,9 +108,9 @@ done
+       echo "{}" > /boot/config/snapraid/$1.results
+     fi
+     # Get results from current run
+-    ERRORS=$(cat /var/log/snapraid/${1}-${2} | awk -F: '/summary:error:/{print $3}')
+-    ERRORS_UNRECOVERABLE=$(cat /var/log/snapraid/${1}-${2} | awk -F: '/summary:error_unrecoverable:/{print $3}')
+-    STATUS=$(cat /var/log/snapraid/${1}-${2} | awk -F: '/msg:status:/{print $3}' | sed 's/^ //')
++    ERRORS=$(cat /var/log/snapraid/${1}-${2%% *} | awk -F: '/summary:error:/{print $3}')
++    ERRORS_UNRECOVERABLE=$(cat /var/log/snapraid/${1}-${2%% *} | awk -F: '/summary:error_unrecoverable:/{print $3}')
++    STATUS=$(cat /var/log/snapraid/${1}-${2%% *} | awk -F: '/msg:status:/{print $3}' | sed 's/^ //')
+     DATE=$(date '+%Y-%m-%d %H:%M:%S')
+     # Inject result into results file
+     jq --arg errors "$ERRORS" \
+@@ -132,9 +132,9 @@ done
+   else
+     # For other operations (sync, scrub, fix): check the log for errors
+     HAS_ERROR=0
+-    if grep -q "msg:fatal:" /var/log/snapraid/${1}-${2} ; then
++    if grep -q "msg:fatal:" /var/log/snapraid/${1}-${2%% *} ; then
+       HAS_ERROR=1
+-    elif grep -q "^summary:exit:error" /var/log/snapraid/${1}-${2} ; then
++    elif grep -q "^summary:exit:error" /var/log/snapraid/${1}-${2%% *} ; then
+       HAS_ERROR=1
+     fi
+ 
+@@ -148,11 +148,11 @@ done
+   # Preserve log file if enabled
+   PRESERVE_LOGS=$(echo "$POOL_INFO" | jq -r '.config.snapraid.preserve_logs')
+   if [ "$PRESERVE_LOGS" = "true" ] ; then
+-    LOG_DATE=$(stat -c '%w' /var/log/snapraid/${1}-${2} | awk '{print $1}')
+-    mv /var/log/snapraid/${1}-${2} /var/log/snapraid/${1}-${LOG_DATE}-${2}
++    LOG_DATE=$(stat -c '%w' /var/log/snapraid/${1}-${2%% *} | awk '{print $1}')
++    mv /var/log/snapraid/${1}-${2%% *} /var/log/snapraid/${1}-${LOG_DATE}-${2%% *}
+     [ ! -d /boot/logs/snapraid ] && \
+       mkdir -p /boot/logs/snapraid
+-    cp /var/log/snapraid/${1}-${LOG_DATE}-${2} /boot/logs/snapraid/${1}-${LOG_DATE}-${2}.log
++    cp /var/log/snapraid/${1}-${LOG_DATE}-${2%% *} /boot/logs/snapraid/${1}-${LOG_DATE}-${2%% *}.log
+   fi
+ 
+   # Restart applications that were stopped before the sync

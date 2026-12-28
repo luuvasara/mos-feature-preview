@@ -1,0 +1,1909 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 09:12:08 +0200
+Subject: [PATCH] Network interfaces, sensors and device lists: forms as a
+ table
+
+No floating buttons; network changes are applied from the bar under the form.
+---
+ src/locales/en.json                         |   7 +-
+ src/views/mosSettings/networkInterfaces.vue | 961 +++++++-------------
+ src/views/mosSettings/pciDevices.vue        | 195 ++--
+ src/views/mosSettings/sensors.vue           | 429 ++++-----
+ src/views/mosSettings/usbDevices.vue        | 109 +--
+ 5 files changed, 671 insertions(+), 1030 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index acb8c82..188295e 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -2671,7 +2671,8 @@
+       "hub": "Rewrites the update schedules (cron).",
+       "rsync": "Restarts the rsync service if it is running.",
+       "network": "Starts, stops or restarts the services you changed; connections through them are interrupted.",
+-      "nut": "Restarts the UPS services (NUT): the UPS is not watched for a moment."
++      "nut": "Restarts the UPS services (NUT): the UPS is not watched for a moment.",
++      "interfaces": "Applying restarts the network. You are asked to confirm within a short time, or the old settings come back."
+     },
+     "add_network": "Add network",
+     "refresh_log": "Read again",
+@@ -2682,6 +2683,8 @@
+     "add_zram": "Add ZRAM device",
+     "add_driver": "Install driver",
+     "add_initiator": "Add target",
+-    "add_target": "Add target"
++    "add_target": "Add target",
++    "edit_view": "Edit view",
++    "create_sensor": "Create sensor"
+   }
+ }
+diff --git a/src/views/mosSettings/networkInterfaces.vue b/src/views/mosSettings/networkInterfaces.vue
+index cde9196..3697f51 100644
+--- a/src/views/mosSettings/networkInterfaces.vue
++++ b/src/views/mosSettings/networkInterfaces.vue
+@@ -1,530 +1,297 @@
+ <template>
+-  <v-container fluid class="d-flex justify-center">
+-    <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+-      <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <v-row>
+-          <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px">
+-            <v-icon @click="$router.back()" class="mr-2" style="vertical-align: middle">mdi-arrow-left</v-icon>
+-          </v-col>
+-          <div class="d-flex align-center ga-3 mb-4" style="height: 40px">
+-            <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+-            <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ $t('network interfaces') }}</h2>
+-          </div>
+-        </v-row>
+-      </v-container>
+-      <v-skeleton-loader v-if="networkLoading" type="card" :loading="networkLoading" class="mb-4" style="margin-bottom: 20px" />
+-      <v-container v-else fluid class="pa-0" style="margin-bottom: 80px">
+-        <v-card v-for="(iface, idx) in settingsNetwork.interfaces" :key="idx" class="mb-6 pa-0">
+-          <v-card-title class="d-flex align-center py-3 pb-1" style="position: relative">
+-            {{ $t('interface') }}: {{ iface.name || $t('new interface') }}
+-            <v-chip v-if="iface.link_state" class="ml-2" size="small" :color="iface.link_state === 'up' ? 'green' : 'red'">{{ $t(iface.link_state) }}</v-chip>
+-            <v-chip v-if="iface.status === 'orphan'" class="ml-2" size="small" color="red">{{ $t('orphan') }}</v-chip>
+-            <v-btn
+-              v-if="iface.status === 'orphan'"
+-              icon
+-              class="ma-0"
+-              :title="t('remove orphan')"
+-              :aria-label="t('remove orphan')"
+-              variant="text"
+-              color="red"
+-              @click="removeInterface(idx)"
+-              style="position: absolute; right: 8px; top: 8px; height: 32px; width: 32px"
+-            >
+-              <v-icon size="20">mdi-delete</v-icon>
+-            </v-btn>
+-          </v-card-title>
+-          <v-card-subtitle v-if="iface.adapter !== '' && iface.adapter != null && iface.adapter != undefined" class="pt-0 pb-2">{{ iface.adapter }}</v-card-subtitle>
+-          <v-divider class="mb-0"></v-divider>
+-          <v-card-text class="pt-2">
+-            <!-- ETHERNET -->
+-            <template v-if="iface.type === 'ethernet'">
+-              <helpTip v-if="iface.mac !== '' && iface.mac !== null && iface.mac !== undefined" :text="$t('helpText.interfaces.enabled')" inline>
+-                <v-switch
+-                  :label="$t('enabled')"
+-                  :model-value="iface.status === 'enabled'"
+-                  @update:model-value="(val) => (iface.status = val ? 'enabled' : 'disabled')"
+-                  :readonly="readonlyInterfaceEnabled()"
+-                  inset
+-                  density="compact"
+-                  color="green"
+-                ></v-switch>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.interfaces.type')">
+-                <v-select
+-                  :label="$t('type')"
+-                  v-model="iface.type"
+-                  :items="['ethernet', 'bridged', 'bonded']"
+-                  item-title="type"
+-                  item-value="type"
+-                  variant="outlined"
+-                  hide-details="auto"
+-                  @update:model-value="changeInterfaceType(iface)"
+-                ></v-select>
+-              </helpTip>
+-              <v-divider class="my-4"></v-divider>
+-              <div class="d-flex align-center mb-2">
+-                <span class="text-title-medium font-weight-medium">{{ $t('ipv4') }}</span>
+-              </div>
+-              <v-row v-if="iface.ipv4.length > 0">
+-                <v-col cols="12">
+-                  <helpTip :text="$t('helpText.interfaces.dhcp4')" inline>
+-                    <v-switch :label="$t('ipv4 dhcp')" v-model="iface.ipv4[0].dhcp" inset density="compact" color="green" hide-details="auto"></v-switch>
+-                  </helpTip>
+-                </v-col>
+-                <template v-if="!iface.ipv4[0].dhcp">
+-                  <v-col cols="12">
+-                    <v-row>
+-                      <v-col cols="12" md="6">
+-                        <helpTip :text="$t('helpText.interfaces.address4')">
+-                          <v-text-field :label="$t('ipv4 address')" v-model="iface.ipv4[0].address" variant="outlined" hide-details="auto"></v-text-field>
+-                        </helpTip>
+-                      </v-col>
+-                      <v-col cols="12" md="3">
+-                        <helpTip :text="$t('helpText.interfaces.cidr')">
+-                          <v-text-field :label="$t('cidr')" v-model="iface.ipv4[0].cidr" variant="outlined" hide-details="auto" min="0" max="32" type="number"></v-text-field>
+-                        </helpTip>
+-                      </v-col>
+-                      <v-col cols="12" md="3">
+-                        <helpTip :text="$t('helpText.interfaces.mtu')">
+-                          <v-text-field :label="$t('mtu')" v-model="iface.ipv4[0].mtu" variant="outlined" hide-details="auto" type="number"></v-text-field>
+-                        </helpTip>
+-                      </v-col>
+-                    </v-row>
+-                  </v-col>
+-                  <v-col cols="12">
+-                    <v-row>
+-                      <v-col cols="12" md="6">
+-                        <helpTip :text="$t('helpText.interfaces.gateway4')">
+-                          <v-text-field :label="$t('ipv4 gateway')" v-model="iface.ipv4[0].gateway" variant="outlined" hide-details="auto"></v-text-field>
+-                        </helpTip>
+-                      </v-col>
+-                      <v-col cols="12" md="6">
+-                        <helpTip :text="$t('helpText.interfaces.dns4')">
+-                          <v-text-field :label="$t('ipv4 dns (comma separated)')" v-model="getIfaceIpDnsString(iface, 'ipv4').value" variant="outlined" hide-details="auto"></v-text-field>
+-                        </helpTip>
+-                      </v-col>
+-                    </v-row>
+-                  </v-col>
+-                </template>
+-              </v-row>
+-              <div class="d-flex align-center mb-2 mt-4">
+-                <span class="text-title-medium font-weight-medium mr-4">{{ $t('ipv6') }}</span>
+-              </div>
+-              <helpTip :text="$t('helpText.interfaces.ipv6')" inline>
+-                <v-switch
+-                  :label="$t('enable ipv6')"
+-                  color="green"
+-                  inset
+-                  density="compact"
+-                  hide-details="auto"
+-                  :model-value="iface.ipv6.length > 0"
+-                  @update:model-value="changeIPv6Enabled(iface, $event)"
+-                ></v-switch>
+-              </helpTip>
+-
+-              <v-row v-if="iface.ipv6.length > 0">
+-                <v-col cols="12">
+-                  <v-btn-toggle :model-value="iface.ipv6[0].mode" @update:model-value="(val) => setIpv6Mode(iface.ipv6[0], val)" mandatory density="compact" color="green">
+-                    <v-btn value="slaac">{{ $t('slaac') }}</v-btn>
+-                    <v-btn value="dhcp">{{ $t('dhcp') }}</v-btn>
+-                    <v-btn value="static">{{ $t('static') }}</v-btn>
+-                  </v-btn-toggle>
+-                  <div v-if="iface.ipv6[0] && iface.ipv6[0].mode === 'slaac'" class="text-caption text-medium-emphasis mt-1">
+-                    {{ $t('slaac assigns the address automatically based on the mac address') }}
+-                  </div>
+-                </v-col>
+-                <template v-if="iface.ipv6[0].mode === 'static'">
+-                  <v-col cols="12" md="6">
+-                    <helpTip :text="$t('helpText.interfaces.address6')">
+-                      <v-text-field :label="$t('ipv6 address')" v-model="iface.ipv6[0].address" variant="outlined" hide-details="auto"></v-text-field>
+-                    </helpTip>
+-                  </v-col>
+-                  <v-col cols="12" md="6">
+-                    <helpTip :text="$t('helpText.interfaces.gateway6')">
+-                      <v-text-field :label="$t('ipv6 gateway')" v-model="iface.ipv6[0].gateway" variant="outlined" hide-details="auto"></v-text-field>
+-                    </helpTip>
+-                  </v-col>
+-                  <v-col cols="12">
+-                    <helpTip :text="$t('helpText.interfaces.dns6')">
+-                      <v-text-field :label="$t('ipv6 dns (comma separated)')" v-model="getIfaceIpDnsString(iface, 'ipv6').value" variant="outlined" hide-details="auto"></v-text-field>
+-                    </helpTip>
+-                  </v-col>
+-                </template>
+-              </v-row>
+-            </template>
+-
+-            <!-- BRIDGED -->
+-            <template v-else-if="iface.type === 'bridged'">
+-              <helpTip v-if="iface.mac !== '' && iface.mac !== null && iface.mac !== undefined" :text="$t('helpText.interfaces.enabled')" inline>
+-                <v-switch
+-                  :label="$t('enabled')"
+-                  :model-value="iface.status === 'enabled'"
+-                  @update:model-value="(val) => (iface.status = val ? 'enabled' : 'disabled')"
+-                  :readonly="readonlyInterfaceEnabled()"
+-                  inset
+-                  density="compact"
+-                  color="green"
+-                ></v-switch>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.interfaces.type')">
+-                <v-select
+-                  :label="$t('type')"
+-                  v-model="iface.type"
+-                  :items="['ethernet', 'bridged', 'bonded']"
+-                  item-title="type"
+-                  item-value="type"
+-                  variant="outlined"
+-                  hide-details="auto"
+-                  @update:model-value="changeInterfaceType(iface)"
+-                ></v-select>
+-              </helpTip>
+-              <v-divider class="my-4"></v-divider>
+-              <div class="d-flex align-center mb-4">
+-                <span class="text-title-medium font-weight-medium">{{ $t('bridge') }}</span>
+-              </div>
+-              <v-row>
+-                <v-col cols="12">
+-                  <helpTip :text="$t('helpText.interfaces.bridge_name')">
+-                    <v-text-field :label="$t('bridge')" v-model="findBridgeForInterface(iface).name" variant="outlined" hide-details="auto"></v-text-field>
+-                  </helpTip>
+-                </v-col>
+-              </v-row>
+-            </template>
+-
+-            <!-- BRIDGE -->
+-            <template v-else-if="iface.type === 'bridge'">
+-              <helpTip v-if="iface.mac !== '' && iface.mac !== null && iface.mac !== undefined" :text="$t('helpText.interfaces.enabled')" inline>
+-                <v-switch
+-                  :label="$t('enabled')"
+-                  :model-value="iface.status === 'enabled'"
+-                  @update:model-value="(val) => (iface.status = val ? 'enabled' : 'disabled')"
+-                  :readonly="readonlyInterfaceEnabled()"
+-                  inset
+-                  density="compact"
+-                  color="green"
+-                ></v-switch>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.interfaces.vlan_filtering')" inline>
+-                <v-switch :label="$t('vlan filtering')" v-model="iface.vlan_filtering" inset density="compact" color="green" hide-details="auto"></v-switch>
+-              </helpTip>
+-              <v-divider class="my-2"></v-divider>
+-              <div class="d-flex align-center mb-2">
+-                <span class="text-title-medium font-weight-medium">{{ $t('ipv4') }}</span>
+-              </div>
+-              <v-row v-if="iface.ipv4.length > 0">
+-                <v-col cols="12">
+-                  <helpTip :text="$t('helpText.interfaces.dhcp4')" inline>
+-                    <v-switch :label="$t('ipv4 dhcp')" v-model="iface.ipv4[0].dhcp" inset density="compact" color="green" hide-details="auto"></v-switch>
+-                  </helpTip>
+-                </v-col>
+-                <template v-if="!iface.ipv4[0].dhcp">
+-                  <v-col cols="12">
+-                    <v-row>
+-                      <v-col cols="12" md="6">
+-                        <helpTip :text="$t('helpText.interfaces.address4')">
+-                          <v-text-field :label="$t('ipv4 address')" v-model="iface.ipv4[0].address" variant="outlined" hide-details="auto"></v-text-field>
+-                        </helpTip>
+-                      </v-col>
+-                      <v-col cols="12" md="3">
+-                        <helpTip :text="$t('helpText.interfaces.cidr')">
+-                          <v-text-field :label="$t('cidr')" v-model="iface.ipv4[0].cidr" variant="outlined" hide-details="auto" min="0" max="32" type="number"></v-text-field>
+-                        </helpTip>
+-                      </v-col>
+-                      <v-col cols="12" md="3">
+-                        <helpTip :text="$t('helpText.interfaces.mtu')">
+-                          <v-text-field :label="$t('mtu')" v-model="iface.ipv4[0].mtu" variant="outlined" hide-details="auto" type="number"></v-text-field>
+-                        </helpTip>
+-                      </v-col>
+-                    </v-row>
+-                  </v-col>
+-                  <v-col cols="12">
+-                    <v-row>
+-                      <v-col cols="12" md="6">
+-                        <helpTip :text="$t('helpText.interfaces.gateway4')">
+-                          <v-text-field :label="$t('ipv4 gateway')" v-model="iface.ipv4[0].gateway" variant="outlined" hide-details="auto"></v-text-field>
+-                        </helpTip>
+-                      </v-col>
+-                      <v-col cols="12" md="6">
+-                        <helpTip :text="$t('helpText.interfaces.dns4')">
+-                          <v-text-field :label="$t('ipv4 dns (comma separated)')" v-model="getIfaceIpDnsString(iface, 'ipv4').value" variant="outlined" hide-details="auto"></v-text-field>
+-                        </helpTip>
+-                      </v-col>
+-                    </v-row>
+-                  </v-col>
+-                </template>
+-              </v-row>
+-
+-              <div class="d-flex align-center mb-2 mt-4">
+-                <span class="text-title-medium font-weight-medium mr-4">{{ $t('ipv6') }}</span>
+-              </div>
+-              <helpTip :text="$t('helpText.interfaces.ipv6')" inline>
+-                <v-switch
+-                  :label="$t('enable ipv6')"
+-                  color="green"
+-                  hide-details="auto"
+-                  inset
+-                  density="compact"
+-                  :model-value="iface.ipv6.length > 0"
+-                  @update:model-value="changeIPv6Enabled(iface, $event)"
+-                ></v-switch>
+-              </helpTip>
+-              <v-row v-if="iface.ipv6.length > 0">
+-                <v-col cols="12">
+-                  <v-btn-toggle
+-                    style="border: 1px solid #ccc"
+-                    :model-value="iface.ipv6[0].mode"
+-                    @update:model-value="(val) => setIpv6Mode(iface.ipv6[0], val)"
+-                    mandatory
+-                    density="compact"
+-                    color="green"
+-                  >
+-                    <v-btn value="slaac">{{ $t('slaac') }}</v-btn>
+-                    <v-btn value="dhcp">{{ $t('dhcp') }}</v-btn>
+-                    <v-btn value="static">{{ $t('static') }}</v-btn>
+-                  </v-btn-toggle>
+-                  <div v-if="iface.ipv6[0] && iface.ipv6[0].mode === 'slaac'" class="text-caption text-medium-emphasis mt-1">
+-                    {{ $t('slaac assigns the address automatically based on the mac address') }}
+-                  </div>
+-                </v-col>
+-                <template v-if="iface.ipv6[0].mode === 'static'">
+-                  <v-col cols="12" md="6">
+-                    <helpTip :text="$t('helpText.interfaces.address6')">
+-                      <v-text-field :label="$t('ipv6 address')" v-model="iface.ipv6[0].address" variant="outlined" hide-details="auto"></v-text-field>
+-                    </helpTip>
+-                  </v-col>
+-                  <v-col cols="12" md="6">
+-                    <helpTip :text="$t('helpText.interfaces.gateway6')">
+-                      <v-text-field :label="$t('ipv6 gateway')" v-model="iface.ipv6[0].gateway" variant="outlined" hide-details="auto"></v-text-field>
+-                    </helpTip>
+-                  </v-col>
+-                  <v-col cols="12">
+-                    <helpTip :text="$t('helpText.interfaces.dns6')">
+-                      <v-text-field :label="$t('ipv6 dns (comma separated)')" v-model="getIfaceIpDnsString(iface, 'ipv6').value" variant="outlined" hide-details="auto"></v-text-field>
+-                    </helpTip>
+-                  </v-col>
+-                </template>
+-              </v-row>
+-            </template>
+-
+-            <!-- BOND -->
+-            <template v-else-if="iface.type === 'bond'">
+-              <helpTip v-if="iface.mac !== '' && iface.mac !== null && iface.mac !== undefined" :text="$t('helpText.interfaces.enabled')" inline>
+-                <v-switch
+-                  :label="$t('enabled')"
+-                  :model-value="iface.status === 'enabled'"
+-                  @update:model-value="(val) => (iface.status = val ? 'enabled' : 'disabled')"
+-                  :readonly="readonlyInterfaceEnabled()"
+-                  inset
+-                  density="compact"
+-                  color="green"
+-                ></v-switch>
+-              </helpTip>
+-              <v-divider class="my-2"></v-divider>
+-              <helpTip :text="$t('helpText.interfaces.bond_mode')">
+-                <v-text-field :label="$t('mode')" model-value="802.3ad" variant="outlined" readonly></v-text-field>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.interfaces.bond_members')">
+-                <v-select
+-                  :label="$t('interfaces')"
+-                  :model-value="iface.interfaces"
+-                  :items="getAvailableBondedInterfacesForBond(iface)"
+-                  multiple
+-                  chips
+-                  variant="outlined"
+-                  hide-details="auto"
+-                  @update:model-value="
+-                    (val) => {
+-                      iface.interfaces = val.length > 2 ? val.slice(0, 2) : val;
+-                    }
+-                  "
+-                ></v-select>
+-              </helpTip>
+-              <v-divider class="my-4"></v-divider>
+-              <div class="d-flex align-center mb-2">
+-                <span class="text-title-medium font-weight-medium">{{ $t('ipv4') }}</span>
+-              </div>
+-              <v-row v-if="iface.ipv4.length > 0">
+-                <v-col cols="12">
+-                  <helpTip :text="$t('helpText.interfaces.dhcp4')" inline>
+-                    <v-switch :label="$t('ipv4 dhcp')" v-model="iface.ipv4[0].dhcp" inset density="compact" color="green" hide-details="auto"></v-switch>
+-                  </helpTip>
+-                </v-col>
+-                <template v-if="!iface.ipv4[0].dhcp">
+-                  <v-col cols="12">
+-                    <v-row>
+-                      <v-col cols="12" md="6">
+-                        <helpTip :text="$t('helpText.interfaces.address4')">
+-                          <v-text-field :label="$t('ipv4 address')" v-model="iface.ipv4[0].address" variant="outlined" hide-details="auto"></v-text-field>
+-                        </helpTip>
+-                      </v-col>
+-                      <v-col cols="12" md="3">
+-                        <helpTip :text="$t('helpText.interfaces.cidr')">
+-                          <v-text-field :label="$t('cidr')" v-model="iface.ipv4[0].cidr" variant="outlined" hide-details="auto" min="0" max="32" type="number"></v-text-field>
+-                        </helpTip>
+-                      </v-col>
+-                      <v-col cols="12" md="3">
+-                        <helpTip :text="$t('helpText.interfaces.mtu')">
+-                          <v-text-field :label="$t('mtu')" v-model="iface.ipv4[0].mtu" variant="outlined" hide-details="auto" type="number"></v-text-field>
+-                        </helpTip>
+-                      </v-col>
+-                    </v-row>
+-                  </v-col>
+-                  <v-col cols="12">
+-                    <v-row>
+-                      <v-col cols="12" md="6">
+-                        <helpTip :text="$t('helpText.interfaces.gateway4')">
+-                          <v-text-field :label="$t('ipv4 gateway')" v-model="iface.ipv4[0].gateway" variant="outlined" hide-details="auto"></v-text-field>
+-                        </helpTip>
+-                      </v-col>
+-                      <v-col cols="12" md="6">
+-                        <helpTip :text="$t('helpText.interfaces.dns4')">
+-                          <v-text-field :label="$t('ipv4 dns (comma separated)')" v-model="getIfaceIpDnsString(iface, 'ipv4').value" variant="outlined" hide-details="auto"></v-text-field>
+-                        </helpTip>
+-                      </v-col>
+-                    </v-row>
+-                  </v-col>
+-                </template>
+-              </v-row>
+-
+-              <div class="d-flex align-center mb-2 mt-4">
+-                <span class="text-title-medium font-weight-medium mr-4">{{ $t('ipv6') }}</span>
+-              </div>
+-              <helpTip :text="$t('helpText.interfaces.ipv6')" inline>
+-                <v-switch
+-                  :label="$t('enable ipv6')"
+-                  color="green"
+-                  hide-details="auto"
+-                  inset
+-                  density="compact"
+-                  :model-value="iface.ipv6.length > 0"
+-                  @update:model-value="changeIPv6Enabled(iface, $event)"
+-                ></v-switch>
+-              </helpTip>
+-              <v-row v-if="iface.ipv6.length > 0">
+-                <v-col cols="12">
+-                  <v-btn-toggle bordered :model-value="iface.ipv6[0].mode" @update:model-value="(val) => setIpv6Mode(iface.ipv6[0], val)" mandatory density="compact" color="green">
+-                    <v-btn value="slaac">{{ $t('slaac') }}</v-btn>
+-                    <v-btn value="dhcp">{{ $t('dhcp') }}</v-btn>
+-                    <v-btn value="static">{{ $t('static') }}</v-btn>
+-                  </v-btn-toggle>
+-                  <div v-if="iface.ipv6[0] && iface.ipv6[0].mode === 'slaac'" class="text-caption text-medium-emphasis mt-1">
+-                    {{ $t('slaac assigns the address automatically based on the mac address') }}
+-                  </div>
+-                </v-col>
+-                <template v-if="iface.ipv6[0].mode === 'static'">
+-                  <v-col cols="12" md="6">
+-                    <helpTip :text="$t('helpText.interfaces.address6')">
+-                      <v-text-field :label="$t('ipv6 address')" v-model="iface.ipv6[0].address" variant="outlined" hide-details="auto"></v-text-field>
+-                    </helpTip>
+-                  </v-col>
+-                  <v-col cols="12" md="6">
+-                    <helpTip :text="$t('helpText.interfaces.gateway6')">
+-                      <v-text-field :label="$t('ipv6 gateway')" v-model="iface.ipv6[0].gateway" variant="outlined" hide-details="auto"></v-text-field>
+-                    </helpTip>
+-                  </v-col>
+-                  <v-col cols="12">
+-                    <helpTip :text="$t('helpText.interfaces.dns6')">
+-                      <v-text-field :label="$t('ipv6 dns (comma separated)')" v-model="getIfaceIpDnsString(iface, 'ipv6').value" variant="outlined" hide-details="auto"></v-text-field>
+-                    </helpTip>
+-                  </v-col>
+-                </template>
+-              </v-row>
++  <formPage :title="$t('network interfaces')">
++    <v-skeleton-loader v-if="networkLoading" type="card" :loading="networkLoading" class="mb-4" style="margin-bottom: 20px" />
++    <v-container v-else fluid class="pa-0">
++      <v-card v-for="(iface, idx) in settingsNetwork.interfaces" :key="idx" class="mb-6 pa-0">
++        <v-card-title class="d-flex align-center py-3 pb-1" style="position: relative">
++          {{ $t('interface') }}: {{ iface.name || $t('new interface') }}
++          <v-chip v-if="iface.link_state" class="ml-2" size="small" :color="iface.link_state === 'up' ? 'green' : 'red'">{{ $t(iface.link_state) }}</v-chip>
++          <v-chip v-if="iface.status === 'orphan'" class="ml-2" size="small" color="red">{{ $t('orphan') }}</v-chip>
++          <v-btn v-if="iface.status === 'orphan'" icon class="ma-0" :title="t('remove orphan')" :aria-label="t('remove orphan')" variant="text" color="red" @click="removeInterface(idx)" style="position: absolute; right: 8px; top: 8px; height: 32px; width: 32px">
++            <v-icon size="20">mdi-delete</v-icon>
++          </v-btn>
++        </v-card-title>
++        <v-card-subtitle v-if="iface.adapter !== '' && iface.adapter != null && iface.adapter != undefined" class="pt-0 pb-2">{{ iface.adapter }}</v-card-subtitle>
++        <v-divider class="mb-0"></v-divider>
++        <v-card-text class="pt-2">
++          <!-- ETHERNET -->
++          <template v-if="iface.type === 'ethernet'">
++            <formRow v-if="iface.mac !== '' && iface.mac !== null && iface.mac !== undefined" :label="$t('enabled')" :help="$t('helpText.interfaces.enabled')" toggle v-slot="{ id }">
++              <v-switch :id="id" :model-value="iface.status === 'enabled'" @update:model-value="(val) => (iface.status = val ? 'enabled' : 'disabled')" :readonly="readonlyInterfaceEnabled()" inset color="green" hide-details="auto" density="compact"></v-switch>
++            </formRow>
++            <formRow :label="$t('type')" :help="$t('helpText.interfaces.type')" width="s" v-slot="{ id }">
++              <v-select :id="id" v-model="iface.type" :items="['ethernet', 'bridged', 'bonded']" item-title="type" item-value="type" @update:model-value="changeInterfaceType(iface)" hide-details="auto"></v-select>
++            </formRow>
++            <v-divider class="my-4"></v-divider>
++            <div class="d-flex align-center mb-2">
++              <span class="text-title-medium font-weight-medium">{{ $t('ipv4') }}</span>
++            </div>
++            <template v-if="iface.ipv4.length > 0">
++              <formRow :label="$t('ipv4 dhcp')" :help="$t('helpText.interfaces.dhcp4')" toggle v-slot="{ id }">
++                <v-switch :id="id" v-model="iface.ipv4[0].dhcp" inset color="green" hide-details="auto" density="compact"></v-switch>
++              </formRow>
++              <template v-if="!iface.ipv4[0].dhcp">
++                <formRow :label="$t('ipv4 address')" :help="$t('helpText.interfaces.address4')" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="iface.ipv4[0].address" hide-details="auto"></v-text-field>
++                </formRow>
++                <formRow :label="$t('cidr')" :help="$t('helpText.interfaces.cidr')" width="xs" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="iface.ipv4[0].cidr" min="0" max="32" type="number" hide-details="auto"></v-text-field>
++                </formRow>
++                <formRow :label="$t('mtu')" :help="$t('helpText.interfaces.mtu')" width="xs" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="iface.ipv4[0].mtu" type="number" hide-details="auto"></v-text-field>
++                </formRow>
++                <formRow :label="$t('ipv4 gateway')" :help="$t('helpText.interfaces.gateway4')" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="iface.ipv4[0].gateway" hide-details="auto"></v-text-field>
++                </formRow>
++                <formRow :label="$t('ipv4 dns (comma separated)')" :help="$t('helpText.interfaces.dns4')" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="getIfaceIpDnsString(iface, 'ipv4').value" hide-details="auto"></v-text-field>
++                </formRow>
++              </template>
+             </template>
+-
+-            <!-- BONDED -->
+-            <template v-else-if="iface.type === 'bonded'">
+-              <helpTip v-if="iface.mac !== '' && iface.mac !== null && iface.mac !== undefined" :text="$t('helpText.interfaces.enabled')" inline>
+-                <v-switch
+-                  :label="$t('enabled')"
+-                  :model-value="iface.status === 'enabled'"
+-                  @update:model-value="(val) => (iface.status = val ? 'enabled' : 'disabled')"
+-                  :readonly="readonlyInterfaceEnabled()"
+-                  inset
+-                  density="compact"
+-                  color="green"
+-                ></v-switch>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.interfaces.type')">
+-                <v-select
+-                  :label="$t('type')"
+-                  v-model="iface.type"
+-                  :items="['ethernet', 'bridged', 'bonded']"
+-                  item-title="type"
+-                  item-value="type"
+-                  variant="outlined"
+-                  hide-details="auto"
+-                  @update:model-value="changeInterfaceType(iface)"
+-                ></v-select>
+-              </helpTip>
+-              <v-divider class="my-4"></v-divider>
+-              <div class="d-flex align-center mb-4">
+-                <span class="text-title-medium font-weight-medium">{{ $t('bond') }}</span>
+-              </div>
+-              <v-row>
+-                <v-col cols="12">
+-                  <helpTip :text="$t('helpText.interfaces.bond_name')">
+-                    <v-text-field :label="$t('bond')" :model-value="findBondForInterface(iface).name" variant="outlined" hide-details="auto" readonly></v-text-field>
+-                  </helpTip>
+-                </v-col>
+-              </v-row>
++            <div class="d-flex align-center mb-2 mt-4">
++              <span class="text-title-medium font-weight-medium mr-4">{{ $t('ipv6') }}</span>
++            </div>
++            <formRow :label="$t('enable ipv6')" :help="$t('helpText.interfaces.ipv6')" toggle v-slot="{ id }">
++              <v-switch :id="id" color="green" inset :model-value="iface.ipv6.length > 0" @update:model-value="changeIPv6Enabled(iface, $event)" hide-details="auto" density="compact"></v-switch>
++            </formRow>
++            <v-row v-if="iface.ipv6.length > 0">
++              <v-col cols="12">
++                <v-btn-toggle :model-value="iface.ipv6[0].mode" @update:model-value="(val) => setIpv6Mode(iface.ipv6[0], val)" mandatory density="compact" color="green">
++                  <v-btn value="slaac">{{ $t('slaac') }}</v-btn>
++                  <v-btn value="dhcp">{{ $t('dhcp') }}</v-btn>
++                  <v-btn value="static">{{ $t('static') }}</v-btn>
++                </v-btn-toggle>
++                <div v-if="iface.ipv6[0] && iface.ipv6[0].mode === 'slaac'" class="text-caption text-medium-emphasis mt-1">{{ $t('slaac assigns the address automatically based on the mac address') }}</div>
++              </v-col>
++              <template v-if="iface.ipv6[0].mode === 'static'">
++                <formRow :label="$t('ipv6 address')" :help="$t('helpText.interfaces.address6')" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="iface.ipv6[0].address" hide-details="auto"></v-text-field>
++                </formRow>
++                <formRow :label="$t('ipv6 gateway')" :help="$t('helpText.interfaces.gateway6')" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="iface.ipv6[0].gateway" hide-details="auto"></v-text-field>
++                </formRow>
++                <formRow :label="$t('ipv6 dns (comma separated)')" :help="$t('helpText.interfaces.dns6')" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="getIfaceIpDnsString(iface, 'ipv6').value" hide-details="auto"></v-text-field>
++                </formRow>
++              </template>
++            </v-row>
++          </template>
++          <!-- BRIDGED -->
++          <template v-else-if="iface.type === 'bridged'">
++            <formRow v-if="iface.mac !== '' && iface.mac !== null && iface.mac !== undefined" :label="$t('enabled')" :help="$t('helpText.interfaces.enabled')" toggle v-slot="{ id }">
++              <v-switch :id="id" :model-value="iface.status === 'enabled'" @update:model-value="(val) => (iface.status = val ? 'enabled' : 'disabled')" :readonly="readonlyInterfaceEnabled()" inset color="green" hide-details="auto" density="compact"></v-switch>
++            </formRow>
++            <formRow :label="$t('type')" :help="$t('helpText.interfaces.type')" width="s" v-slot="{ id }">
++              <v-select :id="id" v-model="iface.type" :items="['ethernet', 'bridged', 'bonded']" item-title="type" item-value="type" @update:model-value="changeInterfaceType(iface)" hide-details="auto"></v-select>
++            </formRow>
++            <v-divider class="my-4"></v-divider>
++            <div class="d-flex align-center mb-4">
++              <span class="text-title-medium font-weight-medium">{{ $t('bridge') }}</span>
++            </div>
++            <formRow :label="$t('bridge')" :help="$t('helpText.interfaces.bridge_name')" v-slot="{ id }">
++              <v-text-field :id="id" v-model="findBridgeForInterface(iface).name" hide-details="auto"></v-text-field>
++            </formRow>
++          </template>
++          <!-- BRIDGE -->
++          <template v-else-if="iface.type === 'bridge'">
++            <formRow v-if="iface.mac !== '' && iface.mac !== null && iface.mac !== undefined" :label="$t('enabled')" :help="$t('helpText.interfaces.enabled')" toggle v-slot="{ id }">
++              <v-switch :id="id" :model-value="iface.status === 'enabled'" @update:model-value="(val) => (iface.status = val ? 'enabled' : 'disabled')" :readonly="readonlyInterfaceEnabled()" inset color="green" hide-details="auto" density="compact"></v-switch>
++            </formRow>
++            <formRow :label="$t('vlan filtering')" :help="$t('helpText.interfaces.vlan_filtering')" toggle v-slot="{ id }">
++              <v-switch :id="id" v-model="iface.vlan_filtering" inset color="green" hide-details="auto" density="compact"></v-switch>
++            </formRow>
++            <v-divider class="my-2"></v-divider>
++            <div class="d-flex align-center mb-2">
++              <span class="text-title-medium font-weight-medium">{{ $t('ipv4') }}</span>
++            </div>
++            <template v-if="iface.ipv4.length > 0">
++              <formRow :label="$t('ipv4 dhcp')" :help="$t('helpText.interfaces.dhcp4')" toggle v-slot="{ id }">
++                <v-switch :id="id" v-model="iface.ipv4[0].dhcp" inset color="green" hide-details="auto" density="compact"></v-switch>
++              </formRow>
++              <template v-if="!iface.ipv4[0].dhcp">
++                <formRow :label="$t('ipv4 address')" :help="$t('helpText.interfaces.address4')" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="iface.ipv4[0].address" hide-details="auto"></v-text-field>
++                </formRow>
++                <formRow :label="$t('cidr')" :help="$t('helpText.interfaces.cidr')" width="xs" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="iface.ipv4[0].cidr" min="0" max="32" type="number" hide-details="auto"></v-text-field>
++                </formRow>
++                <formRow :label="$t('mtu')" :help="$t('helpText.interfaces.mtu')" width="xs" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="iface.ipv4[0].mtu" type="number" hide-details="auto"></v-text-field>
++                </formRow>
++                <formRow :label="$t('ipv4 gateway')" :help="$t('helpText.interfaces.gateway4')" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="iface.ipv4[0].gateway" hide-details="auto"></v-text-field>
++                </formRow>
++                <formRow :label="$t('ipv4 dns (comma separated)')" :help="$t('helpText.interfaces.dns4')" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="getIfaceIpDnsString(iface, 'ipv4').value" hide-details="auto"></v-text-field>
++                </formRow>
++              </template>
+             </template>
+-
+-            <!-- VLANs -->
++            <div class="d-flex align-center mb-2 mt-4">
++              <span class="text-title-medium font-weight-medium mr-4">{{ $t('ipv6') }}</span>
++            </div>
++            <formRow :label="$t('enable ipv6')" :help="$t('helpText.interfaces.ipv6')" toggle v-slot="{ id }">
++              <v-switch :id="id" color="green" inset :model-value="iface.ipv6.length > 0" @update:model-value="changeIPv6Enabled(iface, $event)" hide-details="auto" density="compact"></v-switch>
++            </formRow>
++            <v-row v-if="iface.ipv6.length > 0">
++              <v-col cols="12">
++                <v-btn-toggle style="border: 1px solid #ccc" :model-value="iface.ipv6[0].mode" @update:model-value="(val) => setIpv6Mode(iface.ipv6[0], val)" mandatory density="compact" color="green">
++                  <v-btn value="slaac">{{ $t('slaac') }}</v-btn>
++                  <v-btn value="dhcp">{{ $t('dhcp') }}</v-btn>
++                  <v-btn value="static">{{ $t('static') }}</v-btn>
++                </v-btn-toggle>
++                <div v-if="iface.ipv6[0] && iface.ipv6[0].mode === 'slaac'" class="text-caption text-medium-emphasis mt-1">{{ $t('slaac assigns the address automatically based on the mac address') }}</div>
++              </v-col>
++              <template v-if="iface.ipv6[0].mode === 'static'">
++                <formRow :label="$t('ipv6 address')" :help="$t('helpText.interfaces.address6')" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="iface.ipv6[0].address" hide-details="auto"></v-text-field>
++                </formRow>
++                <formRow :label="$t('ipv6 gateway')" :help="$t('helpText.interfaces.gateway6')" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="iface.ipv6[0].gateway" hide-details="auto"></v-text-field>
++                </formRow>
++                <formRow :label="$t('ipv6 dns (comma separated)')" :help="$t('helpText.interfaces.dns6')" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="getIfaceIpDnsString(iface, 'ipv6').value" hide-details="auto"></v-text-field>
++                </formRow>
++              </template>
++            </v-row>
++          </template>
++          <!-- BOND -->
++          <template v-else-if="iface.type === 'bond'">
++            <formRow v-if="iface.mac !== '' && iface.mac !== null && iface.mac !== undefined" :label="$t('enabled')" :help="$t('helpText.interfaces.enabled')" toggle v-slot="{ id }">
++              <v-switch :id="id" :model-value="iface.status === 'enabled'" @update:model-value="(val) => (iface.status = val ? 'enabled' : 'disabled')" :readonly="readonlyInterfaceEnabled()" inset color="green" hide-details="auto" density="compact"></v-switch>
++            </formRow>
++            <v-divider class="my-2"></v-divider>
++            <formRow :label="$t('mode')" :help="$t('helpText.interfaces.bond_mode')" v-slot="{ id }">
++              <v-text-field :id="id" model-value="802.3ad" readonly hide-details="auto"></v-text-field>
++            </formRow>
++            <formRow :label="$t('interfaces')" :help="$t('helpText.interfaces.bond_members')" width="l" v-slot="{ id }">
++              <v-select :id="id" :model-value="iface.interfaces" :items="getAvailableBondedInterfacesForBond(iface)" multiple chips @update:model-value=" (val) => { iface.interfaces = val.length > 2 ? val.slice(0, 2) : val; } " hide-details="auto"></v-select>
++            </formRow>
+             <v-divider class="my-4"></v-divider>
+-            <v-row>
+-              <v-col cols="12" class="d-flex align-center justify-space-between">
+-                <span class="text-title-medium font-weight-medium">{{ $t('vlan') }}</span>
+-                <v-btn variant="text" size="small" color="green" class="ma-1 pa-0 float-right" style="min-width: 0" @click="openVlanDialog(iface)" :title="$t('add vlan')" :aria-label="$t('add vlan')">
+-                  <v-icon size="18" class="mr-1">mdi-plus</v-icon>
+-                  {{ $t('add vlan') }}
+-                </v-btn>
++            <div class="d-flex align-center mb-2">
++              <span class="text-title-medium font-weight-medium">{{ $t('ipv4') }}</span>
++            </div>
++            <template v-if="iface.ipv4.length > 0">
++              <formRow :label="$t('ipv4 dhcp')" :help="$t('helpText.interfaces.dhcp4')" toggle v-slot="{ id }">
++                <v-switch :id="id" v-model="iface.ipv4[0].dhcp" inset color="green" hide-details="auto" density="compact"></v-switch>
++              </formRow>
++              <template v-if="!iface.ipv4[0].dhcp">
++                <formRow :label="$t('ipv4 address')" :help="$t('helpText.interfaces.address4')" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="iface.ipv4[0].address" hide-details="auto"></v-text-field>
++                </formRow>
++                <formRow :label="$t('cidr')" :help="$t('helpText.interfaces.cidr')" width="xs" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="iface.ipv4[0].cidr" min="0" max="32" type="number" hide-details="auto"></v-text-field>
++                </formRow>
++                <formRow :label="$t('mtu')" :help="$t('helpText.interfaces.mtu')" width="xs" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="iface.ipv4[0].mtu" type="number" hide-details="auto"></v-text-field>
++                </formRow>
++                <formRow :label="$t('ipv4 gateway')" :help="$t('helpText.interfaces.gateway4')" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="iface.ipv4[0].gateway" hide-details="auto"></v-text-field>
++                </formRow>
++                <formRow :label="$t('ipv4 dns (comma separated)')" :help="$t('helpText.interfaces.dns4')" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="getIfaceIpDnsString(iface, 'ipv4').value" hide-details="auto"></v-text-field>
++                </formRow>
++              </template>
++            </template>
++            <div class="d-flex align-center mb-2 mt-4">
++              <span class="text-title-medium font-weight-medium mr-4">{{ $t('ipv6') }}</span>
++            </div>
++            <formRow :label="$t('enable ipv6')" :help="$t('helpText.interfaces.ipv6')" toggle v-slot="{ id }">
++              <v-switch :id="id" color="green" inset :model-value="iface.ipv6.length > 0" @update:model-value="changeIPv6Enabled(iface, $event)" hide-details="auto" density="compact"></v-switch>
++            </formRow>
++            <v-row v-if="iface.ipv6.length > 0">
++              <v-col cols="12">
++                <v-btn-toggle bordered :model-value="iface.ipv6[0].mode" @update:model-value="(val) => setIpv6Mode(iface.ipv6[0], val)" mandatory density="compact" color="green">
++                  <v-btn value="slaac">{{ $t('slaac') }}</v-btn>
++                  <v-btn value="dhcp">{{ $t('dhcp') }}</v-btn>
++                  <v-btn value="static">{{ $t('static') }}</v-btn>
++                </v-btn-toggle>
++                <div v-if="iface.ipv6[0] && iface.ipv6[0].mode === 'slaac'" class="text-caption text-medium-emphasis mt-1">{{ $t('slaac assigns the address automatically based on the mac address') }}</div>
+               </v-col>
++              <template v-if="iface.ipv6[0].mode === 'static'">
++                <formRow :label="$t('ipv6 address')" :help="$t('helpText.interfaces.address6')" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="iface.ipv6[0].address" hide-details="auto"></v-text-field>
++                </formRow>
++                <formRow :label="$t('ipv6 gateway')" :help="$t('helpText.interfaces.gateway6')" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="iface.ipv6[0].gateway" hide-details="auto"></v-text-field>
++                </formRow>
++                <formRow :label="$t('ipv6 dns (comma separated)')" :help="$t('helpText.interfaces.dns6')" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="getIfaceIpDnsString(iface, 'ipv6').value" hide-details="auto"></v-text-field>
++                </formRow>
++              </template>
+             </v-row>
+-
+-            <v-table class="ma-0 pa-0" hide-default-footer>
+-              <thead>
+-                <tr>
+-                  <th class="text-start" style="width: 1px; white-space: nowrap"></th>
+-                  <th class="text-start">{{ $t('vlan id') }}</th>
+-                  <th class="text-start">{{ $t('mtu') }}</th>
+-                  <th class="text-start">{{ $t('ipv4') }}</th>
+-                  <th class="text-start">{{ $t('ipv6') }}</th>
+-                </tr>
+-              </thead>
+-              <tbody>
+-                <tr v-for="(vlan, vIdx) in iface.vlans || []" :key="vIdx">
+-                  <td style="width: 1px; white-space: nowrap; padding: 0">
+-                    <v-btn icon size="small" variant="text" color="red" @click="removeVlan(iface, vIdx)" :title="$t('remove')" :aria-label="$t('remove')">
+-                      <v-icon>mdi-delete</v-icon>
+-                    </v-btn>
+-                  </td>
+-                  <td>{{ vlan.vlan_id }}</td>
+-                  <td>{{ vlan.mtu || '' }}</td>
+-                  <td>
+-                    <div v-if="vlan.ipv4 && vlan.ipv4.length">
+-                      <div v-if="vlan.ipv4[0].dhcp">{{ $t('dhcp') }}</div>
+-                      <div v-else>{{ vlan.ipv4[0].address || '' }}</div>
+-                    </div>
+-                  </td>
+-                  <td>
+-                    <div v-if="vlan.ipv6 && vlan.ipv6.length">
+-                      <div v-if="vlan.ipv6[0].dhcp">{{ $t('dhcp') }}</div>
+-                      <div v-else-if="vlan.ipv6[0].address">{{ vlan.ipv6[0].address }}</div>
+-                      <div v-else>{{ $t('slaac') }}</div>
+-                    </div>
+-                  </td>
+-                </tr>
+-                <tr v-if="!(iface.vlans && iface.vlans.length)">
+-                  <td colspan="5" class="text-center">{{ $t('no vlans') }}</td>
+-                </tr>
+-              </tbody>
+-            </v-table>
+-          </v-card-text>
+-        </v-card>
+-      </v-container>
++          </template>
++          <!-- BONDED -->
++          <template v-else-if="iface.type === 'bonded'">
++            <formRow v-if="iface.mac !== '' && iface.mac !== null && iface.mac !== undefined" :label="$t('enabled')" :help="$t('helpText.interfaces.enabled')" toggle v-slot="{ id }">
++              <v-switch :id="id" :model-value="iface.status === 'enabled'" @update:model-value="(val) => (iface.status = val ? 'enabled' : 'disabled')" :readonly="readonlyInterfaceEnabled()" inset color="green" hide-details="auto" density="compact"></v-switch>
++            </formRow>
++            <formRow :label="$t('type')" :help="$t('helpText.interfaces.type')" width="s" v-slot="{ id }">
++              <v-select :id="id" v-model="iface.type" :items="['ethernet', 'bridged', 'bonded']" item-title="type" item-value="type" @update:model-value="changeInterfaceType(iface)" hide-details="auto"></v-select>
++            </formRow>
++            <v-divider class="my-4"></v-divider>
++            <div class="d-flex align-center mb-4">
++              <span class="text-title-medium font-weight-medium">{{ $t('bond') }}</span>
++            </div>
++            <formRow :label="$t('bond')" :help="$t('helpText.interfaces.bond_name')" v-slot="{ id }">
++              <v-text-field :id="id" :model-value="findBondForInterface(iface).name" readonly hide-details="auto"></v-text-field>
++            </formRow>
++          </template>
++          <!-- VLANs -->
++          <v-divider class="my-4"></v-divider>
++          <v-row>
++            <v-col cols="12" class="d-flex align-center justify-space-between">
++              <span class="text-title-medium font-weight-medium">{{ $t('vlan') }}</span>
++              <v-btn variant="text" size="small" color="green" class="ma-1 pa-0 float-right" style="min-width: 0" @click="openVlanDialog(iface)" :title="$t('add vlan')" :aria-label="$t('add vlan')">
++                <v-icon size="18" class="mr-1">mdi-plus</v-icon>
++                {{ $t('add vlan') }}
++              </v-btn>
++            </v-col>
++          </v-row>
++          <v-table class="ma-0 pa-0" hide-default-footer>
++            <thead>
++              <tr>
++                <th class="text-start" style="width: 1px; white-space: nowrap"></th>
++                <th class="text-start">{{ $t('vlan id') }}</th>
++                <th class="text-start">{{ $t('mtu') }}</th>
++                <th class="text-start">{{ $t('ipv4') }}</th>
++                <th class="text-start">{{ $t('ipv6') }}</th>
++              </tr>
++            </thead>
++            <tbody>
++              <tr v-for="(vlan, vIdx) in iface.vlans || []" :key="vIdx">
++                <td style="width: 1px; white-space: nowrap; padding: 0">
++                  <v-btn icon size="small" variant="text" color="red" @click="removeVlan(iface, vIdx)" :title="$t('remove')" :aria-label="$t('remove')">
++                    <v-icon>mdi-delete</v-icon>
++                  </v-btn>
++                </td>
++                <td>{{ vlan.vlan_id }}</td>
++                <td>{{ vlan.mtu || '' }}</td>
++                <td>
++                  <div v-if="vlan.ipv4 && vlan.ipv4.length">
++                    <div v-if="vlan.ipv4[0].dhcp">{{ $t('dhcp') }}</div>
++                    <div v-else>{{ vlan.ipv4[0].address || '' }}</div>
++                  </div>
++                </td>
++                <td>
++                  <div v-if="vlan.ipv6 && vlan.ipv6.length">
++                    <div v-if="vlan.ipv6[0].dhcp">{{ $t('dhcp') }}</div>
++                    <div v-else-if="vlan.ipv6[0].address">{{ vlan.ipv6[0].address }}</div>
++                    <div v-else>{{ $t('slaac') }}</div>
++                  </div>
++                </td>
++              </tr>
++              <tr v-if="!(iface.vlans && iface.vlans.length)">
++                <td colspan="5" class="text-center">{{ $t('no vlans') }}</td>
++              </tr>
++            </tbody>
++          </v-table>
++        </v-card-text>
++      </v-card>
+     </v-container>
+-  </v-container>
+-
++    <template #bar>
++      <applyBar :form="form" :effects="form.changes.value.length ? [$t('form.effect.interfaces')] : []" @apply="saveNetworkSettingsDialog.value = true" />
++    </template>
++  </formPage>
+   <!-- Accept Changed Settings -->
+   <v-dialog v-model="settingsNetworkCountdown.value" persistent width="600">
+     <v-card class="pa-0" :title="$t('apply network settings')">
+@@ -535,106 +302,67 @@
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+   <!-- Add VLAN Dialog -->
+   <v-dialog v-model="addVlanDialog.value" persistent width="600">
+     <v-card class="pa-0" :title="$t('add vlan')" prepend-icon="mdi-plus" style="max-height: 80vh; display: flex; flex-direction: column">
+-      <v-card-text style="overflow: auto" class="pt-2">
+-        <helpTip :text="$t('helpText.interfaces.vlan_id')">
+-          <v-text-field v-model="addVlanDialog.vlan_id" :label="$t('vlan id')" variant="outlined"></v-text-field>
+-        </helpTip>
+-        <helpTip :text="$t('helpText.interfaces.vlan_mtu')">
+-          <v-text-field v-model="addVlanDialog.mtu" :label="$t('mtu')" variant="outlined" hide-details="auto"></v-text-field>
+-        </helpTip>
++      <v-card-text style="overflow: auto" class="pt-2 f-dialog">
++        <formRow :label="$t('vlan id')" :help="$t('helpText.interfaces.vlan_id')" v-slot="{ id }">
++          <v-text-field :id="id" v-model="addVlanDialog.vlan_id" hide-details="auto"></v-text-field>
++        </formRow>
++        <formRow :label="$t('mtu')" :help="$t('helpText.interfaces.vlan_mtu')" v-slot="{ id }">
++          <v-text-field :id="id" v-model="addVlanDialog.mtu" hide-details="auto"></v-text-field>
++        </formRow>
+         <v-divider class="my-4"></v-divider>
+-        <helpTip :text="$t('helpText.interfaces.vlan_noip')" inline>
+-          <v-switch :label="$t('no ip assignment')" v-model="addVlanDialog.no_ip_assignment" inset density="compact" color="green"></v-switch>
+-        </helpTip>
++        <formRow :label="$t('no ip assignment')" :help="$t('helpText.interfaces.vlan_noip')" toggle v-slot="{ id }">
++          <v-switch :id="id" v-model="addVlanDialog.no_ip_assignment" inset color="green" hide-details="auto" density="compact"></v-switch>
++        </formRow>
+         <div v-if="!addVlanDialog.no_ip_assignment">
+           <div class="d-flex align-center mb-2">
+             <span class="text-title-medium font-weight-medium">{{ $t('ipv4') }}</span>
+           </div>
+-          <helpTip :text="$t('helpText.interfaces.dhcp4')" inline>
+-            <v-switch :label="$t('ipv4 dhcp')" v-model="addVlanDialog.ipv4.dhcp" inset density="compact" color="green"></v-switch>
+-          </helpTip>
++          <formRow :label="$t('ipv4 dhcp')" :help="$t('helpText.interfaces.dhcp4')" toggle v-slot="{ id }">
++            <v-switch :id="id" v-model="addVlanDialog.ipv4.dhcp" inset color="green" hide-details="auto" density="compact"></v-switch>
++          </formRow>
+           <template v-if="!addVlanDialog.ipv4.dhcp">
+-            <v-row>
+-              <v-col cols="12" md="6">
+-                <helpTip :text="$t('helpText.interfaces.address4')">
+-                  <v-text-field :label="$t('ipv4 address')" v-model="addVlanDialog.ipv4.address" variant="outlined"></v-text-field>
+-                </helpTip>
+-              </v-col>
+-              <v-col cols="12" md="3">
+-                <helpTip :text="$t('helpText.interfaces.cidr')">
+-                  <v-text-field :label="$t('cidr')" v-model="addVlanDialog.ipv4.cidr" variant="outlined" min="0" max="32" type="number"></v-text-field>
+-                </helpTip>
+-              </v-col>
+-              <v-col cols="12" md="3">
+-                <helpTip :text="$t('helpText.interfaces.mtu')">
+-                  <v-text-field :label="$t('mtu')" v-model="addVlanDialog.ipv4.mtu" variant="outlined" type="number"></v-text-field>
+-                </helpTip>
+-              </v-col>
+-            </v-row>
+-            <v-row>
+-              <v-col cols="12" md="6">
+-                <helpTip :text="$t('helpText.interfaces.gateway4')">
+-                  <v-text-field :label="$t('ipv4 gateway')" v-model="addVlanDialog.ipv4.gateway" variant="outlined"></v-text-field>
+-                </helpTip>
+-              </v-col>
+-              <v-col cols="12" md="6">
+-                <helpTip :text="$t('helpText.interfaces.dns4')">
+-                  <v-text-field :label="$t('ipv4 dns (comma separated)')" v-model="addVlanDialog.ipv4.dns" variant="outlined"></v-text-field>
+-                </helpTip>
+-              </v-col>
+-            </v-row>
++            <formRow :label="$t('ipv4 address')" :help="$t('helpText.interfaces.address4')" v-slot="{ id }">
++              <v-text-field :id="id" v-model="addVlanDialog.ipv4.address" hide-details="auto"></v-text-field>
++            </formRow>
++            <formRow :label="$t('cidr')" :help="$t('helpText.interfaces.cidr')" width="xs" v-slot="{ id }">
++              <v-text-field :id="id" v-model="addVlanDialog.ipv4.cidr" min="0" max="32" type="number" hide-details="auto"></v-text-field>
++            </formRow>
++            <formRow :label="$t('mtu')" :help="$t('helpText.interfaces.mtu')" width="xs" v-slot="{ id }">
++              <v-text-field :id="id" v-model="addVlanDialog.ipv4.mtu" type="number" hide-details="auto"></v-text-field>
++            </formRow>
++            <formRow :label="$t('ipv4 gateway')" :help="$t('helpText.interfaces.gateway4')" v-slot="{ id }">
++              <v-text-field :id="id" v-model="addVlanDialog.ipv4.gateway" hide-details="auto"></v-text-field>
++            </formRow>
++            <formRow :label="$t('ipv4 dns (comma separated)')" :help="$t('helpText.interfaces.dns4')" v-slot="{ id }">
++              <v-text-field :id="id" v-model="addVlanDialog.ipv4.dns" hide-details="auto"></v-text-field>
++            </formRow>
+           </template>
+           <div class="d-flex align-center mb-2 mt-4">
+             <span class="text-title-medium font-weight-medium mr-4">{{ $t('ipv6') }}</span>
+           </div>
+-          <helpTip :text="$t('helpText.interfaces.ipv6')" inline>
+-            <v-switch
+-              :label="$t('enable ipv6')"
+-              color="green"
+-              inset
+-              density="compact"
+-              :model-value="addVlanDialog.ipv6 !== null"
+-              @update:model-value="
+-                (val) => {
+-                  if (val) {
+-                    addVlanDialog.ipv6 = { mode: 'slaac', dhcp: false, address: '', gateway: '', dns: '' };
+-                  } else {
+-                    addVlanDialog.ipv6 = null;
+-                  }
+-                }
+-              "
+-              hide-details="auto"
+-            ></v-switch>
+-          </helpTip>
++          <formRow :label="$t('enable ipv6')" :help="$t('helpText.interfaces.ipv6')" toggle v-slot="{ id }">
++            <v-switch :id="id" color="green" inset :model-value="addVlanDialog.ipv6 !== null" @update:model-value=" (val) => { if (val) { addVlanDialog.ipv6 = { mode: 'slaac', dhcp: false, address: '', gateway: '', dns: '' }; } else { addVlanDialog.ipv6 = null; } } " hide-details="auto" density="compact"></v-switch>
++          </formRow>
+           <template v-if="addVlanDialog.ipv6 !== null">
+-            <v-btn-toggle
+-              style="border: 1px solid #ccc"
+-              :model-value="addVlanDialog.ipv6.mode"
+-              @update:model-value="(val) => setDialogIpv6Mode(addVlanDialog.ipv6, val)"
+-              mandatory
+-              density="compact"
+-              color="green"
+-              class="mb-2"
+-            >
++            <v-btn-toggle style="border: 1px solid #ccc" :model-value="addVlanDialog.ipv6.mode" @update:model-value="(val) => setDialogIpv6Mode(addVlanDialog.ipv6, val)" mandatory density="compact" color="green" class="mb-2">
+               <v-btn value="slaac">{{ $t('slaac') }}</v-btn>
+               <v-btn value="dhcp">{{ $t('dhcp') }}</v-btn>
+               <v-btn value="static">{{ $t('static') }}</v-btn>
+             </v-btn-toggle>
+             <div v-if="addVlanDialog.ipv6.mode === 'slaac'" class="text-caption text-medium-emphasis mb-2">{{ $t('slaac assigns the address automatically based on the mac address') }}</div>
+             <template v-if="addVlanDialog.ipv6.mode === 'static'">
+-              <helpTip :text="$t('helpText.interfaces.address6')">
+-                <v-text-field :label="$t('ipv6 address')" v-model="addVlanDialog.ipv6.address" variant="outlined" class="pt-2"></v-text-field>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.interfaces.gateway6')">
+-                <v-text-field :label="$t('ipv6 gateway')" v-model="addVlanDialog.ipv6.gateway" variant="outlined"></v-text-field>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.interfaces.dns6')">
+-                <v-text-field :label="$t('ipv6 dns (comma separated)')" v-model="addVlanDialog.ipv6.dns" variant="outlined" hide-details="auto"></v-text-field>
+-              </helpTip>
++              <formRow :label="$t('ipv6 address')" :help="$t('helpText.interfaces.address6')" v-slot="{ id }">
++                <v-text-field :id="id" v-model="addVlanDialog.ipv6.address" hide-details="auto"></v-text-field>
++              </formRow>
++              <formRow :label="$t('ipv6 gateway')" :help="$t('helpText.interfaces.gateway6')" v-slot="{ id }">
++                <v-text-field :id="id" v-model="addVlanDialog.ipv6.gateway" hide-details="auto"></v-text-field>
++              </formRow>
++              <formRow :label="$t('ipv6 dns (comma separated)')" :help="$t('helpText.interfaces.dns6')" v-slot="{ id }">
++                <v-text-field :id="id" v-model="addVlanDialog.ipv6.dns" hide-details="auto"></v-text-field>
++              </formRow>
+             </template>
+           </template>
+         </div>
+@@ -642,13 +370,10 @@
+       <v-divider class="my-0"></v-divider>
+       <v-card-actions style="flex-shrink: 0">
+         <v-btn color="onPrimary" text @click="addVlanDialog.value = false">{{ $t('cancel') }}</v-btn>
+-        <v-btn color="onPrimary" @click="addVlanToInterfaces()">
+-          {{ $t('add') }}
+-        </v-btn>
++        <v-btn color="onPrimary" @click="addVlanToInterfaces()">{{ $t('add') }}</v-btn>
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+   <!-- Warning before save -->
+   <v-dialog v-model="saveNetworkSettingsDialog.value" persistent width="600">
+     <v-card class="pa-0" :title="$t('save network settings')">
+@@ -662,31 +387,21 @@
+       </v-card-text>
+       <v-card-actions>
+         <v-btn color="onPrimary" text @click="saveNetworkSettingsDialog.value = false">{{ $t('cancel') }}</v-btn>
+-        <v-btn
+-          color="onPrimary"
+-          @click="
+-            saveNetworkSettingsDialog.value = false;
+-            setNetworkSettings();
+-          "
+-        >
+-          {{ $t('accept') }}
+-        </v-btn>
++        <v-btn color="onPrimary" @click=" saveNetworkSettingsDialog.value = false; setNetworkSettings(); ">{{ $t('accept') }}</v-btn>
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+-  <!-- Floating Action Button -->
+-  <v-fab @click="saveNetworkSettingsDialog.value = true" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+-    <v-icon>mdi-content-save</v-icon>
+-  </v-fab>
+ </template>
+ 
+ <script setup>
++import formPage from '@/components/form/formPage.vue';
++import formRow from '@/components/form/formRow.vue';
++import applyBar from '@/components/form/applyBar.vue';
++import { useFormState } from '@/composables/useFormState';
+ import { onMounted, ref, computed, reactive, watch, onBeforeUnmount } from 'vue';
+ import { showSnackbarError } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useApi } from '@/composables/useApi';
+-import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const settingsNetwork = ref({ interfaces: [] });
+@@ -749,6 +464,13 @@ const getIfaceIpDnsString = (iface, type) => {
+   });
+ };
+ 
++// What is not applied yet; commit() after loading and after saving.
++const form = useFormState({
++  get: () => ({ network: settingsNetwork.value }),
++  set: (key, value) => (settingsNetwork.value = value),
++  names: { 'network.interfaces': () => t('network interfaces') },
++});
++
+ onMounted(async () => {
+   getNetworkSettings();
+ });
+@@ -801,6 +523,7 @@ const getNetworkSettings = async () => {
+         if (vlan.ipv4 && vlan.ipv4.length > 0 && vlan.ipv4[0] && vlan.ipv4[0].mtu === undefined) vlan.ipv4[0].mtu = null;
+       });
+     });
++    form.commit('network');
+     if (settingsNetwork.value.pending_changes) {
+       opensettingsNetworkCountdownDialog(settingsNetwork.value);
+     }
+diff --git a/src/views/mosSettings/pciDevices.vue b/src/views/mosSettings/pciDevices.vue
+index df2cac4..b793ede 100644
+--- a/src/views/mosSettings/pciDevices.vue
++++ b/src/views/mosSettings/pciDevices.vue
+@@ -1,115 +1,94 @@
+ <template>
+-  <v-container fluid class="d-flex justify-center">
+-    <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+-      <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <v-row>
+-          <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px;">
+-            <v-icon @click="$router.back()" class="mr-2" style="vertical-align: middle;">mdi-arrow-left</v-icon>
+-          </v-col>
+-          <div class="d-flex align-center ga-3 mb-4" style="height: 40px;">
+-            <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+-            <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ $t('pci devices') }}</h2>
+-          </div>
+-        </v-row>
+-      </v-container>
+-      <v-container col="12" fluid class="pt-0 pr-0 pl-0 pb-4">
+-        <v-expansion-panels multiple variant="accordion">
+-          <v-expansion-panel v-for="d in pciDevices" :key="`${d.slot}-${d.vendor_id}-${d.device_id}`">
+-            <v-expansion-panel-title>
+-              <div class="d-flex flex-column">
+-                <div class="text-title-medium">
+-                  {{ d.name || d.class || d.slot }}
+-                </div>
+-                <div class="text-caption text-medium-emphasis">
+-                  {{ $t('slot') }} {{ d.slot }} · {{ $t('class') }} {{ d.class }} ({{ d.class_id }}) · {{ $t('vendor id') }} {{ d.vendor_id }} · {{ $t('device id') }} {{ d.device_id }}
+-                </div>
+-              </div>
+-            </v-expansion-panel-title>
+-
+-            <v-expansion-panel-text>
+-              <v-table density="compact" class="mb-4">
+-                <tbody>
+-                  <tr>
+-                    <td class="text-medium-emphasis">{{ $t('slot') }}</td>
+-                    <td>{{ d.slot }}</td>
+-                  </tr>
+-                  <tr>
+-                    <td class="text-medium-emphasis">{{ $t('class') }}</td>
+-                    <td>
+-                      {{ d.class }}
+-                      <span v-if="d.class_id">({{ d.class_id }})</span>
+-                    </td>
+-                  </tr>
+-                  <tr v-if="d.vendor">
+-                    <td class="text-medium-emphasis">{{ $t('vendor') }}</td>
+-                    <td>{{ d.vendor }}</td>
+-                  </tr>
+-                  <tr>
+-                    <td class="text-medium-emphasis">{{ $t('vendor id') }}</td>
+-                    <td>{{ d.vendor_id }}</td>
+-                  </tr>
+-                  <tr v-if="d.name">
+-                    <td class="text-medium-emphasis">{{ $t('name') }}</td>
+-                    <td>{{ d.name }}</td>
+-                  </tr>
+-                  <tr>
+-                    <td class="text-medium-emphasis">{{ $t('device id') }}</td>
+-                    <td>{{ d.device_id }}</td>
+-                  </tr>
+-
+-                  <tr v-if="d.subsystem_vendor">
+-                    <td class="text-medium-emphasis">{{ $t('subsystem vendor') }}</td>
+-                    <td>{{ d.subsystem_vendor }}</td>
+-                  </tr>
+-                  <tr v-if="d.subsystem_vendor_id">
+-                    <td class="text-medium-emphasis">{{ $t('subsystem vendor id') }}</td>
+-                    <td>{{ d.subsystem_vendor_id }}</td>
+-                  </tr>
+-                  <tr v-if="d.subsystem">
+-                    <td class="text-medium-emphasis">{{ $t('subsystem') }}</td>
+-                    <td>{{ d.subsystem }}</td>
+-                  </tr>
+-                  <tr v-if="d.subsystem_id">
+-                    <td class="text-medium-emphasis">{{ $t('subsystem id') }}</td>
+-                    <td>{{ d.subsystem_id }}</td>
+-                  </tr>
+-                  <tr v-if="d.subsystem_device_id">
+-                    <td class="text-medium-emphasis">{{ $t('subsystem device id') }}</td>
+-                    <td>{{ d.subsystem_device_id }}</td>
+-                  </tr>
+-
+-                  <tr v-if="d.prog_if">
+-                    <td class="text-medium-emphasis">{{ $t('prog if') }}</td>
+-                    <td>{{ d.prog_if }}</td>
+-                  </tr>
+-                  <tr v-if="d.revision">
+-                    <td class="text-medium-emphasis">{{ $t('revision') }}</td>
+-                    <td>{{ d.revision }}</td>
+-                  </tr>
+-                </tbody>
+-              </v-table>
+-
+-              <v-row density="comfortable">
+-                <v-col cols="12" v-for="[section, text] in Object.entries(d.details ?? {})" :key="section">
+-                  <v-card variant="outlined" class="pa-0">
+-                    <v-card-title class="text-subtitle-2 font-weight-bold">
+-                      {{ section }}
+-                    </v-card-title>
+-                    <v-card-text class="pt-0">
+-                      <pre class="text-caption mb-0" style="white-space: pre-wrap">{{ Array.isArray(text) ? text.join('\n') : String(text ?? '') }}</pre>
+-                    </v-card-text>
+-                  </v-card>
+-                </v-col>
+-              </v-row>
+-            </v-expansion-panel-text>
+-          </v-expansion-panel>
+-        </v-expansion-panels>
+-      </v-container>
+-    </v-container>
+-  </v-container>
++  <div class="list-page">
++    <pageHead :title="$t('pci devices')" back />
++    <div class="list-page__body">
++      <v-expansion-panels multiple variant="accordion">
++        <v-expansion-panel v-for="d in pciDevices" :key="`${d.slot}-${d.vendor_id}-${d.device_id}`">
++          <v-expansion-panel-title>
++            <div class="d-flex flex-column">
++              <div class="text-title-medium">{{ d.name || d.class || d.slot }}</div>
++              <div class="text-caption text-medium-emphasis">{{ $t('slot') }} {{ d.slot }} · {{ $t('class') }} {{ d.class }} ({{ d.class_id }}) · {{ $t('vendor id') }} {{ d.vendor_id }} · {{ $t('device id') }} {{ d.device_id }}</div>
++            </div>
++          </v-expansion-panel-title>
++          <v-expansion-panel-text>
++            <v-table density="compact" class="mb-4">
++              <tbody>
++                <tr>
++                  <td class="text-medium-emphasis">{{ $t('slot') }}</td>
++                  <td>{{ d.slot }}</td>
++                </tr>
++                <tr>
++                  <td class="text-medium-emphasis">{{ $t('class') }}</td>
++                  <td>
++                    {{ d.class }}
++                    <span v-if="d.class_id">({{ d.class_id }})</span>
++                  </td>
++                </tr>
++                <tr v-if="d.vendor">
++                  <td class="text-medium-emphasis">{{ $t('vendor') }}</td>
++                  <td>{{ d.vendor }}</td>
++                </tr>
++                <tr>
++                  <td class="text-medium-emphasis">{{ $t('vendor id') }}</td>
++                  <td>{{ d.vendor_id }}</td>
++                </tr>
++                <tr v-if="d.name">
++                  <td class="text-medium-emphasis">{{ $t('name') }}</td>
++                  <td>{{ d.name }}</td>
++                </tr>
++                <tr>
++                  <td class="text-medium-emphasis">{{ $t('device id') }}</td>
++                  <td>{{ d.device_id }}</td>
++                </tr>
++                <tr v-if="d.subsystem_vendor">
++                  <td class="text-medium-emphasis">{{ $t('subsystem vendor') }}</td>
++                  <td>{{ d.subsystem_vendor }}</td>
++                </tr>
++                <tr v-if="d.subsystem_vendor_id">
++                  <td class="text-medium-emphasis">{{ $t('subsystem vendor id') }}</td>
++                  <td>{{ d.subsystem_vendor_id }}</td>
++                </tr>
++                <tr v-if="d.subsystem">
++                  <td class="text-medium-emphasis">{{ $t('subsystem') }}</td>
++                  <td>{{ d.subsystem }}</td>
++                </tr>
++                <tr v-if="d.subsystem_id">
++                  <td class="text-medium-emphasis">{{ $t('subsystem id') }}</td>
++                  <td>{{ d.subsystem_id }}</td>
++                </tr>
++                <tr v-if="d.subsystem_device_id">
++                  <td class="text-medium-emphasis">{{ $t('subsystem device id') }}</td>
++                  <td>{{ d.subsystem_device_id }}</td>
++                </tr>
++                <tr v-if="d.prog_if">
++                  <td class="text-medium-emphasis">{{ $t('prog if') }}</td>
++                  <td>{{ d.prog_if }}</td>
++                </tr>
++                <tr v-if="d.revision">
++                  <td class="text-medium-emphasis">{{ $t('revision') }}</td>
++                  <td>{{ d.revision }}</td>
++                </tr>
++              </tbody>
++            </v-table>
++            <v-row density="comfortable">
++              <v-col cols="12" v-for="[section, text] in Object.entries(d.details ?? {})" :key="section">
++                <v-card variant="outlined" class="pa-0">
++                  <v-card-title class="text-subtitle-2 font-weight-bold">{{ section }}</v-card-title>
++                  <v-card-text class="pt-0">
++                    <pre class="text-caption mb-0" style="white-space: pre-wrap">{{ Array.isArray(text) ? text.join('\n') : String(text ?? '') }}</pre>
++                  </v-card-text>
++                </v-card>
++              </v-col>
++            </v-row>
++          </v-expansion-panel-text>
++        </v-expansion-panel>
++      </v-expansion-panels>
++    </div>
++  </div>
+ </template>
+ 
+ <script setup>
++import pageHead from '@/components/form/pageHead.vue';
+ import { onMounted, ref, reactive } from 'vue';
+ import { useI18n } from 'vue-i18n';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+diff --git a/src/views/mosSettings/sensors.vue b/src/views/mosSettings/sensors.vue
+index 2ff4b23..bcea1a5 100644
+--- a/src/views/mosSettings/sensors.vue
++++ b/src/views/mosSettings/sensors.vue
+@@ -1,167 +1,118 @@
+ <template>
+-  <v-container fluid class="d-flex justify-center">
+-    <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+-      <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <v-row>
+-          <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px;">
+-            <v-icon @click="$router.back()" class="mr-2" style="vertical-align: middle;">mdi-arrow-left</v-icon>
+-          </v-col>
+-          <div class="d-flex align-center ga-3 mb-4" style="height: 40px;">
+-            <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+-            <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ $t('sensors') }}</h2>
+-          </div>
+-        </v-row>
+-      </v-container>
+-      <v-container fluid class="pa-0">
+-          <v-skeleton-loader v-if="sensorsLoading" type="card" />
+-          <v-card v-else class="pa-0" style="margin-bottom: 80px">
+-            <v-row class="pa-4 pb-0">
+-                <v-col cols="12">
+-                    <helpTip :text="$t('helpText.sensors.search')">
+-                      <v-text-field v-model="searchQuery"
+-                                  :label="$t('search')"
+-                                  prepend-inner-icon="mdi-magnify"
+-                                  variant="outlined"
+-                                  hide-details
+-                                  single-line
+-                                  clearable />
+-                    </helpTip>
+-                </v-col>
+-            </v-row>
+-            <v-card-text class="pa-0">
+-              <v-data-table v-model:sort-by="sortedBy"
+-                            :headers="allSensorsHeaders"
+-                            :items="filteredAllSensors"
+-                            :items-per-page="25"
+-                            density="compact"
+-                            class="sensors-table bg-transparent mt-4">
+-                  <template #item.name="{ item }">
+-                      <div style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 300px">
+-                          {{ item.name }}
+-                      </div>
+-                  </template>
+-                  <template #item.type="{ item }">
+-                      {{ item.type }}
+-                  </template>
+-                  <template #item.subtype="{ item }">
+-                      {{ item.subtype || '-' }}
+-                  </template>
+-                  <template #item.manufacturer="{ item }">
+-                      {{ item.manufacturer || '-' }}
+-                  </template>
+-                  <template #item.model="{ item }">
+-                      {{ item.model || '-' }}
+-                  </template>
+-                  <template #item.value="{ item }">
+-                      <span class="text-right">
+-                          {{ item.value === '' || item.value === null || item.value === undefined ? '-' : formatValue(item.value) }}
+-                      </span>
+-                  </template>
+-                  <template #item.actions="{ item }">
+-                      <div class="d-flex">
+-                          <v-btn icon variant="text" size="small" @click="editSensor(item)">
+-                              <v-icon size="18">mdi-pencil</v-icon>
+-                          </v-btn>
+-                          <v-btn icon variant="text" size="small" @click="deleteSensor(item)">
+-                              <v-icon size="18">mdi-delete</v-icon>
+-                          </v-btn>
+-                      </div>
+-                  </template>
+-              </v-data-table>
+-            </v-card-text>
+-          </v-card>
+-      </v-container>
+-    </v-container>
+-  </v-container>
+-
+-  <!-- Floating Action Button with Menu -->
+-  <v-menu location="top">
+-    <template v-slot:activator="{ props }">
+-      <v-fab v-bind="props" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+-        <v-icon color="onPrimary">mdi-dots-vertical</v-icon>
+-      </v-fab>
+-    </template>
+-    <v-list>
+-      <v-list-item @click="editView()">
+-        <template v-slot:prepend>
+-          <v-icon>mdi-cog</v-icon>
+-        </template>
+-        <v-list-item-title>{{ $t('edit view') }}</v-list-item-title>
+-      </v-list-item>
+-      <v-list-item @click="openCreateSensorDialog()">
+-        <template v-slot:prepend>
+-          <v-icon>mdi-plus</v-icon>
+-        </template>
+-        <v-list-item-title>{{ $t('create sensor') }}</v-list-item-title>
+-      </v-list-item>
+-    </v-list>
+-  </v-menu>
+-
++  <div class="list-page">
++    <pageHead :title="$t('sensors')" back>
++      <v-btn variant="tonal" prepend-icon="mdi-cog" @click="editView()">{{ $t('form.edit_view') }}</v-btn>
++      <v-btn color="primary" variant="tonal" prepend-icon="mdi-plus" @click="openCreateSensorDialog()">{{ $t('form.create_sensor') }}</v-btn>
++    </pageHead>
++    <div class="list-page__body">
++      <v-skeleton-loader v-if="sensorsLoading" type="card" />
++      <v-card v-else class="pa-0">
++        <formRow :label="$t('search')" :help="$t('helpText.sensors.search')" v-slot="{ id }">
++          <v-text-field :id="id" v-model="searchQuery" prepend-inner-icon="mdi-magnify" single-line clearable hide-details="auto" />
++        </formRow>
++        <v-card-text class="pa-0">
++          <v-data-table v-model:sort-by="sortedBy" :headers="allSensorsHeaders" :items="filteredAllSensors" :items-per-page="25" density="compact" class="sensors-table bg-transparent mt-4">
++            <template #item.name="{ item }">
++              <div style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 300px">{{ item.name }}</div>
++            </template>
++            <template #item.type="{ item }">{{ item.type }}</template>
++            <template #item.subtype="{ item }">{{ item.subtype || '-' }}</template>
++            <template #item.manufacturer="{ item }">{{ item.manufacturer || '-' }}</template>
++            <template #item.model="{ item }">{{ item.model || '-' }}</template>
++            <template #item.value="{ item }">
++              <span class="text-right">{{ item.value === '' || item.value === null || item.value === undefined ? '-' : formatValue(item.value) }}</span>
++            </template>
++            <template #item.actions="{ item }">
++              <div class="d-flex">
++                <v-btn icon variant="text" size="small" @click="editSensor(item)">
++                  <v-icon size="18">mdi-pencil</v-icon>
++                </v-btn>
++                <v-btn icon variant="text" size="small" @click="deleteSensor(item)">
++                  <v-icon size="18">mdi-delete</v-icon>
++                </v-btn>
++              </div>
++            </template>
++          </v-data-table>
++        </v-card-text>
++      </v-card>
++    </div>
++  </div>
+   <!-- Create Sensor Dialog -->
+   <v-dialog v-model="createSensorDialog.value" max-width="1200">
+     <v-card class="pa-0">
+       <v-card-title>{{ $t('create sensor') }}</v-card-title>
+-      <v-card-text>
++      <v-card-text class="f-dialog">
+         <v-row>
+           <v-col cols="12" md="6">
+             <v-form>
+-                <helpTip :text="$t('helpText.sensors.name')">
+-                  <v-text-field v-model="createSensorDialog.name" clearable>
+-                      <template #label>
+-                          <span>{{ $t('name') }} <span style="color: red" aria-hidden="true">*</span></span>
+-                      </template>
+-                  </v-text-field>
+-                </helpTip>
+-                <helpTip :text="$t('helpText.sensors.type')">
+-                  <v-select v-model="createSensorDialog.type" :items="sensorTypes" density="comfortable">
+-                      <template #label>
+-                          <span>{{ $t('type') }} <span style="color: red" aria-hidden="true">*</span></span>
+-                      </template>
+-                  </v-select>
+-                </helpTip>
+-                <helpTip :text="$t('helpText.sensors.subtype')">
+-                  <v-select v-model="createSensorDialog.subtype" :items="sensorSubtypes" density="comfortable">
++              <helpTip :text="$t('helpText.sensors.name')">
++                <v-text-field v-model="createSensorDialog.name" clearable>
++                  <template #label>
++                    <span>
++                      {{ $t('name') }}
++                      <span style="color: red" aria-hidden="true">*</span>
++                    </span>
++                  </template>
++                </v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.sensors.type')">
++                <v-select v-model="createSensorDialog.type" :items="sensorTypes" density="comfortable">
++                  <template #label>
++                    <span>
++                      {{ $t('type') }}
++                      <span style="color: red" aria-hidden="true">*</span>
++                    </span>
++                  </template>
++                </v-select>
++              </helpTip>
++              <helpTip :text="$t('helpText.sensors.subtype')">
++                <v-select v-model="createSensorDialog.subtype" :items="sensorSubtypes" density="comfortable">
++                  <template #label>
++                    <span>
++                      {{ $t('subtype') }}
++                      <span style="color: red" aria-hidden="true">*</span>
++                    </span>
++                  </template>
++                </v-select>
++              </helpTip>
++              <helpTip :text="$t('helpText.sensors.source')">
++                <v-autocomplete v-model="createSensorDialog.source" :items="unmappedOptions" item-title="title" item-value="value" density="comfortable" hide-details="auto" clearable :loading="unmappedLoading">
++                  <template #label>
++                    <span>
++                      {{ $t('source') }}
++                      <span style="color: red" aria-hidden="true">*</span>
++                    </span>
++                  </template>
++                </v-autocomplete>
++              </helpTip>
++              <helpTip :text="$t('helpText.sensors.unit')">
++                <v-text-field v-model="createSensorDialog.unit" clearable class="mt-4">
+                   <template #label>
+-                          <span>{{ $t('subtype') }} <span style="color: red" aria-hidden="true">*</span></span>
+-                      </template>
+-                  </v-select>
+-                </helpTip>
+-                <helpTip :text="$t('helpText.sensors.source')">
+-                  <v-autocomplete v-model="createSensorDialog.source"
+-                                  :items="unmappedOptions"
+-                                  item-title="title"
+-                                  item-value="value"
+-                                  density="comfortable"
+-                                  hide-details="auto"
+-                                  clearable
+-                                  :loading="unmappedLoading">
+-                      <template #label>
+-                          <span>{{ $t('source') }} <span style="color: red" aria-hidden="true">*</span></span>
+-                      </template>
+-                  </v-autocomplete>
+-                </helpTip>
+-                <helpTip :text="$t('helpText.sensors.unit')">
+-                  <v-text-field v-model="createSensorDialog.unit" clearable class="mt-4">
+-                      <template #label>
+-                          <span>{{ $t('unit') }} <span style="color: red" aria-hidden="true">*</span></span>
+-                      </template>
+-                  </v-text-field>
+-                </helpTip>
+-                <helpTip :text="$t('helpText.sensors.multiplier')">
+-                  <v-text-field v-model="createSensorDialog.multiplier" :label="$t('multiplier')" clearable />
+-                </helpTip>
+-                <helpTip :text="$t('helpText.sensors.divisor')">
+-                  <v-text-field v-model="createSensorDialog.divisor" :label="$t('divisor')" clearable />
+-                </helpTip>
+-                <helpTip :text="$t('helpText.sensors.manufacturer')">
+-                  <v-text-field v-model="createSensorDialog.manufacturer" :label="$t('manufacturer')" clearable />
+-                </helpTip>
+-                <helpTip :text="$t('helpText.sensors.model')">
+-                  <v-text-field v-model="createSensorDialog.model" :label="$t('model')" clearable />
+-                </helpTip>
+-                <div class="text-caption text-medium-emphasis">
+-                    <small><span style="color: red" aria-hidden="true">*</span> {{ $t('required') }}</small>
+-                </div>
++                    <span>
++                      {{ $t('unit') }}
++                      <span style="color: red" aria-hidden="true">*</span>
++                    </span>
++                  </template>
++                </v-text-field>
++              </helpTip>
++              <formRow :label="$t('multiplier')" :help="$t('helpText.sensors.multiplier')" v-slot="{ id }">
++                <v-text-field :id="id" v-model="createSensorDialog.multiplier" clearable hide-details="auto" />
++              </formRow>
++              <formRow :label="$t('divisor')" :help="$t('helpText.sensors.divisor')" v-slot="{ id }">
++                <v-text-field :id="id" v-model="createSensorDialog.divisor" clearable hide-details="auto" />
++              </formRow>
++              <formRow :label="$t('manufacturer')" :help="$t('helpText.sensors.manufacturer')" v-slot="{ id }">
++                <v-text-field :id="id" v-model="createSensorDialog.manufacturer" clearable hide-details="auto" />
++              </formRow>
++              <formRow :label="$t('model')" :help="$t('helpText.sensors.model')" v-slot="{ id }">
++                <v-text-field :id="id" v-model="createSensorDialog.model" clearable hide-details="auto" />
++              </formRow>
++              <div class="text-caption text-medium-emphasis">
++                <small>
++                  <span style="color: red" aria-hidden="true">*</span>
++                  {{ $t('required') }}
++                </small>
++              </div>
+             </v-form>
+           </v-col>
+           <v-col cols="12" md="6">
+@@ -169,14 +120,7 @@
+               <strong>{{ $t('unmapped sensors') }}</strong>
+             </div>
+             <helpTip :text="$t('helpText.sensors.raw')">
+-              <v-textarea
+-                :model-value="unmappedRawJSON"
+-                readonly
+-                variant="outlined"
+-                rows="25"
+-                style="font-family: monospace; font-size: 12px;"
+-                no-resize
+-              />
++              <v-textarea :model-value="unmappedRawJSON" readonly variant="outlined" rows="25" style="font-family: monospace; font-size: 12px;" no-resize />
+             </helpTip>
+           </v-col>
+         </v-row>
+@@ -188,72 +132,82 @@
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+   <!-- Edit Sensor Dialog -->
+   <v-dialog v-model="editSensorDialog.value" max-width="1200">
+     <v-card class="pa-0">
+       <v-card-title>{{ $t('edit sensor') }}</v-card-title>
+-      <v-card-text>
++      <v-card-text class="f-dialog">
+         <v-row>
+           <v-col cols="12" md="6">
+             <v-form>
+-                <helpTip :text="$t('helpText.sensors.name')">
+-                  <v-text-field v-model="editSensorDialog.name" clearable>
+-                      <template #label>
+-                          <span>{{ $t('name') }} <span style="color: red" aria-hidden="true">*</span></span>
+-                      </template>
+-                  </v-text-field>
+-                </helpTip>
+-                <helpTip :text="$t('helpText.sensors.type')">
+-                  <v-select v-model="editSensorDialog.type" :items="sensorTypes" density="comfortable">
+-                      <template #label>
+-                          <span>{{ $t('type') }} <span style="color: red" aria-hidden="true">*</span></span>
+-                      </template>
+-                  </v-select>
+-                </helpTip>
+-                <helpTip :text="$t('helpText.sensors.subtype')">
+-                  <v-select v-model="editSensorDialog.subtype" :items="sensorSubtypes" density="comfortable">
++              <helpTip :text="$t('helpText.sensors.name')">
++                <v-text-field v-model="editSensorDialog.name" clearable>
++                  <template #label>
++                    <span>
++                      {{ $t('name') }}
++                      <span style="color: red" aria-hidden="true">*</span>
++                    </span>
++                  </template>
++                </v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.sensors.type')">
++                <v-select v-model="editSensorDialog.type" :items="sensorTypes" density="comfortable">
+                   <template #label>
+-                          <span>{{ $t('subtype') }} <span style="color: red" aria-hidden="true">*</span></span>
+-                      </template>
+-                  </v-select>
+-                </helpTip>
+-                <helpTip :text="$t('helpText.sensors.source')">
+-                  <v-autocomplete v-model="editSensorDialog.source"
+-                                  :items="unmappedOptions"
+-                                  item-title="title"
+-                                  item-value="value"
+-                                  density="comfortable"
+-                                  hide-details="auto"
+-                                  clearable
+-                                  :loading="unmappedLoading">
+-                      <template #label>
+-                          <span>{{ $t('source') }} <span style="color: red" aria-hidden="true">*</span></span>
+-                      </template>
+-                  </v-autocomplete>
+-                </helpTip>
+-                <helpTip :text="$t('helpText.sensors.unit')">
+-                  <v-text-field v-model="editSensorDialog.unit" clearable class="mt-4">
+-                      <template #label>
+-                          <span>{{ $t('unit') }} <span style="color: red" aria-hidden="true">*</span></span>
+-                      </template>
+-                  </v-text-field>
+-                </helpTip>
+-                <helpTip :text="$t('helpText.sensors.multiplier')">
+-                  <v-text-field v-model="editSensorDialog.multiplier" :label="$t('multiplier')" clearable />
+-                </helpTip>
+-                <helpTip :text="$t('helpText.sensors.divisor')">
+-                  <v-text-field v-model="editSensorDialog.divisor" :label="$t('divisor')" clearable />
+-                </helpTip>
+-                <helpTip :text="$t('helpText.sensors.manufacturer')">
+-                  <v-text-field v-model="editSensorDialog.manufacturer" :label="$t('manufacturer')" clearable />
+-                </helpTip>
+-                <helpTip :text="$t('helpText.sensors.model')">
+-                  <v-text-field v-model="editSensorDialog.model" :label="$t('model')" clearable />
+-                </helpTip>
+-                <div class="text-caption text-medium-emphasis">
+-                    <small><span style="color: red" aria-hidden="true">*</span> {{ $t('required') }}</small>
+-                </div>
++                    <span>
++                      {{ $t('type') }}
++                      <span style="color: red" aria-hidden="true">*</span>
++                    </span>
++                  </template>
++                </v-select>
++              </helpTip>
++              <helpTip :text="$t('helpText.sensors.subtype')">
++                <v-select v-model="editSensorDialog.subtype" :items="sensorSubtypes" density="comfortable">
++                  <template #label>
++                    <span>
++                      {{ $t('subtype') }}
++                      <span style="color: red" aria-hidden="true">*</span>
++                    </span>
++                  </template>
++                </v-select>
++              </helpTip>
++              <helpTip :text="$t('helpText.sensors.source')">
++                <v-autocomplete v-model="editSensorDialog.source" :items="unmappedOptions" item-title="title" item-value="value" density="comfortable" hide-details="auto" clearable :loading="unmappedLoading">
++                  <template #label>
++                    <span>
++                      {{ $t('source') }}
++                      <span style="color: red" aria-hidden="true">*</span>
++                    </span>
++                  </template>
++                </v-autocomplete>
++              </helpTip>
++              <helpTip :text="$t('helpText.sensors.unit')">
++                <v-text-field v-model="editSensorDialog.unit" clearable class="mt-4">
++                  <template #label>
++                    <span>
++                      {{ $t('unit') }}
++                      <span style="color: red" aria-hidden="true">*</span>
++                    </span>
++                  </template>
++                </v-text-field>
++              </helpTip>
++              <formRow :label="$t('multiplier')" :help="$t('helpText.sensors.multiplier')" v-slot="{ id }">
++                <v-text-field :id="id" v-model="editSensorDialog.multiplier" clearable hide-details="auto" />
++              </formRow>
++              <formRow :label="$t('divisor')" :help="$t('helpText.sensors.divisor')" v-slot="{ id }">
++                <v-text-field :id="id" v-model="editSensorDialog.divisor" clearable hide-details="auto" />
++              </formRow>
++              <formRow :label="$t('manufacturer')" :help="$t('helpText.sensors.manufacturer')" v-slot="{ id }">
++                <v-text-field :id="id" v-model="editSensorDialog.manufacturer" clearable hide-details="auto" />
++              </formRow>
++              <formRow :label="$t('model')" :help="$t('helpText.sensors.model')" v-slot="{ id }">
++                <v-text-field :id="id" v-model="editSensorDialog.model" clearable hide-details="auto" />
++              </formRow>
++              <div class="text-caption text-medium-emphasis">
++                <small>
++                  <span style="color: red" aria-hidden="true">*</span>
++                  {{ $t('required') }}
++                </small>
++              </div>
+             </v-form>
+           </v-col>
+           <v-col cols="12" md="6">
+@@ -261,14 +215,7 @@
+               <strong>{{ $t('unmapped sensors') }}</strong>
+             </div>
+             <helpTip :text="$t('helpText.sensors.raw')">
+-              <v-textarea
+-                :model-value="unmappedRawJSON"
+-                readonly
+-                variant="outlined"
+-                rows="20"
+-                style="font-family: monospace; font-size: 12px;"
+-                no-resize
+-              />
++              <v-textarea :model-value="unmappedRawJSON" readonly variant="outlined" rows="20" style="font-family: monospace; font-size: 12px;" no-resize />
+             </helpTip>
+           </v-col>
+         </v-row>
+@@ -280,23 +227,22 @@
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+   <!-- View Settings Dialog -->
+   <v-dialog v-model="viewSettingsDialog" max-width="600">
+     <v-card class="pa-0">
+       <v-card-title>{{ $t('edit view') }}</v-card-title>
+       <v-card-text>
+         <v-form>
+-            <p class="text-medium-emphasis">{{ $t('helpText.sensors.columns') }}</p>
+-            <v-checkbox data-help="header" v-model="viewSettings.index" :label="$t('index')" hide-details />
+-            <v-checkbox data-help="header" v-model="viewSettings.name" :label="$t('name')" disabled hide-details />
+-            <v-checkbox data-help="header" v-model="viewSettings.type" :label="$t('type')" hide-details />
+-            <v-checkbox data-help="header" v-model="viewSettings.subtype" :label="$t('subtype')" hide-details />
+-            <v-checkbox data-help="header" v-model="viewSettings.manufacturer" :label="$t('manufacturer')" hide-details />
+-            <v-checkbox data-help="header" v-model="viewSettings.model" :label="$t('model')" hide-details />
+-            <v-checkbox data-help="header" v-model="viewSettings.value" :label="$t('value')" hide-details />
+-            <v-checkbox data-help="header" v-model="viewSettings.unit" :label="$t('unit')" hide-details />
+-            <v-checkbox data-help="header" v-model="viewSettings.actions" :label="$t('actions')" disabled hide-details />
++          <p class="text-medium-emphasis">{{ $t('helpText.sensors.columns') }}</p>
++          <v-checkbox data-help="header" v-model="viewSettings.index" :label="$t('index')" hide-details />
++          <v-checkbox data-help="header" v-model="viewSettings.name" :label="$t('name')" disabled hide-details />
++          <v-checkbox data-help="header" v-model="viewSettings.type" :label="$t('type')" hide-details />
++          <v-checkbox data-help="header" v-model="viewSettings.subtype" :label="$t('subtype')" hide-details />
++          <v-checkbox data-help="header" v-model="viewSettings.manufacturer" :label="$t('manufacturer')" hide-details />
++          <v-checkbox data-help="header" v-model="viewSettings.model" :label="$t('model')" hide-details />
++          <v-checkbox data-help="header" v-model="viewSettings.value" :label="$t('value')" hide-details />
++          <v-checkbox data-help="header" v-model="viewSettings.unit" :label="$t('unit')" hide-details />
++          <v-checkbox data-help="header" v-model="viewSettings.actions" :label="$t('actions')" disabled hide-details />
+         </v-form>
+       </v-card-text>
+       <v-divider />
+@@ -306,10 +252,11 @@
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+ </template>
+ 
+ <script setup>
++import formRow from '@/components/form/formRow.vue';
++import pageHead from '@/components/form/pageHead.vue';
+ import { onMounted, ref, computed } from 'vue';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+diff --git a/src/views/mosSettings/usbDevices.vue b/src/views/mosSettings/usbDevices.vue
+index 38c96e1..01a4d49 100644
+--- a/src/views/mosSettings/usbDevices.vue
++++ b/src/views/mosSettings/usbDevices.vue
+@@ -1,67 +1,56 @@
+ <template>
+-  <v-container fluid class="d-flex justify-center">
+-    <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+-      <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <v-row>
+-          <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px;">
+-            <v-icon @click="$router.back()" class="mr-2" style="vertical-align: middle;">mdi-arrow-left</v-icon>
+-          </v-col>
+-          <div class="d-flex align-center ga-3 mb-4" style="height: 40px;">
+-            <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+-            <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ $t('usb devices') }}</h2>
+-          </div>
+-        </v-row>
+-      </v-container>
+-      <v-container col="12" fluid class="pt-0 pr-0 pl-0 pb-4">
+-            <v-skeleton-loader v-if="usbDevicesLoading" type="card" class="mb-4" />
+-            <v-expansion-panels v-else multiple variant="accordion">
+-              <v-expansion-panel v-for="d in usbDevices" :key="`${d.bus}-${d.device}-${d.vendor_id}-${d.product_id}`">
+-                <v-expansion-panel-title>
+-                  <div class="d-flex flex-column">
+-                    <div class="text-title-medium">{{ d.description }}</div>
+-                    <div class="text-caption text-medium-emphasis">{{ $t('bus') }} {{ d.bus }} · {{ $t('device') }} {{ d.device }} · {{ $t('vendor id') }} {{ d.vendor_id }} · {{ $t('product id') }} {{ d.product_id }}</div>
+-                  </div>
+-                </v-expansion-panel-title >
+-                <v-expansion-panel-text>
+-                  <v-table density="compact" class="mb-4">
+-                    <tbody>
+-                      <tr>
+-                        <td class="text-medium-emphasis">{{ $t('bus') }}</td>
+-                        <td>{{ d.bus }}</td>
+-                      </tr>
+-                      <tr>
+-                        <td class="text-medium-emphasis">{{ $t('device') }}</td>
+-                        <td>{{ d.device }}</td>
+-                      </tr>
+-                      <tr>
+-                        <td class="text-medium-emphasis">{{ $t('vendor id') }}</td>
+-                        <td>{{ d.vendor_id }}</td>
+-                      </tr>
+-                      <tr>
+-                        <td class="text-medium-emphasis">{{ $t('product id') }}</td>
+-                        <td>{{ d.product_id }}</td>
+-                      </tr>
+-                    </tbody>
+-                  </v-table>
+-                  <v-row density="comfortable">
+-                    <v-col cols="12" v-for="[section, text] in Object.entries(d.details ?? {})" :key="section">
+-                      <v-card variant="outlined" class="pa-0">
+-                        <v-card-title class="text-subtitle-2 font-weight-bold">{{ section }}</v-card-title>
+-                        <v-card-text class="pt-0">
+-                          <pre class="text-caption mb-0" style="white-space: pre-wrap">{{ String(text) }}</pre>
+-                        </v-card-text>
+-                      </v-card>
+-                    </v-col>
+-                  </v-row>
+-                </v-expansion-panel-text>
+-              </v-expansion-panel>
+-            </v-expansion-panels>
+-      </v-container>
+-    </v-container>
+-  </v-container>
++  <div class="list-page">
++    <pageHead :title="$t('usb devices')" back />
++    <div class="list-page__body">
++      <v-skeleton-loader v-if="usbDevicesLoading" type="card" class="mb-4" />
++      <v-expansion-panels v-else multiple variant="accordion">
++        <v-expansion-panel v-for="d in usbDevices" :key="`${d.bus}-${d.device}-${d.vendor_id}-${d.product_id}`">
++          <v-expansion-panel-title>
++            <div class="d-flex flex-column">
++              <div class="text-title-medium">{{ d.description }}</div>
++              <div class="text-caption text-medium-emphasis">{{ $t('bus') }} {{ d.bus }} · {{ $t('device') }} {{ d.device }} · {{ $t('vendor id') }} {{ d.vendor_id }} · {{ $t('product id') }} {{ d.product_id }}</div>
++            </div>
++          </v-expansion-panel-title>
++          <v-expansion-panel-text>
++            <v-table density="compact" class="mb-4">
++              <tbody>
++                <tr>
++                  <td class="text-medium-emphasis">{{ $t('bus') }}</td>
++                  <td>{{ d.bus }}</td>
++                </tr>
++                <tr>
++                  <td class="text-medium-emphasis">{{ $t('device') }}</td>
++                  <td>{{ d.device }}</td>
++                </tr>
++                <tr>
++                  <td class="text-medium-emphasis">{{ $t('vendor id') }}</td>
++                  <td>{{ d.vendor_id }}</td>
++                </tr>
++                <tr>
++                  <td class="text-medium-emphasis">{{ $t('product id') }}</td>
++                  <td>{{ d.product_id }}</td>
++                </tr>
++              </tbody>
++            </v-table>
++            <v-row density="comfortable">
++              <v-col cols="12" v-for="[section, text] in Object.entries(d.details ?? {})" :key="section">
++                <v-card variant="outlined" class="pa-0">
++                  <v-card-title class="text-subtitle-2 font-weight-bold">{{ section }}</v-card-title>
++                  <v-card-text class="pt-0">
++                    <pre class="text-caption mb-0" style="white-space: pre-wrap">{{ String(text) }}</pre>
++                  </v-card-text>
++                </v-card>
++              </v-col>
++            </v-row>
++          </v-expansion-panel-text>
++        </v-expansion-panel>
++      </v-expansion-panels>
++    </div>
++  </div>
+ </template>
+ 
+ <script setup>
++import pageHead from '@/components/form/pageHead.vue';
+ import { onMounted, ref, reactive } from 'vue';
+ import { useI18n } from 'vue-i18n';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';

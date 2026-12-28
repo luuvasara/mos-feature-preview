@@ -1,0 +1,141 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:27:38 +0200
+Subject: [PATCH] Disks: the temperature column shows the number and explains
+ it
+
+Value, icon by status, and on hover, focus or touch: the limits of the disk,
+when it was read, lowest and highest. Asleep and no reading are said in words.
+The dashboard card explains its icons and dashes.
+---
+ src/components/cards/disks.vue | 14 ++++++++++--
+ src/locales/en.json            | 10 +++++++++
+ src/views/disks.vue            | 41 +++++++++++++++++++++++++++++-----
+ 3 files changed, 57 insertions(+), 8 deletions(-)
+
+diff --git a/src/components/cards/disks.vue b/src/components/cards/disks.vue
+index 19151f0..e0a8e3a 100644
+--- a/src/components/cards/disks.vue
++++ b/src/components/cards/disks.vue
+@@ -66,7 +66,7 @@
+             </div>
+           </v-col>
+           <v-col cols="2" sm="2" class="pt-1" style="min-width: 0; overflow: hidden">
+-            <div class="d-flex align-center" style="gap: 4px; line-height: 1.1">
++            <div class="d-flex align-center" style="gap: 4px; line-height: 1.1" :title="temperatureTitle(data_device)">
+               <div class="text-body-2" style="font-variant-numeric: tabular-nums; line-height: 1.1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">
+                 {{ data_device.temperature ?? '—' }}{{ data_device.temperature ? '°' : '' }}
+               </div>
+@@ -103,7 +103,7 @@
+             </div>
+           </v-col>
+           <v-col cols="2" sm="2" class="pt-1" style="min-width: 0; overflow: hidden">
+-            <div class="d-flex align-center" style="gap: 4px; line-height: 1.1">
++            <div class="d-flex align-center" style="gap: 4px; line-height: 1.1" :title="temperatureTitle(parity_device)">
+               <div class="text-body-2" style="font-variant-numeric: tabular-nums; line-height: 1.1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">
+                 {{ parity_device.temperature ?? '—' }}{{ parity_device.temperature ? '°' : '' }}
+               </div>
+@@ -122,6 +122,16 @@
+ 
+ <script setup>
+ import { watch } from 'vue';
++import { useI18n } from 'vue-i18n';
++
++const { t } = useI18n();
++
++const temperatureTitle = (device) => {
++  if (device.temperatureStatus === 'critical') return t('temperature critical');
++  if (device.temperatureStatus === 'warning') return t('temperature warning');
++  if (device.temperature) return undefined;
++  return device.powerStatus === 'standby' ? t('temperature not read asleep') : t('temperature not given');
++};
+ 
+ const props = defineProps({
+   disks: {
+diff --git a/src/locales/en.json b/src/locales/en.json
+index afeeb84..c586db4 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -1266,6 +1266,16 @@
+   "no fan data available": "No fan data available",
+   "no temperature data available": "No temperature data available",
+   "no temperature reading": "No temperature reading",
++  "temperature normal": "Normal: below the warning limit",
++  "temperature limits of this disk": "Warning from {warning} °C, critical from {critical} °C (limits of this disk, change them in its menu under SMART infos)",
++  "asleep": "asleep",
++  "no reading": "no reading",
++  "temperature not read asleep": "Asleep, not read, so it is not woken",
++  "temperature not given": "No reading: this disk gives none (ex. USB stick), or none has been taken yet",
++  "temperature source live": "Read {time}",
++  "temperature source sensor": "Read {time} from the NVMe drive's own sensor",
++  "temperature source smart_monitor": "From the SMART monitor, which reads every 30 minutes and skips sleeping disks; last change it wrote: {time}",
++  "temperature range seen": "Seen by the SMART monitor: lowest {min} °C, highest {max} °C",
+   "no voltage data available": "No voltage data available",
+   "no power data available": "No power data available",
+   "no psu data available": "No PSU data available",
+diff --git a/src/views/disks.vue b/src/views/disks.vue
+index 921e550..edb0f09 100644
+--- a/src/views/disks.vue
++++ b/src/views/disks.vue
+@@ -26,7 +26,7 @@
+                 <th style="white-space: nowrap">{{ $t('partitions') }}</th>
+                 <th style="white-space: nowrap">{{ $t('type') }}</th>
+                 <th style="white-space: nowrap">{{ $t('filesystem') }}</th>
+-                <th style="white-space: nowrap">{{ $t('temperature') }}</th>
++                <th style="white-space: nowrap; width: 128px">{{ $t('temperature') }}</th>
+               </tr>
+             </thead>
+             <tbody>
+@@ -143,11 +143,16 @@
+                   </template>
+                   <span v-else>—</span>
+                 </td>
+-                <td colspan="10" class="text-center text-caption text-medium-emphasis" style="line-height: 1; overflow: hidden">
+-                  <v-icon v-if="disk.temperatureStatus === 'warning'" size="small" color="warning" style="flex: 0 0 auto">mdi-alert</v-icon>
+-                  <v-icon v-else-if="disk.temperatureStatus === 'critical'" size="small" color="error" style="flex: 0 0 auto">mdi-alert-circle</v-icon>
+-                  <v-icon v-else-if="disk.temperatureStatus === 'ok'" size="small" color="success" style="flex: 0 0 auto">mdi-check-circle</v-icon>
+-                  <span v-else :title="$t('no temperature reading')">—</span>
++                <td style="white-space: nowrap">
++                  <v-tooltip location="top" max-width="300" open-on-click open-on-focus>
++                    <template #activator="{ props }">
++                      <button v-bind="props" type="button" class="d-inline-flex align-center ga-1" style="min-height: 32px; background: transparent; border: 0; padding: 0; color: inherit; font: inherit; cursor: help" :aria-label="temperatureCell(disk).help">
++                        <v-icon size="small" :color="temperatureCell(disk).color">{{ temperatureCell(disk).icon }}</v-icon>
++                        <span>{{ temperatureCell(disk).text }}</span>
++                      </button>
++                    </template>
++                    <div style="white-space: pre-line">{{ temperatureCell(disk).help }}</div>
++                  </v-tooltip>
+                 </td>
+               </tr>
+             </tbody>
+@@ -475,6 +480,30 @@ onMounted(() => {
+   getFilesystems();
+ });
+ 
++const temperatureLooks = {
++  ok: { icon: 'mdi-check-circle', color: 'success', label: 'temperature normal' },
++  warning: { icon: 'mdi-alert', color: 'warning', label: 'temperature warning' },
++  critical: { icon: 'mdi-alert-circle', color: 'error', label: 'temperature critical' },
++};
++
++// Text, icon and explanation of the temperature column. Unknown is never a number.
++const temperatureCell = (disk) => {
++  const info = disk.temperatureInfo || {};
++  // A status without a value: the SMART monitor judged what this list cannot show
++  const status = info.current != null ? info.status : disk.temperatureStatus !== 'ok' ? disk.temperatureStatus : null;
++  const limits = info.warning && info.critical ? t('temperature limits of this disk', { warning: info.warning, critical: info.critical }) : null;
++  const asleep = (info.reason || disk.powerStatus) === 'standby';
++  const look = temperatureLooks[status] || { icon: asleep ? 'mdi-sleep' : 'mdi-help-circle-outline', color: undefined };
++  const text = info.current != null ? `${info.current} °C` : asleep ? t('asleep') : status ? t(look.label) : t('no reading');
++  const help = [
++    look.label ? t(look.label) : asleep ? t('temperature not read asleep') : t('temperature not given'),
++    limits,
++    info.readAt ? t(`temperature source ${info.source}`, { time: new Date(info.readAt).toLocaleString() }) : null,
++    info.min != null && info.max != null ? t('temperature range seen', { min: info.min, max: info.max }) : null,
++  ];
++  return { icon: look.icon, color: look.color, text, help: help.filter(Boolean).join('\n') };
++};
++
+ const openFormatDialog = (disk) => {
+   formatDialog.value = true;
+   formatDialog.disk = disk;

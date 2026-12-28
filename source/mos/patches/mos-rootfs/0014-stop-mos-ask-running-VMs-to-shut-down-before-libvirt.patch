@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 03:05:32 +0200
+Subject: [PATCH] stop-mos: ask running VMs to shut down before libvirtd stops
+
+At power off and restart nothing told the VMs: libvirtd was stopped and the
+machines were cut off when the system ended their processes, for a guest the
+same as a power failure. Now each gets a shutdown request and up to 60
+seconds. One that does not react is ended before its pool is unmounted.
+---
+ rootfs_files/etc/init.d/stop-mos | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
+
+diff --git a/rootfs_files/etc/init.d/stop-mos b/rootfs_files/etc/init.d/stop-mos
+index bfacc89..2c854a8 100644
+--- a/rootfs_files/etc/init.d/stop-mos
++++ b/rootfs_files/etc/init.d/stop-mos
+@@ -30,6 +30,30 @@ shutdown_script() {
+   fi
+ }
+ 
++# Ask the running VMs to shut down, as the power button would, and wait for them.
++# Without this they are cut off with libvirtd: open files and databases in them
++# are lost as in a power failure. One that does not react is ended after
++# VM_WAIT seconds, before the pool its disks are on is unmounted.
++VM_WAIT=60
++stop_vms() {
++  VMS=$(timeout 10 virsh list --uuid 2>/dev/null)
++  [ -z "$VMS" ] && return
++  for vm in $VMS
++  do
++    timeout 10 virsh shutdown "$vm" >/dev/null 2>&1
++  done
++  VM_END=$(($(date +%s) + VM_WAIT))
++  while VMS=$(timeout 10 virsh list --uuid 2>/dev/null) && [ -n "$VMS" ] && [ "$(date +%s)" -lt "$VM_END" ]
++  do
++    sleep 1
++  done
++  for vm in $VMS
++  do
++    log_warning_msg "VM $(timeout 10 virsh domname "$vm" 2>/dev/null) did not shut down in $VM_WAIT seconds, it is ended"
++    timeout 30 virsh destroy "$vm" --graceful >/dev/null 2>&1 || timeout 10 virsh destroy "$vm" >/dev/null 2>&1
++  done
++}
++
+ stop_mos() {
+   CURRENT_RUNLEVEL=$(runlevel | cut -d' ' -f2)
+ 
+@@ -79,6 +103,9 @@ stop_mos() {
+       /etc/init.d/lxc-net stop
+     fi
+   fi
++  if [ -f /var/run/libvirtd.pid ] ; then
++    stop_vms
++  fi
+   if [ -f /var/run/virtlogd.pid ] ; then
+     /etc/init.d/virtlogd stop
+   fi

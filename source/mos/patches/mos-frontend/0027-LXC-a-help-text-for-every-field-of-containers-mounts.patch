@@ -1,0 +1,343 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:37:03 +0200
+Subject: [PATCH] LXC: a help text for every field of containers, mounts and
+ backups
+
+Says what unprivileged means, what a mount opens and that restoring into an existing name deletes that container
+and its snapshots. The text of the autostart switches stands once at the column heading. Icon buttons have a name.
+---
+ src/locales/en.json          |  21 +++++
+ src/views/lxc.vue            | 145 ++++++++++++++++++++++-------------
+ src/views/lxc/lxcBackups.vue |  25 ++++--
+ 3 files changed, 130 insertions(+), 61 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 85f3698..d0f3515 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -220,6 +220,27 @@
+       "usb": "A USB device given to the machine. It must be plugged in when the machine starts, and the server cannot use it meanwhile.",
+       "remove_disks": "Also deletes the disk files of this machine that lie in the VM disk folder of the settings. This cannot be undone. Files elsewhere are kept. A running machine is switched off first.",
+       "remove_nvram": "Also deletes the stored firmware settings and the TPM of the machine. An encrypted Windows may then ask for its recovery key if you use the disks again. Unticked: both are kept."
++    },
++    "lxc": {
++      "search": "Shows only the containers whose name contains this text. Nothing is changed.",
++      "autostart": "On: this container starts by itself when the LXC service starts. Off: you start it by hand.",
++      "name": "The name of the container: up to 64 letters, digits, - and _, not starting or ending with - or _. Example: pihole.",
++      "distribution": "The Linux system to install, for example debian or alpine. The image is downloaded from an image server when you create the container.",
++      "release": "The version of that system, for example trixie for Debian. A newer release gets updates longer.",
++      "arch": "The processor type the image is built for. It has to match this server: amd64 for Intel and AMD, arm64 for ARM.",
++      "description": "A note about what this container is for. It is shown in the list and does not change the container.",
++      "mount_source": "A folder or file of this server that the container also sees, a full path without spaces. Example: /mnt/tank/media. The container can change its content unless Read only is ticked.",
++      "mount_destination": "Where it appears inside the container, without spaces. Example: /mnt/media. It is made if it does not exist.",
++      "mount_type": "Whether the source is a folder or a single file, so that the right kind of target is made inside the container.",
++      "mount_readonly": "The container can read but not change the content. Use it for data it only needs to read, such as media.",
++      "unprivileged": "Root inside the container is an ordinary user on the server, so a break-in does less harm. Recommended. Files of mounted folders must then be open to that user (ID 100000). Set at creation only.",
++      "autostart_new": "The container starts by itself when the LXC service starts. You can change this later in the list.",
++      "start_after": "Starts the container as soon as it is created.",
++      "use_snapshot": "The container is stopped only while a snapshot is taken, then runs again during the backup. Needs btrfs backing storage; otherwise it stays stopped until the backup is done. Default from the LXC settings.",
++      "threads": "Processor cores used for compression. 0 takes half of them. More is faster and leaves less for everything else.",
++      "compression": "How hard the backup is compressed (xz), 0 to 9. Higher gives a smaller file and takes longer; 7 to 9 need 12 GB of RAM or more.",
++      "restore_name": "The container to restore into. A new name makes a new container. An existing name is deleted first, with all its snapshots, and replaced by the backup.",
++      "clone_name": "The name of the new container made from this snapshot. It must not exist yet; the original stays as it is."
+     }
+   },
+   "mos slogan": "Your private NAS",
+diff --git a/src/views/lxc.vue b/src/views/lxc.vue
+index f7cd730..b7d0e33 100644
+--- a/src/views/lxc.vue
++++ b/src/views/lxc.vue
+@@ -7,7 +7,9 @@
+             <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+             <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ t('lxc containers') }}</h2>
+             <v-spacer />
+-            <v-text-field v-model="searchTerm" :placeholder="t('search')" density="compact" hide-details clearable class="search-field" prepend-inner-icon="mdi-magnify" />
++            <helpTip class="flex-grow-1" :text="$t('pageHelp.lxc.search')">
++              <v-text-field v-model="searchTerm" :aria-label="t('search')" :placeholder="t('search')" density="compact" hide-details clearable class="search-field" prepend-inner-icon="mdi-magnify" />
++            </helpTip>
+           </div>
+         </v-container>
+         <v-container fluid class="pa-0">
+@@ -66,7 +68,9 @@
+                         <v-icon size="16">mdi-calculator</v-icon>
+                       </v-btn>
+                       <v-btn variant="text" icon="mdi-backup-restore" size="x-small" color="primary" :disabled="!lxc.name" :title="`${$t('backups')} / ${$t('snapshots')}`" @click.stop="$router.push(`/lxc/backups/${lxc.name}`)" />
+-                      <v-switch v-model="lxc.autostart" color="green" hide-details density="compact" class="flex-grow-0" :title="$t('autostart')" @change="switchAutostart(lxc)" />
++                      <helpTip :text="$t('pageHelp.lxc.autostart')" inline>
++                        <v-switch v-model="lxc.autostart" color="green" hide-details density="compact" class="flex-grow-0" :title="$t('autostart')" @change="switchAutostart(lxc)" />
++                      </helpTip>
+                     </div>
+                   </v-card>
+                 </template>
+@@ -82,7 +86,7 @@
+                     <th style="min-width: 130px">{{ $t('cpu') }}</th>
+                     <th style="min-width: 130px">{{ $t('memory') }}</th>
+                     <th style="min-width: 150px">{{ $t('ip') }}</th>
+-                    <th style="width: 90px">{{ $t('autostart') }}</th>
++                    <th style="width: 90px">{{ $t('autostart') }} <helpTip :text="$t('pageHelp.lxc.autostart')" /></th>
+                   </tr>
+                 </thead>
+ 
+@@ -146,7 +150,7 @@
+                       </td>
+ 
+                       <td>
+-                        <v-switch v-model="lxc.autostart" color="green" hide-details density="compact" @change="switchAutostart(lxc)" />
++                        <v-switch data-help="header" :aria-label="$t('autostart')" v-model="lxc.autostart" color="green" hide-details density="compact" @change="switchAutostart(lxc)" />
+                       </td>
+                     </tr>
+                   </template>
+@@ -163,17 +167,27 @@
+   <v-dialog v-model="createDialog.value" max-width="700">
+     <v-card class="pa-0" :title="$t('create lxc container')" prepend-icon="mdi-plus">
+       <v-card-text>
+-        <v-text-field v-model="createDialog.name" :label="$t('name')" required />
+-        <v-select v-model="createDialog.distribution" :items="images.map((image) => image.name)" :label="$t('distribution')" :loading="lxcImagesLoading" required />
+-        <v-select v-model="createDialog.release" :items="getReleasesfromDistribution(createDialog.distribution)" :label="$t('release')" :loading="lxcImagesLoading" required />
+-        <v-select
+-          v-model="createDialog.arch"
+-          :items="getArchitectuesfromDistribution(createDialog.distribution, createDialog.release)"
+-          :label="$t('architecture')"
+-          :loading="lxcImagesLoading"
+-          required
+-        />
+-        <v-textarea v-model="createDialog.description" :label="$t('description')" rows="2" />
++        <helpTip :text="$t('pageHelp.lxc.name')">
++          <v-text-field v-model="createDialog.name" :label="$t('name')" required />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.lxc.distribution')">
++          <v-select v-model="createDialog.distribution" :items="images.map((image) => image.name)" :label="$t('distribution')" :loading="lxcImagesLoading" required />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.lxc.release')">
++          <v-select v-model="createDialog.release" :items="getReleasesfromDistribution(createDialog.distribution)" :label="$t('release')" :loading="lxcImagesLoading" required />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.lxc.arch')">
++          <v-select
++            v-model="createDialog.arch"
++            :items="getArchitectuesfromDistribution(createDialog.distribution, createDialog.release)"
++            :label="$t('architecture')"
++            :loading="lxcImagesLoading"
++            required
++          />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.lxc.description')">
++          <v-textarea v-model="createDialog.description" :label="$t('description')" rows="2" />
++        </helpTip>
+         <v-divider class="my-3"></v-divider>
+ 
+         <div class="d-flex align-center justify-space-between mb-2">
+@@ -190,40 +204,54 @@
+         <v-sheet v-for="(mount, i) in createDialog.mounts" :key="i" border rounded class="pa-3 mb-2">
+           <v-row align="center">
+             <v-col cols="12" sm="3">
+-              <v-text-field
+-                v-model="mount.source"
+-                :label="$t('source')"
+-                density="compact"
+-                variant="outlined"
+-                hide-details
+-                append-inner-icon="mdi-folder-open"
+-                @click:append-inner="
+-                  () => {
+-                    currentCreateMountIndex = i;
+-                    fsDialogVisibleCreate = true;
+-                  }
+-                "
+-              />
++              <helpTip :text="$t('pageHelp.lxc.mount_source')">
++                <v-text-field
++                  v-model="mount.source"
++                  :label="$t('source')"
++                  density="compact"
++                  variant="outlined"
++                  hide-details
++                  append-inner-icon="mdi-folder-open"
++                  @click:append-inner="
++                    () => {
++                      currentCreateMountIndex = i;
++                      fsDialogVisibleCreate = true;
++                    }
++                  "
++                />
++              </helpTip>
+             </v-col>
+             <v-col cols="12" sm="3">
+-              <v-text-field v-model="mount.destination" :label="$t('destination')" density="compact" variant="outlined" hide-details />
++              <helpTip :text="$t('pageHelp.lxc.mount_destination')">
++                <v-text-field v-model="mount.destination" :label="$t('destination')" density="compact" variant="outlined" hide-details />
++              </helpTip>
+             </v-col>
+             <v-col cols="6" sm="2">
+-              <v-select v-model="mount.type" :items="['file', 'directory']" :label="$t('type')" density="compact" variant="outlined" hide-details />
++              <helpTip :text="$t('pageHelp.lxc.mount_type')">
++                <v-select v-model="mount.type" :items="['file', 'directory']" :label="$t('type')" density="compact" variant="outlined" hide-details />
++              </helpTip>
+             </v-col>
+             <v-col cols="4" sm="3" class="d-flex justify-center">
+-              <v-checkbox v-model="mount.readonly" :label="$t('readonly')" density="compact" hide-details class="flex-grow-0" style="white-space: nowrap" />
++              <helpTip :text="$t('pageHelp.lxc.mount_readonly')" inline>
++                <v-checkbox v-model="mount.readonly" :label="$t('readonly')" density="compact" hide-details class="flex-grow-0" style="white-space: nowrap" />
++              </helpTip>
+             </v-col>
+             <v-col cols="2" sm="1" class="d-flex justify-end">
+-              <v-btn icon="mdi-delete-outline" variant="text" color="error" size="small" @click="createDialog.mounts.splice(i, 1)" />
++              <v-btn icon="mdi-delete-outline" :aria-label="$t('remove')" :title="$t('remove')" variant="text" color="error" size="small" @click="createDialog.mounts.splice(i, 1)" />
+             </v-col>
+           </v-row>
+         </v-sheet>
+ 
+         <v-divider class="my-3"></v-divider>
+-        <v-switch v-model="createDialog.unprivileged" :label="$t('unprivileged')" class="mt-2" inset density="compact" hide-details="auto" color="green" />
+-        <v-switch v-model="createDialog.autostart" :label="$t('autostart')" class="mt-2" inset density="compact" hide-details="auto" color="green" />
+-        <v-switch v-model="createDialog.start_after_creation" :label="$t('start after creation')" class="mt-2" inset density="compact" hide-details="auto" color="green" />
++        <helpTip :text="$t('pageHelp.lxc.unprivileged')" inline>
++          <v-switch v-model="createDialog.unprivileged" :label="$t('unprivileged')" class="mt-2" inset density="compact" hide-details="auto" color="green" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.lxc.autostart_new')" inline>
++          <v-switch v-model="createDialog.autostart" :label="$t('autostart')" class="mt-2" inset density="compact" hide-details="auto" color="green" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.lxc.start_after')" inline>
++          <v-switch v-model="createDialog.start_after_creation" :label="$t('start after creation')" class="mt-2" inset density="compact" hide-details="auto" color="green" />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -271,32 +299,40 @@
+         <v-sheet v-for="(mount, i) in mountsDialog.lxc ? mountsDialog.lxc.mounts : []" :key="i" border rounded class="pa-3 mb-2">
+           <v-row align="center">
+             <v-col cols="12" sm="3">
+-              <v-text-field
+-                v-model="mount.source"
+-                :label="$t('source')"
+-                density="compact"
+-                variant="outlined"
+-                hide-details
+-                append-inner-icon="mdi-folder-open"
+-                @click:append-inner="
+-                  () => {
+-                    currentMountIndex = i;
+-                    fsDialogVisible = true;
+-                  }
+-                "
+-              />
++              <helpTip :text="$t('pageHelp.lxc.mount_source')">
++                <v-text-field
++                  v-model="mount.source"
++                  :label="$t('source')"
++                  density="compact"
++                  variant="outlined"
++                  hide-details
++                  append-inner-icon="mdi-folder-open"
++                  @click:append-inner="
++                    () => {
++                      currentMountIndex = i;
++                      fsDialogVisible = true;
++                    }
++                  "
++                />
++              </helpTip>
+             </v-col>
+             <v-col cols="12" sm="3">
+-              <v-text-field v-model="mount.destination" :label="$t('destination')" density="compact" variant="outlined" hide-details />
++              <helpTip :text="$t('pageHelp.lxc.mount_destination')">
++                <v-text-field v-model="mount.destination" :label="$t('destination')" density="compact" variant="outlined" hide-details />
++              </helpTip>
+             </v-col>
+             <v-col cols="6" sm="2">
+-              <v-select v-model="mount.type" :items="['file', 'directory']" :label="$t('type')" density="compact" variant="outlined" hide-details />
++              <helpTip :text="$t('pageHelp.lxc.mount_type')">
++                <v-select v-model="mount.type" :items="['file', 'directory']" :label="$t('type')" density="compact" variant="outlined" hide-details />
++              </helpTip>
+             </v-col>
+             <v-col cols="4" sm="3" class="d-flex justify-center">
+-              <v-checkbox v-model="mount.readonly" :label="$t('readonly')" density="compact" hide-details class="flex-grow-0" style="white-space: nowrap" />
++              <helpTip :text="$t('pageHelp.lxc.mount_readonly')" inline>
++                <v-checkbox v-model="mount.readonly" :label="$t('readonly')" density="compact" hide-details class="flex-grow-0" style="white-space: nowrap" />
++              </helpTip>
+             </v-col>
+             <v-col cols="2" sm="1" class="d-flex justify-end">
+-              <v-btn icon="mdi-delete-outline" variant="text" color="error" size="small" @click="mountsDialog.lxc?.mounts?.splice(i, 1)" />
++              <v-btn icon="mdi-delete-outline" :aria-label="$t('remove')" :title="$t('remove')" variant="text" color="error" size="small" @click="mountsDialog.lxc?.mounts?.splice(i, 1)" />
+             </v-col>
+           </v-row>
+         </v-sheet>
+@@ -367,6 +403,7 @@ import PullToRefresh from '@/components/pullToRefresh.vue';
+ import LxcActions from '@/components/actions/lxcActions.vue';
+ import { useDisplay } from 'vuetify';
+ import { io } from 'socket.io-client';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const editFileDialogVisible = ref(false);
+ const selectedFilePath = ref('');
+diff --git a/src/views/lxc/lxcBackups.vue b/src/views/lxc/lxcBackups.vue
+index 878acef..a533d52 100644
+--- a/src/views/lxc/lxcBackups.vue
++++ b/src/views/lxc/lxcBackups.vue
+@@ -33,7 +33,7 @@
+                   <template v-slot:append>
+                     <v-menu>
+                       <template #activator="{ props }">
+-                        <v-btn variant="text" icon v-bind="props" color="onPrimary">
++                        <v-btn variant="text" icon v-bind="props" color="onPrimary" :aria-label="$t('actions')" :title="$t('actions')">
+                           <v-icon>mdi-dots-vertical</v-icon>
+                         </v-btn>
+                       </template>
+@@ -73,7 +73,7 @@
+                   <template v-slot:append>
+                     <v-menu>
+                       <template #activator="{ props }">
+-                        <v-btn variant="text" icon v-bind="props" color="onPrimary">
++                        <v-btn variant="text" icon v-bind="props" color="onPrimary" :aria-label="$t('actions')" :title="$t('actions')">
+                           <v-icon>mdi-dots-vertical</v-icon>
+                         </v-btn>
+                       </template>
+@@ -105,9 +105,15 @@
+     <v-card class="pa-0" :title="$t('create backup')" prepend-icon="mdi-plus">
+       <v-card-text class="py-0 pb-4" style="max-height: 60vh; overflow-y: auto">
+         <div class="pb-2">{{ $t('container will be restarted') }}</div>
+-        <v-switch v-model="createBackupDialog.use_snapshot" :label="$t('use snapshot for backups')" inset density="compact" color="green"></v-switch>
+-        <v-text-field v-model.number="createBackupDialog.threads" :label="$t('threads')" type="number" min="0"></v-text-field>
+-        <v-slider v-model="createBackupDialog.compression" :min="0" :max="9" step="1" :label="$t('compression')" thumb-label hide-details="auto" />
++        <helpTip :text="$t('pageHelp.lxc.use_snapshot')" inline>
++          <v-switch v-model="createBackupDialog.use_snapshot" :label="$t('use snapshot for backups')" inset density="compact" color="green"></v-switch>
++        </helpTip>
++        <helpTip :text="$t('pageHelp.lxc.threads')">
++          <v-text-field v-model.number="createBackupDialog.threads" :label="$t('threads')" type="number" min="0"></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('pageHelp.lxc.compression')">
++          <v-slider v-model="createBackupDialog.compression" :min="0" :max="9" step="1" :label="$t('compression')" thumb-label hide-details="auto" />
++        </helpTip>
+       </v-card-text>
+       <v-divider></v-divider>
+       <v-card-actions>
+@@ -139,7 +145,9 @@
+       <v-card-text class="py-0 pt-2 pb-2" style="max-height: 60vh; overflow-y: auto">
+         <div class="py-0 pt-2">{{ $t('are you sure you want to restore this backup') }}?</div>
+         <div class="py-0 pt-2">
+-          <v-text-field v-model="restoreBackupDialog.new_name" :label="$t('new container name')"></v-text-field>
++          <helpTip :text="$t('pageHelp.lxc.restore_name')">
++            <v-text-field v-model="restoreBackupDialog.new_name" :label="$t('new container name')"></v-text-field>
++          </helpTip>
+         </div>
+       </v-card-text>
+       <v-divider></v-divider>
+@@ -200,7 +208,9 @@
+       <v-card-text class="py-0 pt-2 pb-4" style="max-height: 60vh; overflow-y: auto">
+         <div class="py-0 pt-2">{{ $t('are you sure you want to clone this snapshot') }}?</div>
+         <div class="py-0 pt-2">
+-          <v-text-field v-model="cloneSnapshotDialog.new_name" :label="$t('new container name')"></v-text-field>
++          <helpTip :text="$t('pageHelp.lxc.clone_name')">
++            <v-text-field v-model="cloneSnapshotDialog.new_name" :label="$t('new container name')"></v-text-field>
++          </helpTip>
+         </div>
+       </v-card-text>
+       <v-divider></v-divider>
+@@ -241,6 +251,7 @@ import { ref, onMounted, reactive, h } from 'vue';
+ import { useI18n } from 'vue-i18n';
+ import { useRouter } from 'vue-router';
+ import { useApi } from '@/composables/useApi';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const props = defineProps({
+   lxc: String,

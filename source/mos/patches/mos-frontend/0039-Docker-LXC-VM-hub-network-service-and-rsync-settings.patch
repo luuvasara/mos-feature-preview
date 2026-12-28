@@ -1,0 +1,1695 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 09:12:08 +0200
+Subject: [PATCH] Docker, LXC, VM, hub, network service and rsync settings:
+ forms as a table
+
+Saving moves from the floating button to the bar under the form, which says what restarts.
+---
+ src/locales/en.json                       |  12 +-
+ src/views/mosSettings/dockerService.vue   | 356 ++++++------------
+ src/views/mosSettings/lxcService.vue      | 149 ++++----
+ src/views/mosSettings/mosHub.vue          | 148 +++-----
+ src/views/mosSettings/networkServices.vue | 428 +++++++---------------
+ src/views/mosSettings/rsync.vue           |  68 ++--
+ src/views/mosSettings/vmService.vue       | 216 ++++-------
+ 7 files changed, 465 insertions(+), 912 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index c07faae..f91c4ec 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -2663,6 +2663,16 @@
+     "changes": "{count} changes not applied:",
+     "leave_title": "Leave without applying?",
+     "stay": "Stay on this page",
+-    "leave": "Leave and lose them"
++    "leave": "Leave and lose them",
++    "effect": {
++      "docker": "Saving stops Docker and starts it again: running containers are interrupted.",
++      "lxc": "Restarts the LXC service: running containers are stopped.",
++      "vm": "Restarts the VM service: running virtual machines are affected.",
++      "hub": "Rewrites the update schedules (cron).",
++      "rsync": "Restarts the rsync service if it is running.",
++      "network": "Starts, stops or restarts the services you changed; connections through them are interrupted."
++    },
++    "add_network": "Add network",
++    "general": "General"
+   }
+ }
+diff --git a/src/views/mosSettings/dockerService.vue b/src/views/mosSettings/dockerService.vue
+index e796522..0b44a2b 100644
+--- a/src/views/mosSettings/dockerService.vue
++++ b/src/views/mosSettings/dockerService.vue
+@@ -1,233 +1,116 @@
+ <template>
+-  <v-container fluid class="d-flex justify-center">
+-    <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+-      <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <v-row>
+-          <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px">
+-            <v-icon @click="$router.back()" class="mr-2" style="vertical-align: middle">mdi-arrow-left</v-icon>
+-          </v-col>
+-          <div class="d-flex align-center ga-3 mb-4" style="height: 40px">
+-            <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+-            <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ $t('docker service') }}</h2>
+-          </div>
+-        </v-row>
+-      </v-container>
+-      <v-container fluid class="pa-0">
+-        <v-skeleton-loader :loading="dockerServiceLoading" type="card" class="w-100">
+-          <v-card fluid style="margin-bottom: 80px" class="pa-0">
+-            <v-card-text>
+-              <helpTip :text="$t('helpText.docker.enabled')" inline>
+-                <v-switch :label="$t('docker service')" inset density="compact" v-model="settingsDocker.enabled" color="green"></v-switch>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.docker.directory')">
+-                <v-text-field
+-                  v-model="settingsDocker.directory"
+-                  :label="$t('directory')"
+-                  append-inner-icon="mdi-folder"
+-                  @click:append-inner="
++  <formPage :title="$t('docker service')">
++    <v-skeleton-loader :loading="dockerServiceLoading" type="card" class="w-100">
++      <div class="w-100">
++        <formSection :title="$t('form.general')">
++          <formRow :label="$t('docker service')" :help="$t('helpText.docker.enabled')" path="docker.enabled" toggle v-slot="{ id }">
++            <v-switch :id="id" inset v-model="settingsDocker.enabled" color="green" hide-details="auto" density="compact"></v-switch>
++          </formRow>
++          <formRow :label="$t('directory')" :help="$t('helpText.docker.directory')" path="docker.directory" width="l" v-slot="{ id }">
++            <v-text-field :id="id" v-model="settingsDocker.directory" append-inner-icon="mdi-folder" @click:append-inner="
+                     openFsDialog((item) => {
+                       settingsDocker.directory = item.path;
+                     })
+-                  "
+-                  required
+-                ></v-text-field>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.docker.appdata')">
+-                <v-text-field
+-                  v-model="settingsDocker.appdata"
+-                  :label="$t('appdata')"
+-                  append-inner-icon="mdi-folder"
+-                  @click:append-inner="
++                  " required hide-details="auto"></v-text-field>
++          </formRow>
++          <formRow :label="$t('appdata')" :help="$t('helpText.docker.appdata')" path="docker.appdata" width="l" v-slot="{ id }">
++            <v-text-field :id="id" v-model="settingsDocker.appdata" append-inner-icon="mdi-folder" @click:append-inner="
+                     openFsDialog((item) => {
+                       settingsDocker.appdata = item.path;
+                     })
+-                  "
+-                  required
+-                ></v-text-field>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.docker.filesystem')">
+-                <v-text-field v-model="settingsDocker.filesystem" :label="$t('filesystem')" required></v-text-field>
+-              </helpTip>
+-              <v-row>
+-                <v-col cols="12" md="6">
+-                  <helpTip :text="$t('helpText.docker.net_mode')">
+-                    <v-select v-model="settingsDocker.docker_net.mode" :items="['ipvlan', 'macvlan']" :label="$t('docker network mode')" density="comfortable" hide-details="auto"></v-select>
+-                  </helpTip>
+-                </v-col>
+-                <v-col cols="12" md="6">
+-                  <helpTip :text="$t('helpText.docker.options')">
+-                    <v-text-field v-model="settingsDocker.docker_options" :label="$t('docker start parameters')"></v-text-field>
+-                  </helpTip>
+-                </v-col>
+-              </v-row>
+-              <helpTip :text="$t('helpText.docker.start_wait')">
+-                <v-text-field v-model.number="settingsDocker.start_wait" :label="$t('start wait')" type="number" min="0" hide-details="auto"></v-text-field>
+-              </helpTip>
+-              <v-divider class="my-4"></v-divider>
+-              <span class="text-title-medium font-weight-medium">{{ $t('update schedule') }}</span>
+-              <v-row class="align-center pt-2">
+-                <v-col cols="12" md="2">
+-                  <helpTip :text="$t('helpText.docker.update_check')" inline>
+-                    <v-switch v-model="settingsDocker.update_check.enabled" :label="$t('update check')" inset color="green" hide-details></v-switch>
+-                  </helpTip>
+-                </v-col>
+-                <v-col cols="12" md="10">
+-                  <helpTip :text="$t('helpText.docker.check_schedule')">
+-                    <v-text-field
+-                      v-model="settingsDocker.update_check.update_check_schedule"
+-                      :label="$t('update check schedule')"
+-                      :disabled="!settingsDocker.update_check.enabled"
+-                      density="comfortable"
+-                      hide-details="auto"
+-                      append-inner-icon="mdi-calendar-clock"
+-                      @click:append-inner="openCronDialog(settingsDocker.update_check.update_check_schedule, (schedule) => (settingsDocker.update_check.update_check_schedule = schedule))"
+-                    ></v-text-field>
+-                  </helpTip>
+-                </v-col>
+-              </v-row>
+-              <v-row class="align-center mt-4">
+-                <v-col cols="12" md="2">
+-                  <helpTip :text="$t('helpText.docker.auto_update')" inline>
+-                    <v-switch
+-                      v-model="settingsDocker.update_check.auto_update.enabled"
+-                      :label="$t('auto update')"
+-                      inset
+-                      density="compact"
+-                      :disabled="!settingsDocker.update_check.enabled"
+-                      color="green"
+-                      hide-details="auto"
+-                    ></v-switch>
+-                  </helpTip>
+-                </v-col>
+-                <v-col cols="12" md="10">
+-                  <helpTip :text="$t('helpText.docker.auto_schedule')">
+-                    <v-text-field
+-                      v-model="settingsDocker.update_check.auto_update.auto_update_schedule"
+-                      :label="$t('auto update schedule')"
+-                      :disabled="!settingsDocker.update_check.enabled || !settingsDocker.update_check.auto_update.enabled"
+-                      density="comfortable"
+-                      hide-details="auto"
+-                      append-inner-icon="mdi-calendar-clock"
+-                      @click:append-inner="
++                  " required hide-details="auto"></v-text-field>
++          </formRow>
++          <formRow :label="$t('filesystem')" :help="$t('helpText.docker.filesystem')" path="docker.filesystem" v-slot="{ id }">
++            <v-text-field :id="id" v-model="settingsDocker.filesystem" required hide-details="auto"></v-text-field>
++          </formRow>
++          <formRow :label="$t('docker network mode')" :help="$t('helpText.docker.net_mode')" path="docker.docker_net.mode" width="s" v-slot="{ id }">
++            <v-select :id="id" v-model="settingsDocker.docker_net.mode" :items="['ipvlan', 'macvlan']" hide-details="auto"></v-select>
++          </formRow>
++          <formRow :label="$t('docker start parameters')" :help="$t('helpText.docker.options')" path="docker.docker_options" v-slot="{ id }">
++            <v-text-field :id="id" v-model="settingsDocker.docker_options" hide-details="auto"></v-text-field>
++          </formRow>
++          <formRow :label="$t('start wait')" :help="$t('helpText.docker.start_wait')" path="docker.start_wait" width="xs" v-slot="{ id }">
++            <v-text-field :id="id" v-model.number="settingsDocker.start_wait" type="number" min="0" hide-details="auto"></v-text-field>
++          </formRow>
++        </formSection>
++        <formSection :title="$t('update schedule')">
++          <formRow :label="$t('update check')" :help="$t('helpText.docker.update_check')" path="docker.update_check.enabled" toggle v-slot="{ id }">
++            <v-switch :id="id" v-model="settingsDocker.update_check.enabled" inset color="green" hide-details="auto" density="compact"></v-switch>
++          </formRow>
++          <formRow :label="$t('update check schedule')" :help="$t('helpText.docker.check_schedule')" path="docker.update_check.update_check_schedule" v-slot="{ id }">
++            <v-text-field :id="id" v-model="settingsDocker.update_check.update_check_schedule" :disabled="!settingsDocker.update_check.enabled" append-inner-icon="mdi-calendar-clock" @click:append-inner="openCronDialog(settingsDocker.update_check.update_check_schedule, (schedule) => (settingsDocker.update_check.update_check_schedule = schedule))" hide-details="auto"></v-text-field>
++          </formRow>
++          <formRow :label="$t('auto update')" :help="$t('helpText.docker.auto_update')" path="docker.update_check.auto_update.enabled" toggle v-slot="{ id }">
++            <v-switch :id="id" v-model="settingsDocker.update_check.auto_update.enabled" inset :disabled="!settingsDocker.update_check.enabled" color="green" hide-details="auto" density="compact"></v-switch>
++          </formRow>
++          <formRow :label="$t('auto update schedule')" :help="$t('helpText.docker.auto_schedule')" path="docker.update_check.auto_update.auto_update_schedule" v-slot="{ id }">
++            <v-text-field :id="id" v-model="settingsDocker.update_check.auto_update.auto_update_schedule" :disabled="!settingsDocker.update_check.enabled || !settingsDocker.update_check.auto_update.enabled" append-inner-icon="mdi-calendar-clock" @click:append-inner="
+                         openCronDialog(settingsDocker.update_check.auto_update.auto_update_schedule, (schedule) => (settingsDocker.update_check.auto_update.auto_update_schedule = schedule))
+-                      "
+-                    ></v-text-field>
+-                  </helpTip>
+-                </v-col>
+-              </v-row>
+-              <v-divider class="my-4"></v-divider>
+-              <span class="text-title-medium font-weight-medium">{{ $t('removed templates') }}</span>
+-              <v-row class="pt-2">
+-                <v-col cols="12" md="6" lg="4">
+-                  <v-btn
+-                    color="primary"
+-                    rounded
+-                    size="large"
+-                    block
+-                    prepend-icon="mdi-delete-sweep"
+-                    variant="tonal"
+-                    :disabled="!settingsDocker.enabled || removedContainerTemplates.length === 0"
+-                    @click="openDeleteTemplatesDialog('container')"
+-                  >
+-                    {{ $t('delete removed container templates') }} ({{ removedContainerTemplates.length }})
+-                  </v-btn>
+-                </v-col>
+-                <v-col cols="12" md="6" lg="4">
+-                  <v-btn
+-                    color="primary"
+-                    rounded
+-                    size="large"
+-                    block
+-                    prepend-icon="mdi-delete-sweep"
+-                    variant="tonal"
+-                    :disabled="!settingsDocker.enabled || removedComposeTemplates.length === 0"
+-                    @click="openDeleteTemplatesDialog('compose')"
+-                  >
+-                    {{ $t('delete removed compose templates') }} ({{ removedComposeTemplates.length }})
+-                  </v-btn>
+-                </v-col>
+-              </v-row>
+-              <v-divider class="my-4"></v-divider>
+-              <v-row>
+-                <v-col cols="12" class="d-flex align-center justify-space-between">
+-                  <span class="text-title-medium font-weight-medium">{{ $t('docker networks') }}</span>
+-                  <v-btn
+-                    :disabled="!settingsDocker.enabled"
+-                    variant="text"
+-                    size="small"
+-                    color="green"
+-                    class="ma-1 pa-0"
+-                    style="min-width: 0; color: green"
+-                    @click="openCreateNetworkDialog()"
+-                    title="Add network"
+-                    aria-label="add network"
+-                  >
+-                    <v-icon size="18" class="mr-1">mdi-plus</v-icon>
+-                    {{ $t('add') }}
+-                  </v-btn>
+-                </v-col>
+-              </v-row>
+-              <v-skeleton-loader :loading="dockerNetworksLoading" type="table" class="w-100 mt-2">
+-                <v-table class="bg-transparent mt-2" density="compact">
+-                  <thead>
+-                    <tr style="background-color: rgba(0, 0, 0, 0.04)">
+-                      <th style="padding: 4px 8px; text-align: left">{{ $t('name') }}</th>
+-                      <th style="padding: 4px 8px; text-align: left; width: 120px">{{ $t('driver') }}</th>
+-                      <th style="padding: 4px 8px; text-align: left" width="100px">{{ $t('subnet') }}</th>
+-                      <th style="padding: 4px 8px; text-align: left; width: 100px">{{ $t('gateway') }}</th>
+-                      <th style="padding: 4px 8px; text-align: left; width: 80px">{{ $t('scope') }}</th>
+-                      <th style="padding: 4px 8px; text-align: left; width: 150px">{{ $t('ip version') }}</th>
+-                      <th style="padding: 4px 8px; text-align: left; width: 50px"></th>
+-                    </tr>
+-                  </thead>
+-                  <tbody>
+-                    <tr v-for="network in dockerNetworks" :key="network.Id" style="border-bottom: 1px solid rgba(0, 0, 0, 0.06)">
+-                      <td style="padding: 4px 8px; font-weight: 500">{{ network.Name }}</td>
+-                      <td style="padding: 4px 8px">
+-                        <v-chip size="small">{{ network.Driver || 'unknown' }}</v-chip>
+-                      </td>
+-                      <td style="padding: 4px 8px; font-size: 0.85rem">
+-                        <div v-if="network.IPAM?.Config && network.IPAM.Config.length > 0">
+-                          <div v-for="(config, idx) in network.IPAM.Config" :key="idx">{{ config.Subnet }}</div>
+-                        </div>
+-                        <span v-else style="color: rgba(0, 0, 0, 0.38)">-</span>
+-                      </td>
+-                      <td style="padding: 4px 8px">
+-                        <div v-if="network.IPAM?.Config && network.IPAM.Config.length > 0">
+-                          <div v-for="(config, idx) in network.IPAM.Config" :key="idx">{{ config.Gateway || '-' }}</div>
+-                        </div>
+-                        <span v-else style="color: rgba(0, 0, 0, 0.38)">-</span>
+-                      </td>
+-                      <td style="padding: 4px 8px">{{ network.Scope }}</td>
+-                      <td style="padding: 4px 8px">
+-                        <v-chip v-if="network.EnableIPv4" size="small" color="info" text-color="white">IPv4</v-chip>
+-                        <v-chip v-if="network.EnableIPv6" size="small" color="warning" text-color="white">IPv6</v-chip>
+-                      </td>
+-                      <td style="padding: 4px 8px">
+-                        <v-btn
+-                          variant="text"
+-                          size="small"
+-                          color="red"
+-                          class="pa-0"
+-                          style="min-width: 0; height: 24px; color: red"
+-                          @click="deleteDockerNetwork(network)"
+-                          title="Delete network"
+-                          aria-label="delete network"
+-                        >
+-                          <v-icon size="18">mdi-delete</v-icon>
+-                        </v-btn>
+-                      </td>
+-                    </tr>
+-                  </tbody>
+-                </v-table>
+-              </v-skeleton-loader>
+-            </v-card-text>
+-          </v-card>
+-        </v-skeleton-loader>
+-      </v-container>
+-    </v-container>
+-  </v-container>
+-
++                      " hide-details="auto"></v-text-field>
++          </formRow>
++        </formSection>
++        <formSection :title="$t('removed templates')">
++          <div class="f-buttons">
++            <v-btn color="primary" variant="outlined" prepend-icon="mdi-delete-sweep" :disabled="!settingsDocker.enabled || removedContainerTemplates.length === 0" @click="openDeleteTemplatesDialog('container')">{{ $t('delete removed container templates') }} ({{ removedContainerTemplates.length }})</v-btn>
++            <v-btn color="primary" variant="outlined" prepend-icon="mdi-delete-sweep" :disabled="!settingsDocker.enabled || removedComposeTemplates.length === 0" @click="openDeleteTemplatesDialog('compose')">{{ $t('delete removed compose templates') }} ({{ removedComposeTemplates.length }})</v-btn>
++          </div>
++        </formSection>
++        <formSection :title="$t('docker networks')">
++          <template #actions>
++            <v-btn :disabled="!settingsDocker.enabled" color="primary" variant="tonal" prepend-icon="mdi-plus" @click="openCreateNetworkDialog()">{{ $t('form.add_network') }}</v-btn>
++          </template>
++          <v-skeleton-loader :loading="dockerNetworksLoading" type="table" class="w-100 mt-2">
++            <v-table class="bg-transparent mt-2" density="compact">
++              <thead>
++                <tr style="background-color: rgba(0, 0, 0, 0.04)">
++                  <th style="padding: 4px 8px; text-align: left">{{ $t('name') }}</th>
++                  <th style="padding: 4px 8px; text-align: left; width: 120px">{{ $t('driver') }}</th>
++                  <th style="padding: 4px 8px; text-align: left" width="100px">{{ $t('subnet') }}</th>
++                  <th style="padding: 4px 8px; text-align: left; width: 100px">{{ $t('gateway') }}</th>
++                  <th style="padding: 4px 8px; text-align: left; width: 80px">{{ $t('scope') }}</th>
++                  <th style="padding: 4px 8px; text-align: left; width: 150px">{{ $t('ip version') }}</th>
++                  <th style="padding: 4px 8px; text-align: left; width: 50px"></th>
++                </tr>
++              </thead>
++              <tbody>
++                <tr v-for="network in dockerNetworks" :key="network.Id" style="border-bottom: 1px solid rgba(0, 0, 0, 0.06)">
++                  <td style="padding: 4px 8px; font-weight: 500">{{ network.Name }}</td>
++                  <td style="padding: 4px 8px">
++                    <v-chip size="small">{{ network.Driver || 'unknown' }}</v-chip>
++                  </td>
++                  <td style="padding: 4px 8px; font-size: 0.85rem">
++                    <div v-if="network.IPAM?.Config && network.IPAM.Config.length > 0">
++                      <div v-for="(config, idx) in network.IPAM.Config" :key="idx">{{ config.Subnet }}</div>
++                    </div>
++                    <span v-else style="color: rgba(0, 0, 0, 0.38)">-</span>
++                  </td>
++                  <td style="padding: 4px 8px">
++                    <div v-if="network.IPAM?.Config && network.IPAM.Config.length > 0">
++                      <div v-for="(config, idx) in network.IPAM.Config" :key="idx">{{ config.Gateway || '-' }}</div>
++                    </div>
++                    <span v-else style="color: rgba(0, 0, 0, 0.38)">-</span>
++                  </td>
++                  <td style="padding: 4px 8px">{{ network.Scope }}</td>
++                  <td style="padding: 4px 8px">
++                    <v-chip v-if="network.EnableIPv4" size="small" color="info" text-color="white">IPv4</v-chip>
++                    <v-chip v-if="network.EnableIPv6" size="small" color="warning" text-color="white">IPv6</v-chip>
++                  </td>
++                  <td style="padding: 4px 8px">
++                    <v-btn variant="text" size="small" color="red" class="pa-0" style="min-width: 0; height: 24px; color: red" @click="deleteDockerNetwork(network)" title="Delete network" aria-label="delete network">
++                      <v-icon size="18">mdi-delete</v-icon>
++                    </v-btn>
++                  </td>
++                </tr>
++              </tbody>
++            </v-table>
++          </v-skeleton-loader>
++        </formSection>
++      </div>
++    </v-skeleton-loader>
++    <template #bar>
++      <applyBar :form="form" :effects="form.changes.value.length ? [$t('form.effect.docker')] : []" @apply="setDockerService()" />
++    </template>
++  </formPage>
+   <!-- Delete Network Dialog -->
+   <v-dialog v-model="deleteNetworkDialog.value" max-width="500">
+     <v-card class="pa-0" :title="`${$t('delete')} - ${deleteNetworkDialog.network.Name}`" prepend-icon="mdi-delete">
+@@ -236,13 +119,10 @@
+       <v-card-actions>
+         <v-spacer />
+         <v-btn color="onPrimary" @click="deleteNetworkDialog.value = false">{{ $t('cancel') }}</v-btn>
+-        <v-btn color="red" @click="confirmDeleteNetwork()">
+-          {{ $t('delete') }}
+-        </v-btn>
++        <v-btn color="red" @click="confirmDeleteNetwork()">{{ $t('delete') }}</v-btn>
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+   <!-- Delete Removed Templates Dialog -->
+   <v-dialog v-model="deleteTemplatesDialog.value" max-width="500">
+     <v-card class="pa-0" :title="$t(deleteTemplatesDialog.type === 'compose' ? 'delete removed compose templates' : 'delete removed container templates')" prepend-icon="mdi-delete">
+@@ -255,7 +135,6 @@
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+   <!-- Create Network Dialog -->
+   <v-dialog v-model="createNetworkDialog.value" max-width="500">
+     <v-card class="pa-0" :title="$t('create docker network')" prepend-icon="mdi-plus">
+@@ -271,26 +150,22 @@
+       <v-card-actions>
+         <v-spacer />
+         <v-btn color="onPrimary" @click="createNetworkDialog.value = false">{{ $t('cancel') }}</v-btn>
+-        <v-btn color="onPrimary" @click="createDockerNetwork()">
+-          {{ $t('create') }}
+-        </v-btn>
++        <v-btn color="onPrimary" @click="createDockerNetwork()">{{ $t('create') }}</v-btn>
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+   <!-- Cron Schedule Dialog -->
+   <CronScheduleDialog v-model="cronDialog.value" :schedule="cronDialog.schedule" @apply="applyCronSchedule" @cancel="resetCronDialog" />
+-
+   <!-- File System Navigator Dialog -->
+   <fsNavigatorDialog v-model="fsDialog" :initial-path="'/'" select-type="directory" :title="$t('select directory')" @selected="handleFsSelected" />
+-
+-  <!-- Floating Action Button -->
+-  <v-fab @click="setDockerService()" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+-    <v-icon>mdi-content-save</v-icon>
+-  </v-fab>
+ </template>
+ 
+ <script setup>
++import formPage from '@/components/form/formPage.vue';
++import formSection from '@/components/form/formSection.vue';
++import formRow from '@/components/form/formRow.vue';
++import applyBar from '@/components/form/applyBar.vue';
++import { useFormState } from '@/composables/useFormState';
+ import { onMounted, ref, reactive, watch } from 'vue';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+@@ -350,6 +225,12 @@ const { t } = useI18n();
+ const { call } = useApi();
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ 
++// What is not applied yet; commit() after loading and after saving.
++const form = useFormState({
++  get: () => ({ docker: settingsDocker.value }),
++  set: (key, value) => (settingsDocker.value = value),
++});
++
+ onMounted(() => {
+   getDockerService();
+ });
+@@ -401,6 +282,7 @@ const getDockerService = async () => {
+ 
+   if (result) {
+     settingsDocker.value = result;
++    form.commit('docker');
+ 
+     if (settingsDocker.value.enabled) {
+       await getDockerNetworks();
+diff --git a/src/views/mosSettings/lxcService.vue b/src/views/mosSettings/lxcService.vue
+index 27da4a3..27e4f72 100644
+--- a/src/views/mosSettings/lxcService.vue
++++ b/src/views/mosSettings/lxcService.vue
+@@ -1,109 +1,76 @@
+ <template>
+-  <v-container fluid class="d-flex justify-center">
+-    <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+-      <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <v-row>
+-          <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px;">
+-            <v-icon @click="$router.back()" class="mr-2" style="vertical-align: middle;">mdi-arrow-left</v-icon>
+-          </v-col>
+-          <div class="d-flex align-center ga-3 mb-4" style="height: 40px;">
+-            <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+-            <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ $t('lxc service') }}</h2>
+-          </div>
+-        </v-row>
+-      </v-container>
+-      <v-container fluid class="pa-0">
+-        <v-skeleton-loader :loading="lxcServiceLoading" type="card" class="w-100">
+-          <v-card fluid style="margin-bottom: 80px" class="pa-0">
+-            <v-card-text>
+-              <helpTip :text="$t('helpText.lxc.enabled')" inline>
+-                <v-switch :label="$t('lxc service')" color="green" inset density="compact" v-model="settingsLXC.enabled" hide-details="auto"></v-switch>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.lxc.bridge')" inline>
+-                <v-switch :label="$t('bridge')" color="green" inset density="compact" v-model="settingsLXC.bridge"></v-switch>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.lxc.directory')">
+-                <v-text-field
+-                  :label="$t('directory')"
+-                  v-model="settingsLXC.directory"
+-                  append-inner-icon="mdi-folder"
+-                  @click:append-inner="
++  <formPage :title="$t('lxc service')">
++    <v-skeleton-loader :loading="lxcServiceLoading" type="card" class="w-100">
++      <div class="w-100">
++        <formSection :title="$t('form.general')">
++          <formRow :label="$t('lxc service')" :help="$t('helpText.lxc.enabled')" path="lxc.enabled" toggle v-slot="{ id }">
++            <v-switch :id="id" color="green" inset v-model="settingsLXC.enabled" hide-details="auto" density="compact"></v-switch>
++          </formRow>
++          <formRow :label="$t('bridge')" :help="$t('helpText.lxc.bridge')" path="lxc.bridge" toggle v-slot="{ id }">
++            <v-switch :id="id" color="green" inset v-model="settingsLXC.bridge" hide-details="auto" density="compact"></v-switch>
++          </formRow>
++          <formRow :label="$t('directory')" :help="$t('helpText.lxc.directory')" path="lxc.directory" width="l" v-slot="{ id }">
++            <v-text-field :id="id" v-model="settingsLXC.directory" append-inner-icon="mdi-folder" @click:append-inner="
+                     openFsDialog((item) => {
+                       settingsLXC.directory = item.path;
+                     })
+-                  "
+-                ></v-text-field>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.lxc.start_wait')">
+-                <v-text-field :label="$t('start wait (seconds)')" type="number" v-model="settingsLXC.start_wait"></v-text-field>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.lxc.registry')">
+-                <v-text-field :label="$t('lxc registry')" v-model="settingsLXC.lxc_registry" placeholder="images.linuxcontainers.org or empty"></v-text-field>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.lxc.backing')">
+-                <v-select
+-                  :items="[
++                  " hide-details="auto"></v-text-field>
++          </formRow>
++          <formRow :label="$t('start wait (seconds)')" :help="$t('helpText.lxc.start_wait')" path="lxc.start_wait" width="xs" v-slot="{ id }">
++            <v-text-field :id="id" type="number" v-model="settingsLXC.start_wait" hide-details="auto"></v-text-field>
++          </formRow>
++          <formRow :label="$t('lxc registry')" :help="$t('helpText.lxc.registry')" path="lxc.lxc_registry" v-slot="{ id }">
++            <v-text-field :id="id" v-model="settingsLXC.lxc_registry" placeholder="images.linuxcontainers.org or empty" hide-details="auto"></v-text-field>
++          </formRow>
++          <formRow :label="$t('backing storage')" :help="$t('helpText.lxc.backing')" path="lxc.backing_storage" width="s" v-slot="{ id }">
++            <v-select :id="id" :items="[
+                     { label: $t('directory'), value: 'directory' },
+                     { label: $t('btrfs'), value: 'btrfs' },
+-                  ]"
+-                  item-title="label"
+-                  item-value="value"
+-                  :label="$t('backing storage')"
+-                  v-model="settingsLXC.backing_storage"
+-                />
+-              </helpTip>
+-              <v-divider class="my-2"></v-divider>
+-              <span class="text-title-medium font-weight-medium">{{ $t('backup') }}</span>
+-              <helpTip :text="$t('helpText.lxc.backup_path')">
+-                <v-text-field
+-                  class="mt-4"
+-                  :label="$t('backup path')"
+-                  v-model="settingsLXC.backup_path"
+-                  append-inner-icon="mdi-folder"
+-                  placeholder="/path/to/backup/location"
+-                  @click:append-inner="
++                  ]" item-title="label" item-value="value" v-model="settingsLXC.backing_storage" hide-details="auto" />
++          </formRow>
++        </formSection>
++        <formSection :title="$t('backup')">
++          <formRow :label="$t('backup path')" :help="$t('helpText.lxc.backup_path')" path="lxc.backup_path" width="l" v-slot="{ id }">
++            <v-text-field :id="id" v-model="settingsLXC.backup_path" append-inner-icon="mdi-folder" placeholder="/path/to/backup/location" @click:append-inner="
+                     openFsDialog((item) => {
+                       settingsLXC.backup_path = item.path;
+                     })
+-                  "
+-                ></v-text-field>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.lxc.keep')">
+-                <v-text-field :label="$t('backups to keep')" type="number" v-model.number="settingsLXC.backups_to_keep" :min="0" :max="50" />
+-              </helpTip>
+-              <helpTip :text="$t('helpText.lxc.compression')">
+-                <v-slider v-model="settingsLXC.compression" :min="0" :max="9" step="1" :label="$t('compression')" thumb-label />
+-              </helpTip>
+-              <helpTip :text="$t('helpText.lxc.threads')">
+-                <v-text-field :label="$t('threads')" type="number" v-model.number="settingsLXC.threads" :min="0" :max="100"></v-text-field>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.lxc.snapshot')" inline>
+-                <v-switch :label="$t('use snapshot for backups')" color="green" inset density="compact" v-model="settingsLXC.use_snapshot" hide-details="auto"></v-switch>
+-              </helpTip>
+-            </v-card-text>
+-          </v-card>
+-        </v-skeleton-loader>
+-      </v-container>
+-    </v-container>
+-  </v-container>
+-
++                  " hide-details="auto"></v-text-field>
++          </formRow>
++          <formRow :label="$t('backups to keep')" :help="$t('helpText.lxc.keep')" path="lxc.backups_to_keep" width="xs" v-slot="{ id }">
++            <v-text-field :id="id" type="number" v-model.number="settingsLXC.backups_to_keep" :min="0" :max="50" hide-details="auto" />
++          </formRow>
++          <formRow :label="$t('compression')" :help="$t('helpText.lxc.compression')" path="lxc.compression" v-slot="{ id }">
++            <v-slider :id="id" v-model="settingsLXC.compression" :min="0" :max="9" step="1" thumb-label hide-details="auto" />
++          </formRow>
++          <formRow :label="$t('threads')" :help="$t('helpText.lxc.threads')" path="lxc.threads" width="xs" v-slot="{ id }">
++            <v-text-field :id="id" type="number" v-model.number="settingsLXC.threads" :min="0" :max="100" hide-details="auto"></v-text-field>
++          </formRow>
++          <formRow :label="$t('use snapshot for backups')" :help="$t('helpText.lxc.snapshot')" path="lxc.use_snapshot" toggle v-slot="{ id }">
++            <v-switch :id="id" color="green" inset v-model="settingsLXC.use_snapshot" hide-details="auto" density="compact"></v-switch>
++          </formRow>
++        </formSection>
++      </div>
++    </v-skeleton-loader>
++    <template #bar>
++      <applyBar :form="form" :effects="form.changes.value.some((c) => ['lxc.enabled', 'lxc.directory', 'lxc.bridge'].includes(c)) ? [$t('form.effect.lxc')] : []" @apply="setLXCService()" />
++    </template>
++  </formPage>
+   <!-- File System Navigator Dialog -->
+   <fsNavigatorDialog v-model="fsDialog" :initial-path="'/'" select-type="directory" :title="$t('select directory')" @selected="handleFsSelected" />
+-
+-  <!-- Floating Action Button -->
+-  <v-fab @click="setLXCService()" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+-    <v-icon>mdi-content-save</v-icon>
+-  </v-fab>
+-
+ </template>
+ 
+ <script setup>
++import formPage from '@/components/form/formPage.vue';
++import formSection from '@/components/form/formSection.vue';
++import formRow from '@/components/form/formRow.vue';
++import applyBar from '@/components/form/applyBar.vue';
++import { useFormState } from '@/composables/useFormState';
+ import { onMounted, ref } from 'vue';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
+ import fsNavigatorDialog from '@/components/fsNavigatorDialog.vue';
+-import helpTip from '@/components/helpTip.vue';
+ 
+ const fsDialog = ref(false);
+ const fsDialogCallback = ref(null);
+@@ -125,6 +92,12 @@ const { overlay } = useOverlay();
+ const { t } = useI18n();
+ const lxcServiceLoading = ref(true);
+ 
++// What is not applied yet; commit() after loading and after saving.
++const form = useFormState({
++  get: () => ({ lxc: settingsLXC.value }),
++  set: (key, value) => (settingsLXC.value = value),
++});
++
+ onMounted(() => {
+   getLXCService();
+ });
+@@ -158,6 +131,7 @@ const getLXCService = async () => {
+     // Ensure threads is an integer
+     data.threads = Number.isInteger(data.threads) ? data.threads : parseInt(data.threads) || 0;
+     settingsLXC.value = data;
++    form.commit('lxc');
+   } catch (e) {
+     const [userMessage, apiErrorMessage] = e.message.split('|$|');
+     showSnackbarError(userMessage, apiErrorMessage);
+@@ -186,6 +160,7 @@ const setLXCService = async () => {
+     }
+ 
+     showSnackbarSuccess(t('lxc service changed successfully'));
++    form.commit();
+     emit('refresh-drawer');
+   } catch (e) {
+     const [userMessage, apiErrorMessage] = e.message.split('|$|');
+diff --git a/src/views/mosSettings/mosHub.vue b/src/views/mosSettings/mosHub.vue
+index 370567d..56b5067 100644
+--- a/src/views/mosSettings/mosHub.vue
++++ b/src/views/mosSettings/mosHub.vue
+@@ -1,111 +1,55 @@
+ <template>
+-  <v-container fluid class="d-flex justify-center">
+-    <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+-      <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <v-row>
+-          <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px;">
+-            <v-icon @click="$router.back()" class="mr-2" style="vertical-align: middle;">mdi-arrow-left</v-icon>
+-          </v-col>
+-          <div class="d-flex align-center ga-3 mb-4" style="height: 40px;">
+-            <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+-            <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ $t('mos hub settings') }}</h2>
+-          </div>
+-        </v-row>
+-      </v-container>
+-      <v-container fluid class="pa-0">
+-        <v-skeleton-loader :loading="mosHubLoading" type="card" class="w-100">
+-          <v-card fluid style="margin-bottom: 80px" class="pa-0">
+-            <v-card-text>
+-              <helpTip :text="$t('helpText.hub.enabled')" inline>
+-                <v-switch :label="$t('mos hub')" color="green" inset density="compact" v-model="settingsMosHub.enabled" hide-details="auto"></v-switch>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.hub.initial')" inline>
+-                <v-switch :label="$t('initial update')" color="green" inset density="compact" v-model="settingsMosHub.initial_update"></v-switch>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.hub.schedule')">
+-                <v-text-field
+-                  :label="$t('update schedule')"
+-                  v-model="settingsMosHub.schedule"
+-                  append-inner-icon="mdi-calendar-clock"
+-                  @click:append-inner="openCronDialog(settingsMosHub.schedule, (schedule) => (settingsMosHub.schedule = schedule))"
+-                ></v-text-field>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.hub.entries')">
+-                <v-text-field :label="$t('page entries')" v-model="settingsMosHub.page_entries" type="number" hide-details="auto"></v-text-field>
+-              </helpTip>
+-              <v-divider class="my-4"></v-divider>
+-              <span class="text-title-medium font-weight-medium">{{ $t('plugin update schedule') }}</span>
+-              <v-row class="align-center pt-2">
+-                <v-col cols="12" md="2">
+-                  <helpTip :text="$t('helpText.hub.update_check')" inline>
+-                    <v-switch v-model="settingsMosHub.update_check.enabled" :label="$t('update check')" inset color="green" hide-details></v-switch>
+-                  </helpTip>
+-                </v-col>
+-                <v-col cols="12" md="10">
+-                  <helpTip :text="$t('helpText.hub.check_schedule')">
+-                    <v-text-field
+-                      v-model="settingsMosHub.update_check.update_check_schedule"
+-                      :label="$t('update check schedule')"
+-                      :disabled="!settingsMosHub.update_check.enabled"
+-                      density="comfortable"
+-                      hide-details="auto"
+-                      append-inner-icon="mdi-calendar-clock"
+-                      @click:append-inner="openCronDialog(settingsMosHub.update_check.update_check_schedule, (schedule) => (settingsMosHub.update_check.update_check_schedule = schedule))"
+-                    ></v-text-field>
+-                  </helpTip>
+-                </v-col>
+-              </v-row>
+-              <v-row class="align-center mt-4">
+-                <v-col cols="12" md="2">
+-                  <helpTip :text="$t('helpText.hub.auto_update')" inline>
+-                    <v-switch
+-                      v-model="settingsMosHub.update_check.auto_update.enabled"
+-                      :label="$t('auto update')"
+-                      inset
+-                      density="compact"
+-                      :disabled="!settingsMosHub.update_check.enabled"
+-                      color="green"
+-                      hide-details="auto"
+-                    ></v-switch>
+-                  </helpTip>
+-                </v-col>
+-                <v-col cols="12" md="10">
+-                  <helpTip :text="$t('helpText.hub.auto_schedule')">
+-                    <v-text-field
+-                      v-model="settingsMosHub.update_check.auto_update.auto_update_schedule"
+-                      :label="$t('auto update schedule')"
+-                      :disabled="!settingsMosHub.update_check.enabled || !settingsMosHub.update_check.auto_update.enabled"
+-                      density="comfortable"
+-                      hide-details="auto"
+-                      append-inner-icon="mdi-calendar-clock"
+-                      @click:append-inner="openCronDialog(settingsMosHub.update_check.auto_update.auto_update_schedule, (schedule) => (settingsMosHub.update_check.auto_update.auto_update_schedule = schedule))"
+-                    ></v-text-field>
+-                  </helpTip>
+-                </v-col>
+-              </v-row>
+-            </v-card-text>
+-          </v-card>
+-        </v-skeleton-loader>
+-      </v-container>
+-    </v-container>
+-  </v-container>
+-
++  <formPage :title="$t('mos hub settings')">
++    <v-skeleton-loader :loading="mosHubLoading" type="card" class="w-100">
++      <div class="w-100">
++        <formSection :title="$t('form.general')">
++          <formRow :label="$t('mos hub')" :help="$t('helpText.hub.enabled')" path="hub.enabled" toggle v-slot="{ id }">
++            <v-switch :id="id" color="green" inset v-model="settingsMosHub.enabled" hide-details="auto" density="compact"></v-switch>
++          </formRow>
++          <formRow :label="$t('initial update')" :help="$t('helpText.hub.initial')" path="hub.initial_update" toggle v-slot="{ id }">
++            <v-switch :id="id" color="green" inset v-model="settingsMosHub.initial_update" hide-details="auto" density="compact"></v-switch>
++          </formRow>
++          <formRow :label="$t('update schedule')" :help="$t('helpText.hub.schedule')" path="hub.schedule" v-slot="{ id }">
++            <v-text-field :id="id" v-model="settingsMosHub.schedule" append-inner-icon="mdi-calendar-clock" @click:append-inner="openCronDialog(settingsMosHub.schedule, (schedule) => (settingsMosHub.schedule = schedule))" hide-details="auto"></v-text-field>
++          </formRow>
++          <formRow :label="$t('page entries')" :help="$t('helpText.hub.entries')" path="hub.page_entries" width="xs" v-slot="{ id }">
++            <v-text-field :id="id" v-model="settingsMosHub.page_entries" type="number" hide-details="auto"></v-text-field>
++          </formRow>
++        </formSection>
++        <formSection :title="$t('plugin update schedule')">
++          <formRow :label="$t('update check')" :help="$t('helpText.hub.update_check')" path="hub.update_check.enabled" toggle v-slot="{ id }">
++            <v-switch :id="id" v-model="settingsMosHub.update_check.enabled" inset color="green" hide-details="auto" density="compact"></v-switch>
++          </formRow>
++          <formRow :label="$t('update check schedule')" :help="$t('helpText.hub.check_schedule')" path="hub.update_check.update_check_schedule" v-slot="{ id }">
++            <v-text-field :id="id" v-model="settingsMosHub.update_check.update_check_schedule" :disabled="!settingsMosHub.update_check.enabled" append-inner-icon="mdi-calendar-clock" @click:append-inner="openCronDialog(settingsMosHub.update_check.update_check_schedule, (schedule) => (settingsMosHub.update_check.update_check_schedule = schedule))" hide-details="auto"></v-text-field>
++          </formRow>
++          <formRow :label="$t('auto update')" :help="$t('helpText.hub.auto_update')" path="hub.update_check.auto_update.enabled" toggle v-slot="{ id }">
++            <v-switch :id="id" v-model="settingsMosHub.update_check.auto_update.enabled" inset :disabled="!settingsMosHub.update_check.enabled" color="green" hide-details="auto" density="compact"></v-switch>
++          </formRow>
++          <formRow :label="$t('auto update schedule')" :help="$t('helpText.hub.auto_schedule')" path="hub.update_check.auto_update.auto_update_schedule" v-slot="{ id }">
++            <v-text-field :id="id" v-model="settingsMosHub.update_check.auto_update.auto_update_schedule" :disabled="!settingsMosHub.update_check.enabled || !settingsMosHub.update_check.auto_update.enabled" append-inner-icon="mdi-calendar-clock" @click:append-inner="openCronDialog(settingsMosHub.update_check.auto_update.auto_update_schedule, (schedule) => (settingsMosHub.update_check.auto_update.auto_update_schedule = schedule))" hide-details="auto"></v-text-field>
++          </formRow>
++        </formSection>
++      </div>
++    </v-skeleton-loader>
++    <template #bar>
++      <applyBar :form="form" :effects="form.changes.value.some((c) => c.includes('schedule') || c.endsWith('enabled')) ? [$t('form.effect.hub')] : []" @apply="setMosHubSettings()" />
++    </template>
++  </formPage>
+   <CronScheduleDialog v-model="cronDialog.value" :schedule="cronDialog.schedule" @apply="applyCronSchedule" @cancel="resetCronDialog" />
+-
+-  <!-- Floating Action Button -->
+-  <v-fab @click="setMosHubSettings()" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+-    <v-icon>mdi-content-save</v-icon>
+-  </v-fab>
+-
+ </template>
+ 
+ <script setup>
++import formPage from '@/components/form/formPage.vue';
++import formSection from '@/components/form/formSection.vue';
++import formRow from '@/components/form/formRow.vue';
++import applyBar from '@/components/form/applyBar.vue';
++import { useFormState } from '@/composables/useFormState';
+ import { onMounted, ref, reactive, watch } from 'vue';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
+ import CronScheduleDialog from '@/components/cronScheduleDialog.vue';
+-import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const cronDialogApplyCallback = ref(null);
+@@ -131,6 +75,12 @@ const { overlay } = useOverlay();
+ const { t } = useI18n();
+ const mosHubLoading = ref(true);
+ 
++// What is not applied yet; commit() after loading and after saving.
++const form = useFormState({
++  get: () => ({ hub: settingsMosHub.value }),
++  set: (key, value) => (settingsMosHub.value = value),
++});
++
+ onMounted(() => {
+   getMosHubSettings();
+ });
+@@ -174,6 +124,7 @@ const getMosHubSettings = async () => {
+       throw new Error(`${t('mos hub settings could not be loaded')}|$| ${error.error || t('unknown error')}`);
+     }
+     settingsMosHub.value = await res.json();
++    form.commit('hub');
+   } catch (e) {
+     const [userMessage, apiErrorMessage] = e.message.split('|$|');
+     showSnackbarError(userMessage, apiErrorMessage);
+@@ -200,6 +151,7 @@ const setMosHubSettings = async () => {
+     }
+ 
+     showSnackbarSuccess(t('mos hub settings changed successfully'));
++    form.commit();
+     emit('refresh-drawer');
+   } catch (e) {
+     const [userMessage, apiErrorMessage] = e.message.split('|$|');
+diff --git a/src/views/mosSettings/networkServices.vue b/src/views/mosSettings/networkServices.vue
+index 9a752e7..90be278 100644
+--- a/src/views/mosSettings/networkServices.vue
++++ b/src/views/mosSettings/networkServices.vue
+@@ -1,270 +1,123 @@
+ <template>
+-  <v-container fluid class="d-flex justify-center">
+-    <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+-      <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <v-row>
+-          <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px">
+-            <v-icon @click="$router.back()" class="mr-2" style="vertical-align: middle">mdi-arrow-left</v-icon>
+-          </v-col>
+-          <div class="d-flex align-center ga-3 mb-4" style="height: 40px">
+-            <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+-            <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ $t('network services') }}</h2>
+-          </div>
+-        </v-row>
+-      </v-container>
+-      <v-container fluid class="pa-0">
+-        <v-card fluid style="margin-bottom: 80px" class="pa-0">
+-          <v-card-text>
+-            <v-row no-gutters>
+-              <v-col cols="12" md="6">
+-                <helpTip :text="$t('helpText.network.ssh')" inline>
+-                  <v-switch :label="$t('ssh')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.ssh.enabled"></v-switch>
+-                </helpTip>
+-                <helpTip :text="$t('helpText.network.nfs')" inline>
+-                  <v-switch :label="$t('nfs')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.nfs.enabled"></v-switch>
+-                </helpTip>
+-                <helpTip :text="$t('helpText.network.remote_mounting')" inline>
+-                  <v-switch :label="$t('remote mounting')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.remote_mounting.enabled"></v-switch>
+-                </helpTip>
+-              </v-col>
+-              <v-col cols="12" md="6">
+-                <helpTip :text="$t('helpText.network.nut')" inline>
+-                  <v-switch :label="$t('nut')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.nut.enabled"></v-switch>
+-                </helpTip>
+-                <helpTip :text="$t('helpText.network.dnsmasq')" inline>
+-                  <v-switch :label="$t('dnsmasq')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.dnsmasq.enabled"></v-switch>
+-                </helpTip>
+-                <helpTip :text="$t('helpText.network.rsyncd')" inline>
+-                  <v-switch :label="$t('rsync daemon')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.rsync_daemon.enabled"></v-switch>
+-                </helpTip>
+-              </v-col>
+-            </v-row>
+-            <v-divider class="my-4"></v-divider>
+-            <span class="text-title-medium font-weight-medium">{{ $t('samba') }}</span>
+-            <v-row no-gutters class="pt-2 pb-2">
+-              <v-col cols="12" md="6">
+-                <helpTip :text="$t('helpText.network.samba')" inline>
+-                  <v-switch :label="$t('samba')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.samba.enabled"></v-switch>
+-                </helpTip>
+-                <helpTip :text="$t('helpText.network.localmaster')" inline>
+-                  <v-switch
+-                    :label="$t('localmaster')"
+-                    :disabled="!settingsNetwork.samba.enabled"
+-                    color="green"
+-                    inset
+-                    hide-details="auto"
+-                    density="compact"
+-                    v-model="settingsNetwork.samba.localmaster"
+-                  ></v-switch>
+-                </helpTip>
+-              </v-col>
+-              <v-col cols="12" md="6">
+-                <helpTip :text="$t('helpText.network.discovery')" inline>
+-                  <v-switch
+-                    :label="$t('samba discovery')"
+-                    color="green"
+-                    inset
+-                    hide-details="auto"
+-                    density="compact"
+-                    v-model="settingsNetwork.samba_discovery.enabled"
+-                    :disabled="!settingsNetwork.samba.enabled"
+-                  ></v-switch>
+-                </helpTip>
+-              </v-col>
+-            </v-row>
+-            <helpTip :text="$t('helpText.network.workgroup')">
+-              <v-text-field class="mt-2" :label="$t('workgroup')" color="green" inset hide-details="auto" v-model="settingsNetwork.samba.workgroup"></v-text-field>
+-            </helpTip>
+-            <v-btn v-if="settingsNetwork.samba.enabled" class="mt-3" color="secondary" variant="outlined" size="small" @click="openSambaConfigDialog">
+-              <v-icon class="mr-2">mdi-file-cog</v-icon>
+-              {{ $t('edit extra configuration') }}
+-            </v-btn>
+-            <v-divider class="my-4"></v-divider>
+-            <span class="text-title-medium font-weight-medium">{{ $t('tailscale') }}</span>
+-            <v-chip size="small" v-if="settingsNetwork.tailscale.online" color="green">{{ $t('online') }}</v-chip>
+-            <v-row no-gutters class="pt-2 pb-2">
+-              <v-col cols="12" md="6">
+-                <helpTip :text="$t('helpText.network.tailscale')" inline>
+-                  <v-switch
+-                    :label="$t('tailscale')"
+-                    color="green"
+-                    inset
+-                    hide-details="auto"
+-                    density="compact"
+-                    v-model="settingsNetwork.tailscale.enabled"
+-                    @change="onTailscaleEnabledChange(settingsNetwork.tailscale.enabled)"
+-                  ></v-switch>
+-                </helpTip>
+-              </v-col>
+-              <v-col cols="12" md="6">
+-                <helpTip :text="$t('helpText.network.tailscale_update')" inline>
+-                  <v-switch
+-                    :label="$t('tailscale update check')"
+-                    color="green"
+-                    inset
+-                    hide-details="auto"
+-                    density="compact"
+-                    v-model="settingsNetwork.tailscale.update_check"
+-                    :readonly="!settingsNetwork.tailscale.enabled"
+-                  ></v-switch>
+-                </helpTip>
+-              </v-col>
+-            </v-row>
+-            <v-row no-gutters class="pt-2 pb-2 align-center tailscale-web-row">
+-              <v-col cols="12" md="3" class="tailscale-web-col tailscale-switch-col">
+-                <helpTip :text="$t('helpText.network.tailscale_web')" inline>
+-                  <v-switch
+-                    :label="$t('tailscale web')"
+-                    color="green"
+-                    inset
+-                    hide-details="auto"
+-                    density="compact"
+-                    v-model="settingsNetwork.tailscale.web.enabled"
+-                    :readonly="!settingsNetwork.tailscale.enabled"
+-                  ></v-switch>
+-                </helpTip>
+-              </v-col>
+-              <v-col cols="12" md="4" class="tailscale-web-col tailscale-address-col">
+-                <helpTip :text="$t('helpText.network.tailscale_address')">
+-                  <v-text-field
+-                    :label="$t('tailscale web address')"
+-                    color="green"
+-                    inset
+-                    hide-details="auto"
+-                    v-model="settingsNetwork.tailscale.web.address"
+-                    :disabled="!settingsNetwork.tailscale.web.enabled"
+-                  ></v-text-field>
+-                </helpTip>
+-              </v-col>
+-              <v-col cols="12" md="2" class="tailscale-web-col tailscale-port-col">
+-                <helpTip :text="$t('helpText.network.tailscale_port')">
+-                  <v-text-field
+-                    :label="$t('tailscale web port')"
+-                    color="green"
+-                    inset
+-                    hide-details="auto"
+-                    v-model="settingsNetwork.tailscale.web.port"
+-                    :disabled="!settingsNetwork.tailscale.web.enabled"
+-                  ></v-text-field>
+-                </helpTip>
+-              </v-col>
+-              <v-col cols="12" md="3" class="tailscale-web-col tailscale-button-col">
+-                <v-btn variant="text" size="small" class="tailscale-open-btn" style="color: green" @click="openTailscaleWeb()" :disabled="!settingsNetwork.tailscale.web.enabled">
+-                  <v-icon size="18" class="mr-1">mdi-open-in-new</v-icon>
+-                  {{ $t('open tailscale web') }}
+-                </v-btn>
+-              </v-col>
+-            </v-row>
+-            <helpTip :text="$t('helpText.network.tailscale_params')">
+-              <v-text-field class="mt-2" :label="$t('tailscale params')" v-model="settingsNetwork.tailscale.tailscaled_params"></v-text-field>
+-            </helpTip>
+-            <v-btn
+-              v-if="apiSettingsNetwork && apiSettingsNetwork.tailscale.enabled && !settingsNetwork.tailscale.online"
+-              variant="text"
+-              size="small"
+-              class="ma-1 pa-0"
+-              style="min-width: 0; color: green"
+-              @click="openWebTerminal('loginTailscale')"
+-            >
+-              <v-icon size="18" class="mr-1">mdi-lock-outline</v-icon>
+-              {{ $t('tailscale login') }}
+-            </v-btn>
+-            <v-btn
+-              logout
+-              v-if="apiSettingsNetwork && apiSettingsNetwork.tailscale.enabled && settingsNetwork.tailscale.online"
+-              variant="text"
+-              size="small"
+-              class="ma-1 pa-0"
+-              style="min-width: 0; color: green"
+-              @click="
+-                confirmLogout.value = true;
+-                confirmLogout.service = 'Tailscale';
+-              "
+-            >
+-              <v-icon size="18" class="mr-1">mdi-lock-outline</v-icon>
+-              {{ $t('tailscale logout') }}
+-            </v-btn>
+-            <v-divider class="my-4"></v-divider>
+-            <span class="text-title-medium font-weight-medium">{{ $t('netbird') }}</span>
+-            <v-chip size="small" v-if="settingsNetwork.netbird.online" color="green">{{ $t('online') }}</v-chip>
+-            <v-row no-gutters class="pt-2 pb-2">
+-              <v-col cols="12" md="6">
+-                <helpTip :text="$t('helpText.network.netbird')" inline>
+-                  <v-switch :label="$t('netbird')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.netbird.enabled"></v-switch>
+-                </helpTip>
+-              </v-col>
+-              <v-col cols="12" md="6">
+-                <helpTip :text="$t('helpText.network.netbird_update')" inline>
+-                  <v-switch :label="$t('netbird update check')" color="green" inset hide-details="auto" density="compact" v-model="settingsNetwork.netbird.update_check"></v-switch>
+-                </helpTip>
+-              </v-col>
+-            </v-row>
+-            <helpTip :text="$t('helpText.network.netbird_params')">
+-              <v-text-field class="mt-2" :label="$t('netbird service params')" v-model="settingsNetwork.netbird.netbird_service_params"></v-text-field>
+-            </helpTip>
+-            <v-btn
+-              v-if="apiSettingsNetwork && apiSettingsNetwork.netbird.enabled && !settingsNetwork.netbird.online"
+-              variant="text"
+-              size="small"
+-              class="ma-1 pa-0"
+-              style="min-width: 0; color: green"
+-              @click="openWebTerminal('loginNetbird')"
+-            >
+-              <v-icon size="18" class="mr-1">mdi-lock-outline</v-icon>
+-              {{ $t('netbird login') }}
+-            </v-btn>
+-            <v-btn
+-              logout
+-              v-if="apiSettingsNetwork && apiSettingsNetwork.netbird.enabled && settingsNetwork.netbird.online"
+-              variant="text"
+-              size="small"
+-              class="ma-1 pa-0"
+-              style="min-width: 0; color: green"
+-              @click="
+-                confirmLogout.value = true;
+-                confirmLogout.service = 'Netbird';
+-              "
+-            >
+-              <v-icon size="18" class="mr-1">mdi-lock-outline</v-icon>
+-              {{ $t('netbird logout') }}
+-            </v-btn>
+-          </v-card-text>
+-        </v-card>
+-      </v-container>
+-    </v-container>
+-  </v-container>
+-
++  <formPage :title="$t('network services')">
++    <formSection :title="$t('form.general')">
++      <formRow :label="$t('ssh')" :help="$t('helpText.network.ssh')" path="network.ssh.enabled" toggle v-slot="{ id }">
++        <v-switch :id="id" color="green" inset v-model="settingsNetwork.ssh.enabled" hide-details="auto" density="compact"></v-switch>
++      </formRow>
++      <formRow :label="$t('nfs')" :help="$t('helpText.network.nfs')" path="network.nfs.enabled" toggle v-slot="{ id }">
++        <v-switch :id="id" color="green" inset v-model="settingsNetwork.nfs.enabled" hide-details="auto" density="compact"></v-switch>
++      </formRow>
++      <formRow :label="$t('remote mounting')" :help="$t('helpText.network.remote_mounting')" path="network.remote_mounting.enabled" toggle v-slot="{ id }">
++        <v-switch :id="id" color="green" inset v-model="settingsNetwork.remote_mounting.enabled" hide-details="auto" density="compact"></v-switch>
++      </formRow>
++      <formRow :label="$t('nut')" :help="$t('helpText.network.nut')" path="network.nut.enabled" toggle v-slot="{ id }">
++        <v-switch :id="id" color="green" inset v-model="settingsNetwork.nut.enabled" hide-details="auto" density="compact"></v-switch>
++      </formRow>
++      <formRow :label="$t('dnsmasq')" :help="$t('helpText.network.dnsmasq')" path="network.dnsmasq.enabled" toggle v-slot="{ id }">
++        <v-switch :id="id" color="green" inset v-model="settingsNetwork.dnsmasq.enabled" hide-details="auto" density="compact"></v-switch>
++      </formRow>
++      <formRow :label="$t('rsync daemon')" :help="$t('helpText.network.rsyncd')" path="network.rsync_daemon.enabled" toggle v-slot="{ id }">
++        <v-switch :id="id" color="green" inset v-model="settingsNetwork.rsync_daemon.enabled" hide-details="auto" density="compact"></v-switch>
++      </formRow>
++    </formSection>
++    <formSection :title="$t('samba')">
++      <formRow :label="$t('samba')" :help="$t('helpText.network.samba')" path="network.samba.enabled" toggle v-slot="{ id }">
++        <v-switch :id="id" color="green" inset v-model="settingsNetwork.samba.enabled" hide-details="auto" density="compact"></v-switch>
++      </formRow>
++      <formRow :label="$t('localmaster')" :help="$t('helpText.network.localmaster')" path="network.samba.localmaster" toggle v-slot="{ id }">
++        <v-switch :id="id" :disabled="!settingsNetwork.samba.enabled" color="green" inset v-model="settingsNetwork.samba.localmaster" hide-details="auto" density="compact"></v-switch>
++      </formRow>
++      <formRow :label="$t('samba discovery')" :help="$t('helpText.network.discovery')" path="network.samba_discovery.enabled" toggle v-slot="{ id }">
++        <v-switch :id="id" color="green" inset v-model="settingsNetwork.samba_discovery.enabled" :disabled="!settingsNetwork.samba.enabled" hide-details="auto" density="compact"></v-switch>
++      </formRow>
++      <formRow :label="$t('workgroup')" :help="$t('helpText.network.workgroup')" path="network.samba.workgroup" v-slot="{ id }">
++        <v-text-field :id="id" color="green" inset v-model="settingsNetwork.samba.workgroup" hide-details="auto"></v-text-field>
++      </formRow>
++      <div class="f-buttons">
++        <v-btn v-if="settingsNetwork.samba.enabled" class="mt-3" color="secondary" variant="outlined" size="small" @click="openSambaConfigDialog">
++        <v-icon class="mr-2">mdi-file-cog</v-icon>
++        {{ $t('edit extra configuration') }}
++      </v-btn>
++      </div>
++    </formSection>
++    <formSection :title="$t('tailscale')">
++      <div>
++        <v-chip size="small" v-if="settingsNetwork.tailscale.online" color="green">{{ $t('online') }}</v-chip>
++      </div>
++      <formRow :label="$t('tailscale')" :help="$t('helpText.network.tailscale')" path="network.tailscale.enabled" toggle v-slot="{ id }">
++        <v-switch :id="id" color="green" inset v-model="settingsNetwork.tailscale.enabled" @change="onTailscaleEnabledChange(settingsNetwork.tailscale.enabled)" hide-details="auto" density="compact"></v-switch>
++      </formRow>
++      <formRow :label="$t('tailscale update check')" :help="$t('helpText.network.tailscale_update')" path="network.tailscale.update_check" toggle v-slot="{ id }">
++        <v-switch :id="id" color="green" inset v-model="settingsNetwork.tailscale.update_check" :readonly="!settingsNetwork.tailscale.enabled" hide-details="auto" density="compact"></v-switch>
++      </formRow>
++        <formRow :label="$t('tailscale web')" :help="$t('helpText.network.tailscale_web')" path="network.tailscale.web.enabled" toggle v-slot="{ id }">
++          <v-switch :id="id" color="green" inset v-model="settingsNetwork.tailscale.web.enabled" :readonly="!settingsNetwork.tailscale.enabled" hide-details="auto" density="compact"></v-switch>
++        </formRow>
++        <formRow :label="$t('tailscale web address')" :help="$t('helpText.network.tailscale_address')" path="network.tailscale.web.address" v-slot="{ id }">
++          <v-text-field :id="id" color="green" inset v-model="settingsNetwork.tailscale.web.address" :disabled="!settingsNetwork.tailscale.web.enabled" hide-details="auto"></v-text-field>
++        </formRow>
++        <formRow :label="$t('tailscale web port')" :help="$t('helpText.network.tailscale_port')" path="network.tailscale.web.port" v-slot="{ id }">
++          <v-text-field :id="id" color="green" inset v-model="settingsNetwork.tailscale.web.port" :disabled="!settingsNetwork.tailscale.web.enabled" hide-details="auto"></v-text-field>
++        </formRow>
++      <div class="f-buttons">
++        <v-btn variant="outlined" size="small" color="primary" @click="openTailscaleWeb()" :disabled="!settingsNetwork.tailscale.web.enabled">
++            <v-icon size="18" class="mr-1">mdi-open-in-new</v-icon>
++            {{ $t('open tailscale web') }}
++          </v-btn>
++      </div>
++      <formRow :label="$t('tailscale params')" :help="$t('helpText.network.tailscale_params')" path="network.tailscale.tailscaled_params" v-slot="{ id }">
++        <v-text-field :id="id" v-model="settingsNetwork.tailscale.tailscaled_params" hide-details="auto"></v-text-field>
++      </formRow>
++      <div class="f-buttons">
++<v-btn v-if="apiSettingsNetwork && apiSettingsNetwork.tailscale.enabled && !settingsNetwork.tailscale.online" variant="text" size="small" color="primary" @click="openWebTerminal('loginTailscale')">
++        <v-icon size="18" class="mr-1">mdi-lock-outline</v-icon>
++        {{ $t('tailscale login') }}
++      </v-btn>
++      <v-btn logout v-if="apiSettingsNetwork && apiSettingsNetwork.tailscale.enabled && settingsNetwork.tailscale.online" variant="text" size="small" color="primary" @click=" confirmLogout.value = true; confirmLogout.service = 'Tailscale'; ">
++        <v-icon size="18" class="mr-1">mdi-lock-outline</v-icon>
++        {{ $t('tailscale logout') }}
++      </v-btn>
++</div>
++    </formSection>
++    <formSection :title="$t('netbird')">
++      <div>
++        <v-chip size="small" v-if="settingsNetwork.netbird.online" color="green">{{ $t('online') }}</v-chip>
++      </div>
++      <formRow :label="$t('netbird')" :help="$t('helpText.network.netbird')" path="network.netbird.enabled" toggle v-slot="{ id }">
++        <v-switch :id="id" color="green" inset v-model="settingsNetwork.netbird.enabled" hide-details="auto" density="compact"></v-switch>
++      </formRow>
++      <formRow :label="$t('netbird update check')" :help="$t('helpText.network.netbird_update')" path="network.netbird.update_check" toggle v-slot="{ id }">
++        <v-switch :id="id" color="green" inset v-model="settingsNetwork.netbird.update_check" hide-details="auto" density="compact"></v-switch>
++      </formRow>
++      <formRow :label="$t('netbird service params')" :help="$t('helpText.network.netbird_params')" path="network.netbird.netbird_service_params" v-slot="{ id }">
++        <v-text-field :id="id" v-model="settingsNetwork.netbird.netbird_service_params" hide-details="auto"></v-text-field>
++      </formRow>
++      <div class="f-buttons">
++<v-btn v-if="apiSettingsNetwork && apiSettingsNetwork.netbird.enabled && !settingsNetwork.netbird.online" variant="text" size="small" color="primary" @click="openWebTerminal('loginNetbird')">
++        <v-icon size="18" class="mr-1">mdi-lock-outline</v-icon>
++        {{ $t('netbird login') }}
++      </v-btn>
++      <v-btn logout v-if="apiSettingsNetwork && apiSettingsNetwork.netbird.enabled && settingsNetwork.netbird.online" variant="text" size="small" color="primary" @click=" confirmLogout.value = true; confirmLogout.service = 'Netbird'; ">
++        <v-icon size="18" class="mr-1">mdi-lock-outline</v-icon>
++        {{ $t('netbird logout') }}
++      </v-btn>
++</div>
++    </formSection>
++    <template #bar>
++      <applyBar :form="form" :effects="form.changes.value.length ? [$t('form.effect.network')] : []" @apply="setNetworkSettings()" />
++    </template>
++  </formPage>
+   <!-- Confirm Logout Dialog -->
+   <v-dialog v-model="confirmLogout.value" max-width="500">
+     <v-card :title="confirmLogout.service + ' - ' + $t('confirm logout')" prepend-icon="mdi-lock-outline">
+       <v-card-text>{{ $t('are you sure you want to logout') }}?</v-card-text>
+       <v-card-actions>
+         <v-spacer></v-spacer>
+-        <v-btn
+-          text
+-          color="onPrimary"
+-          @click="
+-            confirmLogout.value = false;
+-            confirmLogout.service = '';
+-          "
+-        >
+-          {{ $t('cancel') }}
+-        </v-btn>
+-        <v-btn
+-          text
+-          color="onPrimary"
+-          @click="
+-            confirmLogout.value = false;
+-            openWebTerminal('logout' + confirmLogout.service);
+-            confirmLogout.service = '';
+-          "
+-        >
+-          {{ $t('logout') }}
+-        </v-btn>
++        <v-btn text color="onPrimary" @click=" confirmLogout.value = false; confirmLogout.service = ''; ">{{ $t('cancel') }}</v-btn>
++        <v-btn text color="onPrimary" @click=" confirmLogout.value = false; openWebTerminal('logout' + confirmLogout.service); confirmLogout.service = ''; ">{{ $t('logout') }}</v-btn>
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+   <!-- Samba Config Dialog -->
+   <v-dialog v-model="sambaConfigDialog.visible" max-width="900" scrollable>
+     <v-card :title="$t('samba extra configuration')" prepend-icon="mdi-file-cog" class="d-flex flex-column pa-0" style="max-height: 80vh">
+@@ -278,30 +131,24 @@
+           <span class="text-title-medium font-weight-medium">{{ $t('shares configuration') }}</span>
+         </div>
+         <div ref="sharesEditorContainer" class="editor-wrapper mb-6"></div>
+-        <v-alert type="info" variant="tonal" density="compact" class="mb-4 text-caption">
+-          {{ $t('samba config auto restart') }}
+-        </v-alert>
++        <v-alert type="info" variant="tonal" density="compact" class="mb-4 text-caption">{{ $t('samba config auto restart') }}</v-alert>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+         <v-spacer />
+-        <v-btn variant="text" color="onPrimary" @click="sambaConfigDialog.visible = false">
+-          {{ $t('cancel') }}
+-        </v-btn>
+-        <v-btn color="onPrimary" @click="saveSambaConfig">
+-          {{ $t('save') }}
+-        </v-btn>
++        <v-btn variant="text" color="onPrimary" @click="sambaConfigDialog.visible = false">{{ $t('cancel') }}</v-btn>
++        <v-btn color="onPrimary" @click="saveSambaConfig">{{ $t('save') }}</v-btn>
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+-  <!-- Floating Action Button -->
+-  <v-fab @click="setNetworkSettings()" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+-    <v-icon>mdi-content-save</v-icon>
+-  </v-fab>
+ </template>
+ 
+ <script setup>
++import formPage from '@/components/form/formPage.vue';
++import formSection from '@/components/form/formSection.vue';
++import formRow from '@/components/form/formRow.vue';
++import applyBar from '@/components/form/applyBar.vue';
++import { useFormState } from '@/composables/useFormState';
+ import { onMounted, ref, reactive, computed, watch, nextTick, onUnmounted } from 'vue';
+ import { showSnackbarError } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+@@ -311,7 +158,6 @@ import { useTheme } from 'vuetify';
+ import { EditorView, basicSetup } from 'codemirror';
+ import { EditorState } from '@codemirror/state';
+ import { oneDark } from '@codemirror/theme-one-dark';
+-import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const { t } = useI18n();
+@@ -378,6 +224,12 @@ let sharesEditor = null;
+ const apiSettingsNetwork = ref(null);
+ const theme = useTheme();
+ 
++// What is not applied yet; commit() after loading and after saving.
++const form = useFormState({
++  get: () => ({ network: settingsNetwork.value }),
++  set: (key, value) => (settingsNetwork.value = value),
++});
++
+ onMounted(() => {
+   getNetworkSettings();
+ });
+@@ -407,6 +259,7 @@ const getNetworkSettings = async () => {
+         rsync_daemon: { ...settingsNetwork.value.rsync_daemon, ...(apiData.rsync_daemon || {}) },
+       };
+       apiSettingsNetwork.value = JSON.parse(JSON.stringify(settingsNetwork.value));
++      form.commit('network');
+     }
+   } catch {}
+ };
+@@ -630,35 +483,4 @@ onUnmounted(() => {
+   line-height: 1.6;
+ }
+ 
+-.tailscale-web-row {
+-  gap: 0;
+-}
+-
+-.tailscale-web-col {
+-  padding-right: 8px;
+-  padding-bottom: 8px;
+-}
+-
+-.tailscale-switch-col,
+-.tailscale-address-col,
+-.tailscale-port-col,
+-.tailscale-button-col {
+-  min-width: 0;
+-}
+-
+-.tailscale-open-btn {
+-  justify-content: flex-start;
+-  width: 100%;
+-}
+-
+-@media (max-width: 960px) {
+-  .tailscale-web-col {
+-    padding-right: 0;
+-    padding-bottom: 12px;
+-  }
+-
+-  .tailscale-open-btn {
+-    justify-content: center;
+-  }
+-}
+ </style>
+diff --git a/src/views/mosSettings/rsync.vue b/src/views/mosSettings/rsync.vue
+index 7310b0f..351bd5b 100644
+--- a/src/views/mosSettings/rsync.vue
++++ b/src/views/mosSettings/rsync.vue
+@@ -1,44 +1,26 @@
+ <template>
+-  <v-container fluid class="d-flex justify-center">
+-    <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+-      <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <v-row>
+-          <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px">
+-            <v-icon @click="$router.back()" class="mr-2" style="vertical-align: middle">mdi-arrow-left</v-icon>
+-          </v-col>
+-          <div class="d-flex align-center ga-3 mb-4" style="height: 40px">
+-            <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+-            <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ $t('rsync') }}</h2>
+-          </div>
+-        </v-row>
+-      </v-container>
+-      <v-container fluid class="pa-0">
+-        <v-card fluid style="margin-bottom: 80px" class="pa-0">
+-          <v-card-text>
+-            <v-alert type="info" variant="tonal" class="mt-4 mb-4" border="start">
+-              <div class="d-flex align-center justify-space-between flex-wrap ga-2">
+-                <span>{{ $t('enabling/disabling rsync daemon is located on the network settings page') }}.</span>
+-                <v-btn color="onPrimary" size="small" variant="outlined" prepend-icon="mdi-arrow-right" @click="$router.push('/mosSettings/networkServices')">
+-                  {{ $t('network settings') }}
+-                </v-btn>
+-              </div>
+-            </v-alert>
+-
+-            <label class="text-body2 text-medium-emphasis">{{ $t('content') }}</label>
+-            <div ref="editorContainer" class="editor-wrapper" style="border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 4px; min-height: 120px; max-height: 240px; overflow-y: auto"></div>
+-          </v-card-text>
+-        </v-card>
+-      </v-container>
+-    </v-container>
+-  </v-container>
+-
+-  <!-- Floating Action Button -->
+-  <v-fab @click="saveRsyncConfig()" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+-    <v-icon>mdi-content-save</v-icon>
+-  </v-fab>
++  <formPage :title="$t('rsync')">
++    <formSection :title="$t('rsync')">
++      <v-alert type="info" variant="tonal" class="mt-4 mb-4" border="start">
++        <div class="d-flex align-center justify-space-between flex-wrap ga-2">
++          <span>{{ $t('enabling/disabling rsync daemon is located on the network settings page') }}.</span>
++          <v-btn color="onPrimary" size="small" variant="outlined" prepend-icon="mdi-arrow-right" @click="$router.push('/mosSettings/networkServices')">{{ $t('network settings') }}</v-btn>
++        </div>
++      </v-alert>
++      <label class="text-body2 text-medium-emphasis">{{ $t('content') }}</label>
++      <div ref="editorContainer" class="editor-wrapper" style="border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 4px; min-height: 120px; max-height: 240px; overflow-y: auto"></div>
++    </formSection>
++    <template #bar>
++      <applyBar :form="form" :effects="form.changes.value.length ? [$t('form.effect.rsync')] : []" @apply="saveRsyncConfig()" />
++    </template>
++  </formPage>
+ </template>
+ 
+ <script setup>
++import formPage from '@/components/form/formPage.vue';
++import formSection from '@/components/form/formSection.vue';
++import applyBar from '@/components/form/applyBar.vue';
++import { useFormState } from '@/composables/useFormState';
+ import { onMounted, ref, reactive, computed, watch, onUnmounted, nextTick } from 'vue';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+@@ -60,6 +42,16 @@ const rsyncConfig = ref({
+   size: 0,
+ });
+ 
++// What is not applied yet; commit() after loading and after saving.
++const form = useFormState({
++  names: { 'rsync.content': () => t('content') },
++  get: () => ({ rsync: rsyncConfig.value }),
++  set: (key, value) => {
++    rsyncConfig.value = value;
++    updateEditorContent();
++  },
++});
++
+ onMounted(async () => {
+   await nextTick();
+   createEditor();
+@@ -139,6 +131,7 @@ const getRsyncConfig = async () => {
+ 
+     const data = await res.json();
+     rsyncConfig.value = data;
++    form.commit();
+     updateEditorContent();
+   } catch (e) {
+     const [userMessage, apiErrorMessage] = e.message.split('|$|');
+@@ -166,6 +159,7 @@ const saveRsyncConfig = async () => {
+ 
+     const data = await res.json();
+     showSnackbarSuccess(t('rsync config saved successfully'));
++    form.commit();
+     return data;
+   } catch (e) {
+     const [userMessage, apiErrorMessage] = e.message.split('|$|');
+diff --git a/src/views/mosSettings/vmService.vue b/src/views/mosSettings/vmService.vue
+index 8f0cd2c..9b5bffd 100644
+--- a/src/views/mosSettings/vmService.vue
++++ b/src/views/mosSettings/vmService.vue
+@@ -1,169 +1,79 @@
+ <template>
+-  <v-container fluid class="d-flex justify-center">
+-    <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+-      <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <v-row>
+-          <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px">
+-            <v-icon @click="$router.back()" class="mr-2" style="vertical-align: middle">mdi-arrow-left</v-icon>
+-          </v-col>
+-          <div class="d-flex align-center ga-3 mb-4" style="height: 40px">
+-            <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+-            <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ $t('vm service') }}</h2>
+-          </div>
+-        </v-row>
+-      </v-container>
+-      <v-container fluid class="pa-0">
+-        <v-skeleton-loader :loading="vmServiceLoading" type="card" class="w-100">
+-          <v-card fluid style="margin-bottom: 80px" class="pa-0">
+-            <v-card-text>
+-              <helpTip :text="$t('helpText.vm.enabled')" inline>
+-                <v-switch :label="$t('enabled')" color="green" inset density="compact" v-model="vmSettings.enabled"></v-switch>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.vm.directory')">
+-                <v-text-field
+-                  :label="$t('directory')"
+-                  v-model="vmSettings.directory"
+-                  append-inner-icon="mdi-folder"
+-                  @click:append-inner="
++  <formPage :title="$t('vm service')">
++    <v-skeleton-loader :loading="vmServiceLoading" type="card" class="w-100">
++      <div class="w-100">
++        <formSection :title="$t('form.general')">
++          <formRow :label="$t('enabled')" :help="$t('helpText.vm.enabled')" path="vm.enabled" toggle v-slot="{ id }">
++            <v-switch :id="id" color="green" inset v-model="vmSettings.enabled" hide-details="auto" density="compact"></v-switch>
++          </formRow>
++          <formRow :label="$t('directory')" :help="$t('helpText.vm.directory')" path="vm.directory" width="l" v-slot="{ id }">
++            <v-text-field :id="id" v-model="vmSettings.directory" append-inner-icon="mdi-folder" @click:append-inner="
+                     openFsDialog((item) => {
+                       vmSettings.directory = item.path;
+                     })
+-                  "
+-                ></v-text-field>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.vm.vdisk_directory')">
+-                <v-text-field
+-                  :label="$t('vdisk directory')"
+-                  v-model="vmSettings.vdisk_directory"
+-                  append-inner-icon="mdi-folder"
+-                  @click:append-inner="
++                  " hide-details="auto"></v-text-field>
++          </formRow>
++          <formRow :label="$t('vdisk directory')" :help="$t('helpText.vm.vdisk_directory')" path="vm.vdisk_directory" width="l" v-slot="{ id }">
++            <v-text-field :id="id" v-model="vmSettings.vdisk_directory" append-inner-icon="mdi-folder" @click:append-inner="
+                     openFsDialog((item) => {
+                       vmSettings.vdisk_directory = item.path;
+                     })
+-                  "
+-                  hide-details="auto"
+-                ></v-text-field>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.vm.iommu')" inline>
+-                <v-checkbox :label="$t('iommu active')" color="green" v-model="vmSettings.iommu_active" readonly hide-details="auto" />
+-              </helpTip>
+-              <v-divider class="my-4"></v-divider>
+-              <span class="text-title-medium font-weight-medium">{{ $t('virtio isos') }}</span>
+-              <v-row class="no-gutters mt-2">
+-                <v-col cols="12" lg="12" md="12" sm="12">
+-                  <helpTip :text="$t('helpText.vm.virtio')">
+-                    <v-select
+-                      :items="virtioIsos"
+-                      item-title="version"
+-                      :label="$t('available virtio iso versions')"
+-                      density="comfortable"
+-                      outlined
+-                      class="mt-2"
+-                      hide-details="auto"
+-                      v-model="selectedVirtioIso"
+-                      :loading="loadingVirtioIsos"
+-                      append-icon="mdi-download"
+-                      @click:append="downloadVirtioIso(selectedVirtioIso)"
+-                    ></v-select>
+-                  </helpTip>
+-                </v-col>
+-              </v-row>
+-              <p class="mt-2">{{ $t('installed virtio isos') }}:</p>
+-              <template v-for="iso in installedVirtioIsos" :key="iso">
+-                <v-chip class="ma-1">{{ iso }}</v-chip>
+-              </template>
+-              <br />
+-              <v-btn class="mt-4" @click="cleanupVirtioIsos()">{{ $t('cleanup virtio isos') }}</v-btn>
+-              <v-divider class="my-4"></v-divider>
+-              <span class="text-title-medium font-weight-medium">{{ $t('huge pages') }}</span>
+-              <helpTip :text="$t('helpText.vm.hugepages')" inline>
+-                <v-switch :label="$t('enabled')" color="green" inset density="compact" v-model="vmSettings.hugepages.enabled" class="mt-2 mb-2" hide-details="auto"></v-switch>
+-              </helpTip>
+-              <v-row class="no-gutters mt-4">
+-                <v-col cols="12" lg="3" md="3" sm="12">
+-                  <helpTip :text="$t('helpText.vm.hugepages_total')">
+-                    <v-text-field
+-                      :label="$t('set huge pages')"
+-                      type="number"
+-                      density="comfortable"
+-                      outlined
+-                      hide-details="auto"
+-                      v-model="vmSettings.hugepages.total"
+-                      :disabled="!vmSettings.hugepages.enabled"
+-                    ></v-text-field>
+-                  </helpTip>
+-                </v-col>
+-                <v-col cols="12" lg="3" md="3" sm="12">
+-                  <helpTip :text="$t('helpText.vm.hugepage_size')">
+-                    <v-text-field
+-                      :label="$t('system huge page size')"
+-                      type="number"
+-                      density="comfortable"
+-                      outlined
+-                      hide-details="auto"
+-                      v-model="vmSettings.hugepages.size_mb"
+-                      :disabled="!vmSettings.hugepages.enabled"
+-                      readonly
+-                      suffix="MB"
+-                    ></v-text-field>
+-                  </helpTip>
+-                </v-col>
+-                <v-col cols="12" lg="3" md="3" sm="12">
+-                  <helpTip :text="$t('helpText.vm.hugepages_used')">
+-                    <v-text-field
+-                      :label="$t('huge pages')"
+-                      type="number"
+-                      density="comfortable"
+-                      outlined
+-                      hide-details="auto"
+-                      v-model="usedHugePages"
+-                      :disabled="!vmSettings.hugepages.enabled"
+-                      readonly
+-                      prepend-inner-icon="mdi-calculator"
+-                      suffix="MB"
+-                    >
+-                    </v-text-field>
+-                  </helpTip>
+-                </v-col>
+-                <v-col cols="12" lg="3" md="3" sm="12">
+-                  <helpTip :text="$t('helpText.vm.hugepages_free')">
+-                    <v-text-field
+-                      :label="$t('free huge pages')"
+-                      type="number"
+-                      density="comfortable"
+-                      outlined
+-                      hide-details="auto"
+-                      v-model="vmSettings.hugepages.free"
+-                      readonly
+-                      :disabled="!vmSettings.hugepages.enabled"
+-                    ></v-text-field>
+-                  </helpTip>
+-                </v-col>
+-              </v-row>
+-            </v-card-text>
+-          </v-card>
+-        </v-skeleton-loader>
+-      </v-container>
+-    </v-container>
+-  </v-container>
+-
++                  " hide-details="auto"></v-text-field>
++          </formRow>
++          <formRow :label="$t('iommu active')" :help="$t('helpText.vm.iommu')" path="vm.iommu_active" toggle v-slot="{ id }">
++            <v-checkbox :id="id" color="green" v-model="vmSettings.iommu_active" readonly hide-details="auto" density="compact" />
++          </formRow>
++        </formSection>
++        <formSection :title="$t('virtio isos')">
++          <formRow :label="$t('available virtio iso versions')" :help="$t('helpText.vm.virtio')" width="s" v-slot="{ id }">
++            <v-select :id="id" :items="virtioIsos" item-title="version" v-model="selectedVirtioIso" :loading="loadingVirtioIsos" append-icon="mdi-download" @click:append="downloadVirtioIso(selectedVirtioIso)" hide-details="auto"></v-select>
++          </formRow>
++          <p class="mt-2">{{ $t('installed virtio isos') }}:</p>
++          <template v-for="iso in installedVirtioIsos" :key="iso">
++            <v-chip class="ma-1">{{ iso }}</v-chip>
++          </template>
++          <div class="f-buttons">
++            <v-btn variant="outlined" @click="cleanupVirtioIsos()">{{ $t('cleanup virtio isos') }}</v-btn>
++          </div>
++        </formSection>
++        <formSection :title="$t('huge pages')">
++          <formRow :label="$t('enabled')" :help="$t('helpText.vm.hugepages')" path="vm.hugepages.enabled" toggle v-slot="{ id }">
++            <v-switch :id="id" color="green" inset v-model="vmSettings.hugepages.enabled" hide-details="auto" density="compact"></v-switch>
++          </formRow>
++          <formRow :label="$t('set huge pages')" :help="$t('helpText.vm.hugepages_total')" path="vm.hugepages.total" width="xs" v-slot="{ id }">
++            <v-text-field :id="id" type="number" v-model="vmSettings.hugepages.total" :disabled="!vmSettings.hugepages.enabled" hide-details="auto"></v-text-field>
++          </formRow>
++          <formRow :label="$t('system huge page size')" :help="$t('helpText.vm.hugepage_size')" path="vm.hugepages.size_mb" width="xs" v-slot="{ id }">
++            <v-text-field :id="id" type="number" v-model="vmSettings.hugepages.size_mb" :disabled="!vmSettings.hugepages.enabled" readonly suffix="MB" hide-details="auto"></v-text-field>
++          </formRow>
++          <formRow :label="$t('huge pages')" :help="$t('helpText.vm.hugepages_used')" width="xs" v-slot="{ id }">
++            <v-text-field :id="id" type="number" v-model="usedHugePages" :disabled="!vmSettings.hugepages.enabled" readonly prepend-inner-icon="mdi-calculator" suffix="MB" hide-details="auto"></v-text-field>
++          </formRow>
++          <formRow :label="$t('free huge pages')" :help="$t('helpText.vm.hugepages_free')" path="vm.hugepages.free" width="xs" v-slot="{ id }">
++            <v-text-field :id="id" type="number" v-model="vmSettings.hugepages.free" readonly :disabled="!vmSettings.hugepages.enabled" hide-details="auto"></v-text-field>
++          </formRow>
++        </formSection>
++      </div>
++    </v-skeleton-loader>
++    <template #bar>
++      <applyBar :form="form" :effects="form.changes.value.some((c) => ['vm.enabled', 'vm.directory', 'vm.vdisk_directory'].includes(c)) ? [$t('form.effect.vm')] : []" @apply="setVMService()" />
++    </template>
++  </formPage>
+   <!-- File System Navigator Dialog -->
+   <fsNavigatorDialog v-model="fsDialog" :initial-path="'/'" select-type="directory" :title="$t('select directory')" @selected="handleFsSelected" />
+-
+-  <!-- Floating Action Button -->
+-  <v-fab @click="setVMService()" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+-    <v-icon>mdi-content-save</v-icon>
+-  </v-fab>
+-
+ </template>
+ 
+ <script setup>
++import formPage from '@/components/form/formPage.vue';
++import formSection from '@/components/form/formSection.vue';
++import formRow from '@/components/form/formRow.vue';
++import applyBar from '@/components/form/applyBar.vue';
++import { useFormState } from '@/composables/useFormState';
+ import { onMounted, ref, watch } from 'vue';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
+ import fsNavigatorDialog from '@/components/fsNavigatorDialog.vue';
+-import helpTip from '@/components/helpTip.vue';
+ 
+ const fsDialog = ref(false);
+ const fsDialogCallback = ref(null);
+@@ -189,6 +99,12 @@ const loadingVirtioIsos = ref(false);
+ const selectedVirtioIso = ref('');
+ const installedVirtioIsos = ref([]);
+ 
++// What is not applied yet; commit() after loading and after saving.
++const form = useFormState({
++  get: () => ({ vm: vmSettings.value }),
++  set: (key, value) => (vmSettings.value = value),
++});
++
+ onMounted(() => {
+   getVMService();
+   getVirtioIsoVersions();
+@@ -229,6 +145,7 @@ const getVMService = async () => {
+     }
+ 
+     vmSettings.value = await res.json();
++    form.commit('vm');
+   } catch (e) {
+     const [userMessage, apiErrorMessage] = e.message.split('|$|');
+     showSnackbarError(userMessage, apiErrorMessage);
+@@ -261,6 +178,7 @@ const setVMService = async () => {
+     }
+ 
+     showSnackbarSuccess(t('vm service changed successfully'));
++    form.commit();
+     emit('refresh-drawer');
+   } catch (e) {
+     const [userMessage, apiErrorMessage] = e.message.split('|$|');

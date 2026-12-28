@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 13:11:35 +0200
+Subject: [PATCH] Translations (es, not reviewed by a speaker): the form and
+ apply bar strings
+
+---
+ src/locales/es.json | 63 ++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 62 insertions(+), 1 deletion(-)
+
+diff --git a/src/locales/es.json b/src/locales/es.json
+index c12ae32..60ac566 100644
+--- a/src/locales/es.json
++++ b/src/locales/es.json
+@@ -1866,5 +1866,66 @@
+   "or add more repositories to expand your selection": "O añade más repositorios para ampliar tu selección",
+   "manage repositories": "Gestionar repositorios",
+   "spaces in the container name are removed automatically": "Spaces in the container name are removed automatically",
+-  "items selected": "elementos seleccionados"
++  "items selected": "elementos seleccionados",
++  "form": {
++    "back": "Atrás",
++    "sections": "Secciones",
++    "changed": "modificado",
++    "apply": "Aplicar",
++    "discard": "Descartar",
++    "apply_region": "Cambios sin aplicar",
++    "one_change": "1 cambio sin aplicar:",
++    "changes": "{count} cambios sin aplicar:",
++    "leave_title": "¿Salir sin aplicar?",
++    "stay": "Quedarse en esta página",
++    "leave": "Salir y perderlos",
++    "ntp_servers": "Servidores NTP",
++    "preset_kernel": "Kernel en actualizaciones manuales",
++    "auto_kernel": "Kernel en actualizaciones automáticas",
++    "intro": {
++      "system": "Nombre, teclado y reloj de este servidor, y qué se conserva tras un reinicio.",
++      "webui": "Cómo se accede a estas páginas: cifrado, puertos y en qué conexiones de red.",
++      "time": "El reloj del servidor, ajustado a mano o por servidores de hora (NTP).",
++      "updates": "Buscar versiones nuevas y qué incluye una actualización que inicies.",
++      "auto": "Instalar actualizaciones según un horario, sin intervención.",
++      "swap": "Un archivo en un pool que entra en uso cuando la memoria se llena.",
++      "logs": "Los logs se guardan en memoria y se pierden al reiniciar.",
++      "display": "La pantalla conectada al servidor.",
++      "sounds": "Pitidos del altavoz del servidor.",
++      "binfmt": "Ejecutar programas compilados para otro procesador.",
++      "proxy": "Para redes que solo llegan a internet a través de un proxy. Si no, déjalo vacío.",
++      "checks": "Cuándo se comprueban las unidades y con qué frecuencia se te avisa."
++    },
++    "effect": {
++      "webui": "Reinicia el servidor web: esta página puede no estar disponible un momento o pasar a otra dirección.",
++      "certificates": "Crea certificados nuevos: los navegadores vuelven a pedir que se confíe en ellos.",
++      "ntp": "Reinicia o detiene el servicio de hora.",
++      "logs": "Cambia el tamaño de la carpeta de logs en memoria.",
++      "swap": "Vuelve a configurar el archivo swap.",
++      "binfmt_off": "Desactivar binfmt surte efecto tras un reinicio.",
++      "smart": "El monitor de unidades (smartd) vuelve a leer su configuración.",
++      "docker": "Al guardar se detiene Docker y se vuelve a iniciar: los contenedores en ejecución se interrumpen.",
++      "lxc": "Reinicia el servicio LXC: los contenedores en ejecución se detienen.",
++      "vm": "Reinicia el servicio de máquinas virtuales: afecta a las que estén en ejecución.",
++      "hub": "Reescribe las programaciones de actualización (cron).",
++      "rsync": "Reinicia el servicio rsync si está en ejecución.",
++      "network": "Inicia, detiene o reinicia los servicios que cambiaste; las conexiones que pasan por ellos se interrumpen.",
++      "nut": "Reinicia los servicios del SAI (NUT): el SAI no se vigila durante un momento.",
++      "interfaces": "Al aplicar se reinicia la red. Hay que confirmar en poco tiempo o vuelve la configuración anterior."
++    },
++    "checks": "Comprobaciones y avisos",
++    "add_network": "Añadir red",
++    "refresh_log": "Volver a leer",
++    "general": "General",
++    "add_provider": "Añadir proveedor",
++    "add_cron": "Añadir tarea cron",
++    "add_user": "Añadir usuario",
++    "add_zram": "Añadir dispositivo ZRAM",
++    "add_driver": "Instalar driver",
++    "add_initiator": "Añadir destino",
++    "add_target": "Añadir destino",
++    "edit_view": "Editar vista",
++    "create_sensor": "Crear sensor",
++    "security": "Seguridad"
++  }
+ }

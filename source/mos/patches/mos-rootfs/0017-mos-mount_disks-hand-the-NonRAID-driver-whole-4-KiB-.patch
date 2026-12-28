@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 08:30:28 +0200
+Subject: [PATCH] mos-mount_disks: hand the NonRAID driver whole 4 KiB blocks,
+ unless the superblock records otherwise
+
+---
+ rootfs_files/usr/local/bin/mos-mount_disks | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/rootfs_files/usr/local/bin/mos-mount_disks b/rootfs_files/usr/local/bin/mos-mount_disks
+index f772de0..31f4c73 100644
+--- a/rootfs_files/usr/local/bin/mos-mount_disks
++++ b/rootfs_files/usr/local/bin/mos-mount_disks
+@@ -459,8 +459,8 @@ do
+       if [ -e "/dev/disk/by-id/$LINK" ] ; then
+         # Only a disk that is there has a size: the arithmetic error for a missing one ended the loop over all pools
+         SIZE=$(( $(blockdev --getsz /dev/disk/by-id/$LINK) / 2 ))
+-        # Sizes in an imported superblock are whole 4 KiB blocks
+-        [ -n "$DEVICE_ID" ] && SIZE=$(( SIZE / 4 * 4 ))
++        # The driver reads whole 4 KiB blocks: a rest is left out, unless the superblock records it
++        [ "$(grep "diskSize\.$parity=" <<< "$NONRAID_STAT" | cut -d '=' -f2)" = "$SIZE" ] || SIZE=$(( SIZE / 4 * 4 ))
+         echo "import $parity $DEV_PATH 0 $SIZE 0 $ID" > /proc/nmdcmd
+       else
+         echo "import $parity '' 0 0 0 ''" > /proc/nmdcmd
+@@ -515,7 +515,7 @@ do
+       # If disk is found then import it otherwise mount it as missing
+       if [ -n "$DEV_PATH" ] && [ -e "/dev/$DEV_PATH" ] ; then
+         SIZE=$(( $(blockdev --getsz /dev/$DEV_PATH) / 2 ))
+-        [ -n "$ARRAY_ID" ] && SIZE=$(( SIZE / 4 * 4 ))
++        [ "$(grep "diskSize\.$disk=" <<< "$NONRAID_STAT" | cut -d '=' -f2)" = "$SIZE" ] || SIZE=$(( SIZE / 4 * 4 ))
+         echo "import $disk $DEV_PATH 0 $SIZE 0 $UUID" > /proc/nmdcmd
+       else
+         echo "import $disk '' 0 0 0 ''" > /proc/nmdcmd

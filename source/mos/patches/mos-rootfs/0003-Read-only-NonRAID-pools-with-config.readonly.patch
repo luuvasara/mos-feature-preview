@@ -1,0 +1,88 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Sun, 27 Dec 2026 07:11:04 +0200
+Subject: [PATCH] Read-only NonRAID pools with config.readonly
+
+mos-mount_disks: mount data disks ro without replaying the log and MergerFS with ro, check the parity
+without correction after an unclean shutdown. mos-cron_update: scheduled check without correction.
+---
+ rootfs_files/usr/local/bin/mos-cron_update |  6 +++++-
+ rootfs_files/usr/local/bin/mos-mount_disks | 20 +++++++++++++++++---
+ 2 files changed, 22 insertions(+), 4 deletions(-)
+
+diff --git a/rootfs_files/usr/local/bin/mos-cron_update b/rootfs_files/usr/local/bin/mos-cron_update
+index c44ddac..e8b8850 100644
+--- a/rootfs_files/usr/local/bin/mos-cron_update
++++ b/rootfs_files/usr/local/bin/mos-cron_update
+@@ -75,7 +75,11 @@ if [ "$ID_NONRAID" != "" ] && [ "$ID_NONRAID" != "null" ]; then
+   if [ "$CHECK_ENABLED" != "" ] && [ "$CHECK_ENABLED" != "null" ] && [ "$CHECK_ENABLED" == "true" ]; then
+     POOL_NAME=$(echo "$POOLS_JSON" | jq -r ".[] | select(.id == \"$ID_NONRAID\") | .name")
+     CHECK_SCHEDULE=$(echo "$POOLS_JSON" | jq -r ".[] | select(.id == \"$ID_NONRAID\") | .config.check.schedule")
+-    nonraid_cron="# MOS $POOL_NAME Parity Check:"'\n'"$CHECK_SCHEDULE echo \"check\" > /proc/nmdcmd 2>/dev/null"'\n'
++    CHECK_READONLY=$(echo "$POOLS_JSON" | jq -r ".[] | select(.id == \"$ID_NONRAID\") | .config.readonly // false")
++    # Without NOCORRECT the check writes to the parity
++    CHECK_COMMAND="check"
++    [ "$CHECK_READONLY" == "true" ] && CHECK_COMMAND="check NOCORRECT"
++    nonraid_cron="# MOS $POOL_NAME Parity Check:"'\n'"$CHECK_SCHEDULE echo \"$CHECK_COMMAND\" > /proc/nmdcmd 2>/dev/null"'\n'
+   fi
+ fi
+ crontab="$crontab$nonraid_cron"
+diff --git a/rootfs_files/usr/local/bin/mos-mount_disks b/rootfs_files/usr/local/bin/mos-mount_disks
+index 077fee7..b09cff4 100644
+--- a/rootfs_files/usr/local/bin/mos-mount_disks
++++ b/rootfs_files/usr/local/bin/mos-mount_disks
+@@ -75,6 +75,15 @@ mergerfs_mount_disk() {
+     if [ "$7" == "nonraid" ] ; then
+       DEVICE_PATH="/dev/nmd${4}p1"
+       MOUNT_OPTIONS="-o nodiscard"
++      if [ "$8" == "true" ] ; then
++        # Replaying the log would write to the disk, also with ro
++        case "$1" in
++          xfs) MOUNT_OPTIONS="-o ro,nodiscard,norecovery" ;;
++          btrfs) MOUNT_OPTIONS="-o ro,nodiscard,rescue=nologreplay" ;;
++          ext4) MOUNT_OPTIONS="-o ro,nodiscard,noload" ;;
++          *) MOUNT_OPTIONS="-o ro,nodiscard" ;;
++        esac
++      fi
+     else
+       DEVICE_PATH="$(uuid_check $2)"
+     fi
+@@ -512,6 +521,8 @@ do
+     fi
+ 
+     MERGERFS_OPTIONS=$(mergerfs_build_options "$POOL_JSON")
++    POOL_READONLY=$(echo "$POOL_JSON" | jq -r '.config.readonly // false')
++    [ "$POOL_READONLY" == "true" ] && MERGERFS_OPTIONS="$MERGERFS_OPTIONS,ro"
+     POOL_SHARED=$(echo "$POOL_JSON" | jq -r '.config.shared // false')
+     for data_slot in $(echo "$POOL_JSON" | jq -r '.data_devices[].slot')
+     do
+@@ -520,7 +531,7 @@ do
+       DISK_ID=$(echo "$DISK_DETAILS" | jq -r '.id')
+       DISK_FS=$(echo "$DISK_DETAILS" | jq -r '.filesystem')
+       logger "Mounting$ENCRYPTED_TEXT mergerfs disk${DISK_ID} from: $POOL"
+-      mergerfs_mount_disk "$DISK_FS" "$DISK_ID" "$POOL" "$data_slot" "$POOL_ENCRYPTED" "$DECRYPTION_KEY" "nonraid"
++      mergerfs_mount_disk "$DISK_FS" "$DISK_ID" "$POOL" "$data_slot" "$POOL_ENCRYPTED" "$DECRYPTION_KEY" "nonraid" "$POOL_READONLY"
+       EXIT_STATUS=$?
+       if [ "$EXIT_STATUS" != "0" ] ; then
+         umount /mnt/$POOL >/dev/null 2>&1
+@@ -564,7 +575,10 @@ do
+       UNCLEAN_CHECK=$(echo "$POOL_JSON" | jq -r '.config.unclean_check')
+       if [ "$PARITY_COUNT" != "0" ] ; then
+         if [ "$UNCLEAN_CHECK" == "true" ] ; then
+-          { echo "check" > /proc/nmdcmd; } 2>/dev/null
++          # Without NOCORRECT the check writes to the parity
++          CHECK_COMMAND="check"
++          [ "$POOL_READONLY" == "true" ] && CHECK_COMMAND="check NOCORRECT"
++          { echo "$CHECK_COMMAND" > /proc/nmdcmd; } 2>/dev/null
+           notify -t "nonraid" -m "Parity check for $POOL started" -p "alert"
+         else
+           notify -t "nonraid" -m "Parity check for $POOL on unclean shutdown is disabled" -p "alert"
+@@ -580,7 +594,7 @@ do
+     else
+       echo "set md_write_method 0" > /proc/nmdcmd
+     fi
+-    chown_pool "$POOL"
++    [ "$POOL_READONLY" == "true" ] || chown_pool "$POOL"
+   elif [ "$POOL_TYPE" == "btrfs" ] ; then
+     create_pool_directory "$POOL" "$POOL_TYPE" || { echo "Pool $POOL already mounted" ; continue ; }
+     logger "Mounting$ENCRYPTED_TEXT btrfs pool: $POOL"

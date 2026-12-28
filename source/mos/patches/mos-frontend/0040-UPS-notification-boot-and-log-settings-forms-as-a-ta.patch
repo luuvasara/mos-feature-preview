@@ -1,0 +1,1504 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 09:12:08 +0200
+Subject: [PATCH] UPS, notification, boot and log settings: forms as a table
+
+Saving moves to the bar under the form; the log page has a Read again button at its title.
+---
+ src/locales/en.json                     |   7 +-
+ src/views/mosSettings/boot.vue          | 148 ++---
+ src/views/mosSettings/logs.vue          |  69 +--
+ src/views/mosSettings/notifications.vue | 303 ++++------
+ src/views/mosSettings/nut.vue           | 767 ++++++++++--------------
+ 5 files changed, 514 insertions(+), 780 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index f91c4ec..bb8cd92 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -2670,9 +2670,12 @@
+       "vm": "Restarts the VM service: running virtual machines are affected.",
+       "hub": "Rewrites the update schedules (cron).",
+       "rsync": "Restarts the rsync service if it is running.",
+-      "network": "Starts, stops or restarts the services you changed; connections through them are interrupted."
++      "network": "Starts, stops or restarts the services you changed; connections through them are interrupted.",
++      "nut": "Restarts the UPS services (NUT): the UPS is not watched for a moment."
+     },
+     "add_network": "Add network",
+-    "general": "General"
++    "refresh_log": "Read again",
++    "general": "General",
++    "add_provider": "Add provider"
+   }
+ }
+diff --git a/src/views/mosSettings/boot.vue b/src/views/mosSettings/boot.vue
+index a20b6d8..a335709 100644
+--- a/src/views/mosSettings/boot.vue
++++ b/src/views/mosSettings/boot.vue
+@@ -1,96 +1,41 @@
+ <template>
+-  <v-container fluid class="d-flex justify-center">
+-    <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+-      <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <v-row>
+-          <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px">
+-            <v-icon @click="$router.back()" class="mr-2" style="vertical-align: middle">mdi-arrow-left</v-icon>
+-          </v-col>
+-          <div class="d-flex align-center ga-3 mb-4" style="height: 40px">
+-            <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+-            <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ $t('boot') }}</h2>
+-          </div>
+-        </v-row>
+-      </v-container>
+-      <v-container fluid class="pa-0">
+-        <v-card class="pa-0" style="margin-bottom: 80px">
+-          <v-card-text class="pb-2">
+-            <span class="text-title-medium font-weight-medium">{{ $t('install to disk') }}</span>
+-            <p class="text-body-2 text-medium-emphasis mt-1 mb-3">{{ $t('transfer usb data to disk device') }}</p>
+-            <v-row no-gutters>
+-              <v-col cols="12" md="4" lg="3">
+-                <v-btn color="primary" rounded size="large" block prepend-icon="mdi-harddisk-plus" variant="tonal" @click="openInstallToDiskDialog()">
+-                  {{ $t('install to disk') }}
+-                </v-btn>
+-              </v-col>
+-            </v-row>
+-          </v-card-text>
+-
+-          <v-divider class="my-2"></v-divider>
+-
+-          <v-card-text class="pt-2">
+-            <span class="text-title-medium font-weight-medium">{{ $t('grub') }}</span>
+-            <p class="text-body-2 text-medium-emphasis mt-1 mb-3">{{ $t('edit grub.cfg') }}</p>
+-            <v-row no-gutters>
+-              <v-col cols="12" md="4" lg="3">
+-                <v-btn color="primary" rounded size="large" block prepend-icon="mdi-file-document-edit-outline" variant="tonal" @click="openFileEditor('/boot/grub/grub.cfg')">
+-                  {{ $t('edit grub.cfg') }}
+-                </v-btn>
+-              </v-col>
+-            </v-row>
+-          </v-card-text>
+-        </v-card>
+-      </v-container>
+-    </v-container>
+-  </v-container>
+-
++  <formPage :title="$t('boot')">
++    <formSection :title="$t('install to disk')">
++      <p class="text-body-2 text-medium-emphasis mt-1 mb-3">{{ $t('transfer usb data to disk device') }}</p>
++      <div class="f-buttons">
++        <v-btn color="primary" prepend-icon="mdi-harddisk-plus" @click="openInstallToDiskDialog()" variant="tonal">{{ $t('install to disk') }}</v-btn>
++      </div>
++    </formSection>
++    <formSection :title="$t('grub')">
++      <p class="text-body-2 text-medium-emphasis mt-1 mb-3">{{ $t('edit grub.cfg') }}</p>
++      <div class="f-buttons">
++        <v-btn color="primary" prepend-icon="mdi-file-document-edit-outline" @click="openFileEditor('/boot/grub/grub.cfg')" variant="tonal">{{ $t('edit grub.cfg') }}</v-btn>
++      </div>
++    </formSection>
++  </formPage>
+   <!-- Install to Disk Dialog -->
+   <v-dialog v-model="installToDiskDialog.value" max-width="500">
+     <v-card class="pa-0" :title="$t('install to disk')" prepend-icon="mdi-harddisk-plus">
+-      <v-card-text>
++      <v-card-text class="f-dialog">
+         <p class="mb-4">{{ $t('transfer usb data to disk device') }}</p>
+-        <helpTip :text="$t('helpText.boot.disk')">
+-          <v-select
+-            v-model="installToDiskDialog.disk"
+-            :items="
+-              Array.isArray(unassignedDisks)
+-                ? unassignedDisks.map((disk) => ({
+-                    title: `${disk.device} (${disk.size_human})`,
+-                    value: disk.device,
+-                  }))
+-                : []
+-            "
+-            item-title="title"
+-            item-value="value"
+-            :label="$t('device')"
+-            density="comfortable"
+-          />
+-        </helpTip>
+-        <helpTip :text="$t('helpText.boot.filesystem')">
+-          <v-select v-model="installToDiskDialog.filesystem" :items="['ext4', 'btrfs', 'xfs', 'vfat']" :label="$t('filesystem')" required outlined density="comfortable"></v-select>
+-        </helpTip>
+-        <helpTip :text="$t('helpText.boot.extra_partition')" inline>
+-          <v-switch v-model="installToDiskDialog.extra_partition" :label="$t('extra partition')" inset color="green" density="compact" hide-details="auto"></v-switch>
+-        </helpTip>
+-        <div class="d-flex align-center">
+-          <helpTip :text="$t('helpText.boot.backup_label')" inline>
+-            <v-switch v-model="installToDiskDialog.backup_label" :label="$t('set backup label on new device')" inset color="green" density="compact" hide-details="auto"></v-switch>
+-          </helpTip>
+-        </div>
+-        <helpTip :text="$t('helpText.boot.restore')" inline>
+-          <v-switch v-model="installToDiskDialog.restore" :label="$t('restore from file (mos backup)')" inset color="green" density="compact" hide-details="auto"></v-switch>
+-        </helpTip>
+-        <helpTip v-if="bootBackupFiles.length > 0 && bootBackupFiles[0] !== '' && installToDiskDialog.restore" :text="$t('helpText.boot.tar_file')">
+-          <v-select
+-            v-model="installToDiskDialog.tar_file"
+-            :items="bootBackupFiles"
+-            :label="$t('tar file')"
+-            outlined
+-            density="comfortable"
+-            class="mt-4"
+-            hide-details="auto"
+-          ></v-select>
+-        </helpTip>
++        <formRow :label="$t('device')" :help="$t('helpText.boot.disk')" width="s" v-slot="{ id }">
++          <v-select :id="id" v-model="installToDiskDialog.disk" :items=" Array.isArray(unassignedDisks) ? unassignedDisks.map((disk) => ({ title: `${disk.device} (${disk.size_human})`, value: disk.device, })) : [] " item-title="title" item-value="value" hide-details="auto" />
++        </formRow>
++        <formRow :label="$t('filesystem')" :help="$t('helpText.boot.filesystem')" width="s" v-slot="{ id }">
++          <v-select :id="id" v-model="installToDiskDialog.filesystem" :items="['ext4', 'btrfs', 'xfs', 'vfat']" required hide-details="auto"></v-select>
++        </formRow>
++        <formRow :label="$t('extra partition')" :help="$t('helpText.boot.extra_partition')" toggle v-slot="{ id }">
++          <v-switch :id="id" v-model="installToDiskDialog.extra_partition" inset color="green" hide-details="auto" density="compact"></v-switch>
++        </formRow>
++        <formRow :label="$t('set backup label on new device')" :help="$t('helpText.boot.backup_label')" toggle v-slot="{ id }">
++          <v-switch :id="id" v-model="installToDiskDialog.backup_label" inset color="green" hide-details="auto" density="compact"></v-switch>
++        </formRow>
++        <formRow :label="$t('restore from file (mos backup)')" :help="$t('helpText.boot.restore')" toggle v-slot="{ id }">
++          <v-switch :id="id" v-model="installToDiskDialog.restore" inset color="green" hide-details="auto" density="compact"></v-switch>
++        </formRow>
++        <formRow v-if="bootBackupFiles.length > 0 && bootBackupFiles[0] !== '' && installToDiskDialog.restore" :label="$t('tar file')" :help="$t('helpText.boot.tar_file')" width="s" v-slot="{ id }">
++          <v-select :id="id" v-model="installToDiskDialog.tar_file" :items="bootBackupFiles" hide-details="auto"></v-select>
++        </formRow>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -100,24 +45,11 @@
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+   <!-- Install Output Dialog (WebSocket) -->
+   <v-dialog v-model="installOutputDialog.value" max-width="800" persistent>
+     <v-card>
+       <v-card-text class="pa-1">
+-        <div
+-          ref="installScrollContainer"
+-          :style="{
+-            height: 'calc(100vh - 340px)',
+-            overflow: 'auto',
+-            whiteSpace: 'pre',
+-            fontFamily: 'monospace',
+-            border: '1px solid ' + ($vuetify.theme && $vuetify.theme.name == 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.12)'),
+-            borderRadius: '4px',
+-            backgroundColor: $vuetify.theme && $vuetify.theme.name == 'dark' ? '#121212' : '#fafafa',
+-            color: $vuetify.theme && $vuetify.theme.name == 'dark' ? '#e0e0e0' : '#111',
+-          }"
+-        >
++        <div ref="installScrollContainer" :style="{ height: 'calc(100vh - 340px)', overflow: 'auto', whiteSpace: 'pre', fontFamily: 'monospace', border: '1px solid ' + ($vuetify.theme && $vuetify.theme.name == 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.12)'), borderRadius: '4px', backgroundColor: $vuetify.theme && $vuetify.theme.name == 'dark' ? '#121212' : '#fafafa', color: $vuetify.theme && $vuetify.theme.name == 'dark' ? '#e0e0e0' : '#111', }">
+           <div v-for="(line, index) in installOutputDialog.data" :key="index" style="padding-left: 4px; padding-right: 4px; white-space: pre-wrap">
+             <small>{{ line }}</small>
+           </div>
+@@ -127,21 +59,19 @@
+       <v-card-actions>
+         <v-progress-circular v-if="installOutputDialog.loading" color="primary" class="ma-0" indeterminate />
+         <v-spacer />
+-        <v-btn v-if="installOutputDialog.loading" color="error" text :disabled="installOutputDialog.cancelling || !installOutputDialog.operationId" @click="cancelInstallToDisk()">
+-          {{ $t('cancel') }}
+-        </v-btn>
+-        <v-btn color="onPrimary" text :disabled="installOutputDialog.loading" @click="closeInstallOutputDialog()">
+-          {{ $t('close') }}
+-        </v-btn>
++        <v-btn v-if="installOutputDialog.loading" color="error" text :disabled="installOutputDialog.cancelling || !installOutputDialog.operationId" @click="cancelInstallToDisk()">{{ $t('cancel') }}</v-btn>
++        <v-btn color="onPrimary" text :disabled="installOutputDialog.loading" @click="closeInstallOutputDialog()">{{ $t('close') }}</v-btn>
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+   <!-- File Edit Dialog -->
+   <FileEditDialog v-model="editFileDialogVisible" :path="selectedFilePath" :createBackup="true" :title="$t('edit file')" />
+ </template>
+ 
+ <script setup>
++import formPage from '@/components/form/formPage.vue';
++import formSection from '@/components/form/formSection.vue';
++import formRow from '@/components/form/formRow.vue';
+ import { ref, onMounted, reactive, onUnmounted, watch, nextTick } from 'vue';
+ import { io } from 'socket.io-client';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+diff --git a/src/views/mosSettings/logs.vue b/src/views/mosSettings/logs.vue
+index 2a58098..7a81186 100644
+--- a/src/views/mosSettings/logs.vue
++++ b/src/views/mosSettings/logs.vue
+@@ -1,65 +1,36 @@
+ <template>
+-  <v-container fluid class="d-flex justify-center">
+-    <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+-      <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <v-row>
+-          <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px">
+-            <v-icon @click="$router.back()" class="mr-2" style="vertical-align: middle">mdi-arrow-left</v-icon>
+-          </v-col>
+-          <div class="d-flex align-center ga-3 mb-4" style="height: 40px">
+-            <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+-            <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ $t('logs') }}</h2>
+-          </div>
+-        </v-row>
+-      </v-container>
+-      <v-container fluid class="pa-0">
+-        <v-card fluid style="margin-bottom: 80px" class="pa-0">
+-          <v-card-text>
+-            <v-row>
+-              <v-col cols="12" md="6">
+-                <helpTip :text="$t('helpText.logs.file')">
+-                  <v-select v-model="selectedLog" :items="logs" :label="$t('select log file')" outlined hide-details="auto" @update:modelValue="getLogFileContent(selectedLog, lines)" />
+-                </helpTip>
+-              </v-col>
+-              <v-col cols="12" md="6">
+-                <helpTip :text="$t('helpText.logs.lines')">
+-                  <v-text-field v-model="lines" :label="$t('lines')" type="number" outlined hide-details="auto" @keyup.enter="getLogFileContent(selectedLog)" />
+-                </helpTip>
+-              </v-col>
+-            </v-row>
+-            <div class="mt-4" style="flex-grow: 1; height: calc(100vh - 340px); overflow: auto; white-space: pre; font-family: monospace; border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 4px">
+-              <div
+-                v-for="(line, idx) in logFileContent.split('\n')"
+-                :key="idx"
+-                :style="
++  <formPage :title="$t('logs')">
++    <template #head>
++      <v-btn color="primary" variant="tonal" prepend-icon="mdi-refresh" :disabled="!selectedLog" @click="getLogFileContent(selectedLog)">{{ $t('form.refresh_log') }}</v-btn>
++    </template>
++    <formSection :title="$t('logs')">
++      <formRow :label="$t('select log file')" :help="$t('helpText.logs.file')" width="s" v-slot="{ id }">
++        <v-select :id="id" v-model="selectedLog" :items="logs" @update:modelValue="getLogFileContent(selectedLog, lines)" hide-details="auto" />
++      </formRow>
++      <formRow :label="$t('lines')" :help="$t('helpText.logs.lines')" width="xs" v-slot="{ id }">
++        <v-text-field :id="id" v-model="lines" type="number" @keyup.enter="getLogFileContent(selectedLog)" hide-details="auto" />
++      </formRow>
++      <div class="mt-4" style="flex-grow: 1; height: calc(100vh - 340px); overflow: auto; white-space: pre; font-family: monospace; border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 4px">
++        <div v-for="(line, idx) in logFileContent.split('\n')" :key="idx" :style="
+                   /error/i.test(line)
+                     ? { background: '#ffebee', color: '#b71c1c', padding: '2px 6px', display: 'block' }
+                     : /warn(?:ing)?/i.test(line)
+                       ? { background: '#fff8e1', color: '#ff6f00', padding: '2px 6px', display: 'block' }
+                       : { padding: '2px 6px', display: 'block' }
+-                "
+-              >
+-                {{ line }}
+-              </div>
+-            </div>
+-          </v-card-text>
+-        </v-card>
+-      </v-container>
+-    </v-container>
+-  </v-container>
+-
+-  <!-- Floating Action Button -->
+-  <v-fab :disabled="!selectedLog" @click="getLogFileContent(selectedLog)" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+-    <v-icon>mdi-refresh</v-icon>
+-  </v-fab>
++                ">{{ line }}</div>
++      </div>
++    </formSection>
++  </formPage>
+ </template>
+ 
+ <script setup>
++import formPage from '@/components/form/formPage.vue';
++import formSection from '@/components/form/formSection.vue';
++import formRow from '@/components/form/formRow.vue';
+ import { onMounted, ref } from 'vue';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
+-import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const logs = ref([]);
+diff --git a/src/views/mosSettings/notifications.vue b/src/views/mosSettings/notifications.vue
+index 52028c2..c1bc8e4 100644
+--- a/src/views/mosSettings/notifications.vue
++++ b/src/views/mosSettings/notifications.vue
+@@ -1,175 +1,101 @@
+ <template>
+-  <v-container fluid class="d-flex justify-center">
+-    <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+-      <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <v-row>
+-          <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px">
+-            <v-icon @click="$router.back()" class="mr-2" style="vertical-align: middle">mdi-arrow-left</v-icon>
+-          </v-col>
+-          <div class="d-flex align-center ga-3 mb-4" style="height: 40px">
+-            <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+-            <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ $t('notifications') }}</h2>
++  <formPage :title="$t('notifications')">
++    <formSection :title="$t('form.general')">
++      <v-tabs v-if="providerNames.length > 0" v-model="selectedProvider" bg-color="transparent" color="primary" class="mb-3" show-arrows>
++        <v-tab v-for="provider in providerNames" :key="`tab-${provider}`" :value="provider">
++          <div class="d-flex align-center ga-2">
++            <span>{{ provider === EMAIL_PROVIDER ? $t('email') : provider }}</span>
++            <v-chip size="x-small" variant="tonal">{{ providers[provider]?.enabled ? $t('enabled') : $t('disabled') }}</v-chip>
+           </div>
+-        </v-row>
+-      </v-container>
+-
+-      <v-container fluid class="pa-0">
+-        <v-card class="pa-0" style="margin-bottom: 80px">
+-          <v-card-text class="pt-0">
+-            <v-tabs v-if="providerNames.length > 0" v-model="selectedProvider" bg-color="transparent" color="primary" class="mb-3" show-arrows>
+-              <v-tab v-for="provider in providerNames" :key="`tab-${provider}`" :value="provider">
+-                <div class="d-flex align-center ga-2">
+-                  <span>{{ provider === EMAIL_PROVIDER ? $t('email') : provider }}</span>
+-                  <v-chip size="x-small" variant="tonal">
+-                    {{ providers[provider]?.enabled ? $t('enabled') : $t('disabled') }}
+-                  </v-chip>
+-                </div>
+-              </v-tab>
+-              <v-tab value="add-provider" @click="showAddProviderDialog = true" class="ml-2">
+-                <v-icon>mdi-plus</v-icon>
+-              </v-tab>
+-            </v-tabs>
+-
+-            <v-window v-if="providerNames.length > 0" v-model="selectedProvider">
+-              <v-window-item v-for="provider in providerNames" :key="`window-${provider}`" :value="provider">
+-                <template v-if="provider === EMAIL_PROVIDER">
+-                  <helpTip :text="$t('helpText.notifications.enabled')" inline>
+-                    <v-switch v-model="providers[provider].enabled" :label="$t('enabled')" color="green" density="compact" inset hide-details="auto"></v-switch>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.notifications.smtp_host')">
+-                    <v-text-field v-model="providers[provider].smtp_host" :label="$t('smtp host')" class="mt-4" hide-details="auto"></v-text-field>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.notifications.smtp_port')">
+-                    <v-text-field v-model.number="providers[provider].smtp_port" :label="$t('smtp port')" type="number" class="mt-4" hide-details="auto"></v-text-field>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.notifications.smtp_tls')" inline>
+-                    <v-switch v-model="providers[provider].smtp_tls" :label="$t('smtp tls')" color="green" density="compact" inset class="mt-2" hide-details="auto"></v-switch>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.notifications.smtp_user')">
+-                    <v-text-field v-model="providers[provider].smtp_user" :label="$t('smtp user')" class="mt-4" hide-details="auto"></v-text-field>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.notifications.smtp_password')">
+-                    <v-text-field v-model="providers[provider].smtp_password" :label="$t('smtp password')" :type="showSmtpPassword ? 'text' : 'password'" :append-inner-icon="showSmtpPassword ? 'mdi-eye-off' : 'mdi-eye'" @click:append-inner="showSmtpPassword = !showSmtpPassword" class="mt-4" hide-details="auto"></v-text-field>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.notifications.from')">
+-                    <v-text-field v-model="providers[provider].from" :label="$t('sender')" type="email" class="mt-4" hide-details="auto"></v-text-field>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.notifications.to')">
+-                    <v-text-field :model-value="getEmailToValue()" @update:model-value="setEmailToValue" :label="$t('receiver')" class="mt-4" hide-details="auto"></v-text-field>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.notifications.subject')">
+-                    <v-text-field v-model="providers[provider].subject" :label="$t('subject')" class="mt-4" hide-details="auto"></v-text-field>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.notifications.levels')">
+-                    <v-select v-model="providers[provider].levels" :items="notificationLevels" :label="$t('notification levels')" multiple chips class="mt-4" hide-details="auto"></v-select>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.notifications.body')">
+-                    <v-textarea v-model="providers[provider].body" :label="$t('body')" class="mt-4" rows="6" auto-grow hide-details="auto"></v-textarea>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.notifications.alert_mapping')">
+-                    <v-textarea
+-                      v-model="jsonEditors[provider].alert_mapping"
+-                      :label="$t('alert mapping (json)')"
+-                      class="mt-4"
+-                      rows="4"
+-                      auto-grow
+-                      density="compact"
+-                      hide-details="auto"
+-                      :error="!isJsonValid(provider, 'alert_mapping')"
+-                      :error-messages="!isJsonValid(provider, 'alert_mapping') ? $t('invalid json') : ''"
+-                    ></v-textarea>
+-                  </helpTip>
+-                </template>
+-                <template v-else>
+-                  <helpTip :text="$t('helpText.notifications.enabled')" inline>
+-                    <v-switch v-model="providers[provider].enabled" :label="$t('enabled')" color="green" density="compact" inset hide-details="auto"></v-switch>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.notifications.user')">
+-                    <v-text-field v-model="providers[provider].user" :label="$t('user')" class="mt-4" hide-details="auto"></v-text-field>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.notifications.token')">
+-                    <v-text-field v-model="providers[provider].token" :label="$t('token')" class="mt-4" hide-details="auto"></v-text-field>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.notifications.url')">
+-                    <v-text-field v-model="providers[provider].url" :label="$t('url')" class="mt-4" hide-details="auto"></v-text-field>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.notifications.method')">
+-                    <v-select v-model="providers[provider].method" :items="getMethodOptions(provider)" :label="$t('method')" class="mt-4" hide-details="auto"></v-select>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.notifications.levels')">
+-                    <v-select v-model="providers[provider].levels" :items="notificationLevels" :label="$t('notification levels')" multiple chips class="mt-4" hide-details="auto"></v-select>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.notifications.headers')">
+-                    <v-textarea
+-                      v-model="jsonEditors[provider].headers"
+-                      :label="$t('headers (json)')"
+-                      class="mt-4"
+-                      rows="4"
+-                      auto-grow
+-                      density="compact"
+-                      hide-details="auto"
+-                      :error="!isJsonValid(provider, 'headers')"
+-                      :error-messages="!isJsonValid(provider, 'headers') ? $t('invalid json') : ''"
+-                    ></v-textarea>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.notifications.request_body')">
+-                    <v-textarea
+-                      v-model="jsonEditors[provider].body"
+-                      :label="$t('body (json)')"
+-                      class="mt-4"
+-                      rows="7"
+-                      auto-grow
+-                      density="compact"
+-                      hide-details="auto"
+-                      :error="!isJsonValid(provider, 'body')"
+-                      :error-messages="!isJsonValid(provider, 'body') ? $t('invalid json') : ''"
+-                    ></v-textarea>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.notifications.alert_mapping')">
+-                    <v-textarea
+-                      v-model="jsonEditors[provider].alert_mapping"
+-                      :label="$t('alert mapping (json)')"
+-                      class="mt-4"
+-                      rows="4"
+-                      auto-grow
+-                      density="compact"
+-                      hide-details="auto"
+-                      :error="!isJsonValid(provider, 'alert_mapping')"
+-                      :error-messages="!isJsonValid(provider, 'alert_mapping') ? $t('invalid json') : ''"
+-                    ></v-textarea>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.notifications.color_prio')">
+-                    <v-textarea
+-                      v-model="jsonEditors[provider].color_prio"
+-                      :label="$t('color priority (json)')"
+-                      class="mt-4"
+-                      rows="4"
+-                      auto-grow
+-                      density="compact"
+-                      hide-details="auto"
+-                      :error="!isJsonValid(provider, 'color_prio')"
+-                      :error-messages="!isJsonValid(provider, 'color_prio') ? $t('invalid json') : ''"
+-                    ></v-textarea>
+-                  </helpTip>
+-
+-                  <div class="mt-6">
+-                    <v-btn color="red" variant="text" size="small" @click="confirmDeleteProvider(provider)" prepend-icon="mdi-delete">
+-                      {{ $t('delete provider') }}
+-                    </v-btn>
+-                  </div>
+-                </template>
+-              </v-window-item>
+-            </v-window>
+-
+-            <v-alert v-else type="info" variant="tonal" density="comfortable">
+-              {{ $t('no providers available') }}
+-            </v-alert>
+-          </v-card-text>
+-        </v-card>
+-      </v-container>
+-    </v-container>
+-  </v-container>
+-
++        </v-tab>
++        <v-tab value="add-provider" @click="showAddProviderDialog = true" class="ml-2">
++            <v-icon start>mdi-plus</v-icon>
++            {{ $t('form.add_provider') }}
++        </v-tab>
++      </v-tabs>
++      <v-window v-if="providerNames.length > 0" v-model="selectedProvider">
++        <v-window-item v-for="provider in providerNames" :key="`window-${provider}`" :value="provider">
++          <template v-if="provider === EMAIL_PROVIDER">
++            <formRow :label="$t('enabled')" :help="$t('helpText.notifications.enabled')" toggle v-slot="{ id }">
++              <v-switch :id="id" v-model="providers[provider].enabled" color="green" inset hide-details="auto" density="compact"></v-switch>
++            </formRow>
++            <formRow :label="$t('smtp host')" :help="$t('helpText.notifications.smtp_host')" v-slot="{ id }">
++              <v-text-field :id="id" v-model="providers[provider].smtp_host" hide-details="auto"></v-text-field>
++            </formRow>
++            <formRow :label="$t('smtp port')" :help="$t('helpText.notifications.smtp_port')" width="xs" v-slot="{ id }">
++              <v-text-field :id="id" v-model.number="providers[provider].smtp_port" type="number" hide-details="auto"></v-text-field>
++            </formRow>
++            <formRow :label="$t('smtp tls')" :help="$t('helpText.notifications.smtp_tls')" toggle v-slot="{ id }">
++              <v-switch :id="id" v-model="providers[provider].smtp_tls" color="green" inset hide-details="auto" density="compact"></v-switch>
++            </formRow>
++            <formRow :label="$t('smtp user')" :help="$t('helpText.notifications.smtp_user')" v-slot="{ id }">
++              <v-text-field :id="id" v-model="providers[provider].smtp_user" hide-details="auto"></v-text-field>
++            </formRow>
++            <formRow :label="$t('smtp password')" :help="$t('helpText.notifications.smtp_password')" v-slot="{ id }">
++              <v-text-field :id="id" v-model="providers[provider].smtp_password" :type="showSmtpPassword ? 'text' : 'password'" :append-inner-icon="showSmtpPassword ? 'mdi-eye-off' : 'mdi-eye'" @click:append-inner="showSmtpPassword = !showSmtpPassword" hide-details="auto"></v-text-field>
++            </formRow>
++            <formRow :label="$t('sender')" :help="$t('helpText.notifications.from')" v-slot="{ id }">
++              <v-text-field :id="id" v-model="providers[provider].from" type="email" hide-details="auto"></v-text-field>
++            </formRow>
++            <formRow :label="$t('receiver')" :help="$t('helpText.notifications.to')" v-slot="{ id }">
++              <v-text-field :id="id" :model-value="getEmailToValue()" @update:model-value="setEmailToValue" hide-details="auto"></v-text-field>
++            </formRow>
++            <formRow :label="$t('subject')" :help="$t('helpText.notifications.subject')" v-slot="{ id }">
++              <v-text-field :id="id" v-model="providers[provider].subject" hide-details="auto"></v-text-field>
++            </formRow>
++            <formRow :label="$t('notification levels')" :help="$t('helpText.notifications.levels')" width="l" v-slot="{ id }">
++              <v-select :id="id" v-model="providers[provider].levels" :items="notificationLevels" multiple chips hide-details="auto"></v-select>
++            </formRow>
++            <formRow :label="$t('body')" :help="$t('helpText.notifications.body')" width="l" v-slot="{ id }">
++              <v-textarea :id="id" v-model="providers[provider].body" rows="6" auto-grow hide-details="auto"></v-textarea>
++            </formRow>
++            <formRow :label="$t('alert mapping (json)')" :help="$t('helpText.notifications.alert_mapping')" width="l" v-slot="{ id }">
++              <v-textarea :id="id" v-model="jsonEditors[provider].alert_mapping" rows="4" auto-grow :error="!isJsonValid(provider, 'alert_mapping')" :error-messages="!isJsonValid(provider, 'alert_mapping') ? $t('invalid json') : ''" hide-details="auto"></v-textarea>
++            </formRow>
++          </template>
++          <template v-else>
++            <formRow :label="$t('enabled')" :help="$t('helpText.notifications.enabled')" toggle v-slot="{ id }">
++              <v-switch :id="id" v-model="providers[provider].enabled" color="green" inset hide-details="auto" density="compact"></v-switch>
++            </formRow>
++            <formRow :label="$t('user')" :help="$t('helpText.notifications.user')" v-slot="{ id }">
++              <v-text-field :id="id" v-model="providers[provider].user" hide-details="auto"></v-text-field>
++            </formRow>
++            <formRow :label="$t('token')" :help="$t('helpText.notifications.token')" v-slot="{ id }">
++              <v-text-field :id="id" v-model="providers[provider].token" hide-details="auto"></v-text-field>
++            </formRow>
++            <formRow :label="$t('url')" :help="$t('helpText.notifications.url')" v-slot="{ id }">
++              <v-text-field :id="id" v-model="providers[provider].url" hide-details="auto"></v-text-field>
++            </formRow>
++            <formRow :label="$t('method')" :help="$t('helpText.notifications.method')" width="s" v-slot="{ id }">
++              <v-select :id="id" v-model="providers[provider].method" :items="getMethodOptions(provider)" hide-details="auto"></v-select>
++            </formRow>
++            <formRow :label="$t('notification levels')" :help="$t('helpText.notifications.levels')" width="l" v-slot="{ id }">
++              <v-select :id="id" v-model="providers[provider].levels" :items="notificationLevels" multiple chips hide-details="auto"></v-select>
++            </formRow>
++            <formRow :label="$t('headers (json)')" :help="$t('helpText.notifications.headers')" width="l" v-slot="{ id }">
++              <v-textarea :id="id" v-model="jsonEditors[provider].headers" rows="4" auto-grow :error="!isJsonValid(provider, 'headers')" :error-messages="!isJsonValid(provider, 'headers') ? $t('invalid json') : ''" hide-details="auto"></v-textarea>
++            </formRow>
++            <formRow :label="$t('body (json)')" :help="$t('helpText.notifications.request_body')" width="l" v-slot="{ id }">
++              <v-textarea :id="id" v-model="jsonEditors[provider].body" rows="7" auto-grow :error="!isJsonValid(provider, 'body')" :error-messages="!isJsonValid(provider, 'body') ? $t('invalid json') : ''" hide-details="auto"></v-textarea>
++            </formRow>
++            <formRow :label="$t('alert mapping (json)')" :help="$t('helpText.notifications.alert_mapping')" width="l" v-slot="{ id }">
++              <v-textarea :id="id" v-model="jsonEditors[provider].alert_mapping" rows="4" auto-grow :error="!isJsonValid(provider, 'alert_mapping')" :error-messages="!isJsonValid(provider, 'alert_mapping') ? $t('invalid json') : ''" hide-details="auto"></v-textarea>
++            </formRow>
++            <formRow :label="$t('color priority (json)')" :help="$t('helpText.notifications.color_prio')" width="l" v-slot="{ id }">
++              <v-textarea :id="id" v-model="jsonEditors[provider].color_prio" rows="4" auto-grow :error="!isJsonValid(provider, 'color_prio')" :error-messages="!isJsonValid(provider, 'color_prio') ? $t('invalid json') : ''" hide-details="auto"></v-textarea>
++            </formRow>
++            <div class="f-buttons">
++              <v-btn color="red" @click="confirmDeleteProvider(provider)" prepend-icon="mdi-delete" variant="outlined">{{ $t('delete provider') }}</v-btn>
++            </div>
++          </template>
++        </v-window-item>
++      </v-window>
++      <v-alert v-else type="info" variant="tonal" density="comfortable">{{ $t('no providers available') }}</v-alert>
++    </formSection>
++    <template #bar>
++      <applyBar :form="form" :effects="[]" @apply="setNotificationProviders()" />
++    </template>
++  </formPage>
+   <v-dialog v-model="showAddProviderDialog" max-width="500">
+     <v-card :title="$t('create new provider')" prepend-icon="mdi-plus">
+       <v-card-text>
+@@ -180,21 +106,11 @@
+       <v-divider></v-divider>
+       <v-card-actions>
+         <v-spacer></v-spacer>
+-        <v-btn
+-          color="onPrimary"
+-          variant="text"
+-          @click="
+-            showAddProviderDialog = false;
+-            newProviderName = '';
+-          "
+-        >
+-          {{ $t('cancel') }}
+-        </v-btn>
++        <v-btn color="onPrimary" variant="text" @click=" showAddProviderDialog = false; newProviderName = ''; ">{{ $t('cancel') }}</v-btn>
+         <v-btn color="onPrimary" @click="createNewProvider()">{{ $t('create') }}</v-btn>
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+   <v-dialog v-model="showDeleteDialog" max-width="500">
+     <v-card :title="$t('delete provider')" prepend-icon="mdi-delete">
+       <v-card-text>
+@@ -210,13 +126,14 @@
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+-  <v-fab @click="setNotificationProviders()" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+-    <v-icon>mdi-content-save</v-icon>
+-  </v-fab>
+ </template>
+ 
+ <script setup>
++import formPage from '@/components/form/formPage.vue';
++import formSection from '@/components/form/formSection.vue';
++import formRow from '@/components/form/formRow.vue';
++import applyBar from '@/components/form/applyBar.vue';
++import { useFormState } from '@/composables/useFormState';
+ import { computed, onMounted, ref, watch } from 'vue';
+ import { useI18n } from 'vue-i18n';
+ import { useApi } from '@/composables/useApi';
+@@ -264,6 +181,15 @@ const getDefaultEmailProvider = () => ({
+ 
+ const templates = () => ({});
+ 
++// What is not applied yet; commit() after loading and after saving.
++const form = useFormState({
++  get: () => ({ providers: providers.value, editors: jsonEditors.value }),
++  set: (key, value) => {
++    ({ providers: providers, editors: jsonEditors })[key].value = value;
++  },
++  names: () => Object.fromEntries(providerNames.value.flatMap((name) => [`providers.${name}`, `editors.${name}`].map((path) => [path, name === EMAIL_PROVIDER ? t('email') : name]))),
++});
++
+ onMounted(() => {
+   getNotificationProviders();
+   document.documentElement.style.overflowY = 'scroll';
+@@ -362,6 +288,8 @@ const createNewProvider = async () => {
+       color_prio: JSON.stringify({}, null, 2),
+     };
+ 
++    form.commit(`providers.${name}`);
++    form.commit(`editors.${name}`);
+     selectedProvider.value = name;
+     showAddProviderDialog.value = false;
+     newProviderName.value = '';
+@@ -392,6 +320,8 @@ const deleteProvider = async () => {
+     delete providers.value[providerName];
+     delete jsonEditors.value[providerName];
+     originalProviderNames.value.delete(providerName);
++    form.commit(`providers.${providerName}`);
++    form.commit(`editors.${providerName}`);
+ 
+     if (selectedProvider.value === providerName) {
+       const remainingProviders = Object.keys(providers.value);
+@@ -542,6 +472,7 @@ const getNotificationProviders = async () => {
+         [EMAIL_PROVIDER]: normalizedEmailData,
+         ...templates(),
+       });
++      form.commit();
+       return;
+     }
+ 
+@@ -549,6 +480,7 @@ const getNotificationProviders = async () => {
+       ...providersData,
+       [EMAIL_PROVIDER]: normalizedEmailData,
+     });
++    form.commit();
+   } catch (e) {}
+ };
+ 
+@@ -573,6 +505,7 @@ const setNotificationProviders = async () => {
+     }
+ 
+     showSnackbarSuccess(t('notification settings saved successfully'));
++    form.commit();
+     emit('refresh-drawer');
+   } catch (e) {}
+ };
+diff --git a/src/views/mosSettings/nut.vue b/src/views/mosSettings/nut.vue
+index 68cdc23..ef846e6 100644
+--- a/src/views/mosSettings/nut.vue
++++ b/src/views/mosSettings/nut.vue
+@@ -1,460 +1,348 @@
+ <template>
+-  <v-container fluid class="d-flex justify-center">
+-    <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+-      <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <v-row>
+-          <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px">
+-            <v-icon @click="$router.back()" class="mr-2" style="vertical-align: middle">mdi-arrow-left</v-icon>
+-          </v-col>
+-          <div class="d-flex align-center ga-3 mb-4" style="height: 40px">
+-            <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+-            <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ $t('nut') }}</h2>
+-          </div>
+-        </v-row>
+-      </v-container>
+-      <v-container fluid class="pa-0">
+-        <v-card fluid style="margin-bottom: 80px" class="pa-0">
+-          <v-card-text>
+-            <!-- UPS Status -->
+-            <span class="text-title-medium font-weight-medium">{{ $t('ups status') }}</span>
+-            <v-card v-if="isLoadingStatus" class="mt-4 mb-4" variant="tonal">
+-              <v-card-text>
+-                <v-skeleton-loader type="article" :loading="true" class="status-skeleton"></v-skeleton-loader>
+-              </v-card-text>
+-            </v-card>
+-
+-            <v-card v-else class="mt-4 mb-4" :color="statusCardColor" variant="tonal">
+-              <v-card-text>
+-                <v-row class="status-grid">
+-                  <v-col cols="12" sm="6">
+-                    <p class="status-line">
+-                      <strong>{{ $t('status') }}:</strong>
+-                      {{ nutStatus.reachable ? $t('reachable') : $t('unreachable') }}
+-                    </p>
+-                    <div v-if="statusChips.length" class="status-line d-flex flex-wrap ga-1">
+-                      <v-chip v-for="chip in statusChips" :key="chip.token" :color="chip.color" size="small" variant="flat">{{ chip.token }} — {{ chip.label }}</v-chip>
+-                    </div>
+-                    <p class="status-line">
+-                      <strong>{{ $t('ups name') }}:</strong>
+-                      {{ nutStatus.name || '-' }}
+-                    </p>
+-                    <p class="status-line">
+-                      <strong>{{ $t('manufacturer') }}:</strong>
+-                      {{ nutStatus.data?.manufacturer || '-' }}
+-                    </p>
+-                    <p class="status-line">
+-                      <strong>{{ $t('model') }}:</strong>
+-                      {{ nutStatus.data?.model || '-' }}
+-                    </p>
+-                  </v-col>
+-                  <v-col cols="12" sm="6">
+-                    <p class="status-line">
+-                      <strong>{{ $t('load') }}:</strong>
+-                      {{ nutStatus.data?.load ?? '-' }}%
+-                    </p>
+-                    <p class="status-line">
+-                      <strong>{{ $t('battery charge') }}:</strong>
+-                      {{ nutStatus.data?.battery?.charge ?? '-' }}%
+-                    </p>
+-                    <p class="status-line">
+-                      <strong>{{ $t('battery runtime') }}:</strong>
+-                      {{ formatRuntime(nutStatus.data?.battery?.runtime) }}
+-                    </p>
+-                    <p class="status-line">
+-                      <strong>{{ $t('input voltage') }}:</strong>
+-                      {{ nutStatus.data?.input?.voltage ?? '-' }}V
+-                    </p>
+-                  </v-col>
+-                </v-row>
+-
+-                <!-- Reported raw vars -->
+-                <v-card v-if="nutStatus.reachable && hasVars" variant="outlined" class="compact-report mt-2">
+-                  <button type="button" class="compact-report-toggle" @click="showReportedValues = !showReportedValues">
+-                    <span>{{ $t('reported values') }}</span>
+-                    <v-icon :icon="showReportedValues ? 'mdi-chevron-up' : 'mdi-chevron-down'" size="small"></v-icon>
+-                  </button>
+-                  <v-expand-transition>
+-                    <div v-show="showReportedValues" class="compact-report-content">
+-                      <div v-for="[key, value] in reportedVars" :key="key" class="compact-report-item">
+-                        <span class="compact-report-key text-medium-emphasis">{{ key }}:</span>
+-                        <span class="compact-report-value">{{ value }}</span>
+-                      </div>
+-                    </div>
+-                  </v-expand-transition>
+-                </v-card>
+-
+-                <p v-if="nutStatus.error" class="mb-0 mt-2 text-caption">{{ nutStatus.error }}</p>
+-              </v-card-text>
+-            </v-card>
+-
+-            <v-divider class="my-4"></v-divider>
+-
+-            <!-- NUT Configuration -->
+-            <span class="text-title-medium font-weight-medium">{{ $t('nut configuration') }}</span>
+-
+-            <v-alert type="info" variant="tonal" class="mt-4 mb-4" border="start">
+-              <div class="d-flex align-center justify-space-between flex-wrap ga-2">
+-                <span>{{ $t('enabling/disabling nut service is located on the network settings page') }}.</span>
+-                <v-btn color="onPrimary" size="small" variant="outlined" prepend-icon="mdi-arrow-right" @click="$router.push('/mosSettings/networkServices')">
+-                  {{ $t('network settings') }}
+-                </v-btn>
+-              </div>
+-            </v-alert>
+-
+-            <!-- Mode Selection -->
+-            <helpTip :text="$t('helpText.nut.mode')">
+-              <v-select :items="['standalone', 'netclient', 'netserver']" :label="$t('mode')" v-model="nutSettings.mode" class="mt-4" @update:model-value="onModeChange" hide-details="auto"></v-select>
+-            </helpTip>
+-
+-            <helpTip :text="$t('helpText.nut.spindown')" inline>
+-              <v-switch :label="$t('spindown disks')" color="green" inset v-model="nutSettings.spindown_disks" hide-details="auto" density="compact" class="mt-4 mb-4"></v-switch>
+-            </helpTip>
+-
+-            <!-- Standalone/Server Mode Configuration -->
+-            <div v-if="nutSettings.mode === 'standalone' || nutSettings.mode === 'netserver'">
+-              <v-divider class="my-4"></v-divider>
+-              <span class="text-title-medium font-weight-medium">{{ $t('server configuration') }}</span>
+-
+-              <!-- Server Listen Configuration -->
+-              <v-row class="mt-4">
+-                <v-col cols="12">
+-                  <span class="text-subtitle-2 font-weight-medium">{{ $t('listen addresses') }}</span>
+-                </v-col>
+-              </v-row>
+-              <v-row v-for="(listen, i) in nutSettings.server.listen" :key="`listen-${i}`" class="ga-2 mb-2">
+-                <v-col cols="12" sm="8">
+-                  <helpTip :text="$t('helpText.nut.listen_address')">
+-                    <v-text-field :label="$t('address')" v-model="nutSettings.server.listen[i].address" hide-details="auto"></v-text-field>
+-                  </helpTip>
+-                </v-col>
+-                <v-col cols="12" sm="2">
+-                  <helpTip :text="$t('helpText.nut.listen_port')">
+-                    <v-text-field :label="$t('port')" type="number" v-model="nutSettings.server.listen[i].port" hide-details="auto"></v-text-field>
+-                  </helpTip>
+-                </v-col>
+-                <v-col cols="12" sm="2" class="d-flex align-center">
+-                  <v-btn color="red" variant="tonal" icon size="small" :aria-label="$t('remove this address')" :title="$t('remove this address')" @click="nutSettings.server.listen.splice(i, 1)">
+-                    <v-icon>mdi-delete</v-icon>
+-                  </v-btn>
+-                </v-col>
+-              </v-row>
+-              <div class="my-2">
+-                <v-btn color="green" size="small" variant="tonal" prepend-icon="mdi-plus" @click="nutSettings.server.listen.push({ address: '0.0.0.0', port: 3493 })">{{ $t('add listen address') }}</v-btn>
++  <formPage :title="$t('nut')">
++    <!-- UPS Status -->
++    <formSection :title="$t('ups status')">
++      <v-card v-if="isLoadingStatus" class="mt-4 mb-4" variant="tonal">
++        <v-card-text>
++          <v-skeleton-loader type="article" :loading="true" class="status-skeleton"></v-skeleton-loader>
++        </v-card-text>
++      </v-card>
++      <v-card v-else class="mt-4 mb-4" :color="statusCardColor" variant="tonal">
++        <v-card-text>
++          <v-row class="status-grid">
++            <v-col cols="12" sm="6">
++              <p class="status-line">
++                <strong>{{ $t('status') }}:</strong>
++                {{ nutStatus.reachable ? $t('reachable') : $t('unreachable') }}
++              </p>
++              <div v-if="statusChips.length" class="status-line d-flex flex-wrap ga-1">
++                <v-chip v-for="chip in statusChips" :key="chip.token" :color="chip.color" size="small" variant="flat">{{ chip.token }} — {{ chip.label }}</v-chip>
+               </div>
+-
+-              <!-- UPS Configuration -->
+-              <v-divider class="my-4"></v-divider>
+-              <span class="text-subtitle-2 font-weight-medium">{{ $t('ups configuration') }}</span>
+-              <helpTip :text="$t('helpText.nut.ups_name')">
+-                <v-text-field :label="$t('ups name')" v-model="nutSettings.server.ups.name" class="mt-4"></v-text-field>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.nut.driver')">
+-                <v-text-field :label="$t('driver')" v-model="nutSettings.server.ups.driver"></v-text-field>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.nut.ups_port')">
+-                <v-text-field :label="$t('port')" v-model="nutSettings.server.ups.port"></v-text-field>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.nut.desc')">
+-                <v-text-field :label="$t('description')" v-model="nutSettings.server.ups.desc"></v-text-field>
+-              </helpTip>
+-
+-              <!-- UPS Extra Configuration -->
+-              <div class="mt-4">
+-                <span class="text-subtitle-2 font-weight-medium">{{ $t('extra configuration') }}</span>
+-                <v-row v-for="(entry, i) in extraConfigList" :key="`extra-${i}`" class="ga-2 mb-2 mt-2">
+-                  <v-col cols="12" sm="5">
+-                    <helpTip :text="$t('helpText.nut.extra_key')">
+-                      <v-text-field :label="$t('key')" :model-value="entry.key" hide-details="auto" @update:model-value="(newKey) => renameExtraKey(entry.key, newKey)"></v-text-field>
+-                    </helpTip>
+-                  </v-col>
+-                  <v-col cols="12" sm="5">
+-                    <helpTip :text="$t('helpText.nut.extra_value')">
+-                      <v-text-field
+-                        :label="$t('value')"
+-                        :model-value="entry.value"
+-                        hide-details="auto"
+-                        @update:model-value="(newValue) => (nutSettings.server.ups.extra[entry.key] = newValue)"
+-                      ></v-text-field>
+-                    </helpTip>
+-                  </v-col>
+-                  <v-col cols="12" sm="2" class="d-flex align-center">
+-                    <v-btn color="red" variant="tonal" icon size="small" :aria-label="$t('remove this setting')" :title="$t('remove this setting')" @click="deleteExtraConfig(entry.key)">
+-                      <v-icon>mdi-delete</v-icon>
+-                    </v-btn>
+-                  </v-col>
+-                </v-row>
+-                <div class="my-2">
+-                  <v-btn color="green" size="small" variant="tonal" prepend-icon="mdi-plus" @click="addExtraConfig">{{ $t('add extra setting') }}</v-btn>
++              <p class="status-line">
++                <strong>{{ $t('ups name') }}:</strong>
++                {{ nutStatus.name || '-' }}
++              </p>
++              <p class="status-line">
++                <strong>{{ $t('manufacturer') }}:</strong>
++                {{ nutStatus.data?.manufacturer || '-' }}
++              </p>
++              <p class="status-line">
++                <strong>{{ $t('model') }}:</strong>
++                {{ nutStatus.data?.model || '-' }}
++              </p>
++            </v-col>
++            <v-col cols="12" sm="6">
++              <p class="status-line">
++                <strong>{{ $t('load') }}:</strong>
++                {{ nutStatus.data?.load ?? '-' }}%
++              </p>
++              <p class="status-line">
++                <strong>{{ $t('battery charge') }}:</strong>
++                {{ nutStatus.data?.battery?.charge ?? '-' }}%
++              </p>
++              <p class="status-line">
++                <strong>{{ $t('battery runtime') }}:</strong>
++                {{ formatRuntime(nutStatus.data?.battery?.runtime) }}
++              </p>
++              <p class="status-line">
++                <strong>{{ $t('input voltage') }}:</strong>
++                {{ nutStatus.data?.input?.voltage ?? '-' }}V
++              </p>
++            </v-col>
++          </v-row>
++          <!-- Reported raw vars -->
++          <v-card v-if="nutStatus.reachable && hasVars" variant="outlined" class="compact-report mt-2">
++            <button type="button" class="compact-report-toggle" @click="showReportedValues = !showReportedValues">
++              <span>{{ $t('reported values') }}</span>
++              <v-icon :icon="showReportedValues ? 'mdi-chevron-up' : 'mdi-chevron-down'" size="small"></v-icon>
++            </button>
++            <v-expand-transition>
++              <div v-show="showReportedValues" class="compact-report-content">
++                <div v-for="[key, value] in reportedVars" :key="key" class="compact-report-item">
++                  <span class="compact-report-key text-medium-emphasis">{{ key }}:</span>
++                  <span class="compact-report-value">{{ value }}</span>
+                 </div>
+               </div>
+-
+-              <!-- Users Configuration -->
+-              <v-divider class="my-4"></v-divider>
+-              <span class="text-subtitle-2 font-weight-medium">{{ $t('users') }}</span>
+-              <v-row v-for="(user, i) in nutSettings.server.users" :key="`user-${i}`" class="ga-2 mb-4 mt-2">
+-                <v-col cols="12">
+-                  <v-card variant="outlined" class="pa-4">
+-                    <v-row class="ga-2">
+-                      <v-col cols="12" sm="6">
+-                        <helpTip :text="$t('helpText.nut.user_name')">
+-                          <v-text-field :label="$t('username')" v-model="nutSettings.server.users[i].username" hide-details="auto"></v-text-field>
+-                        </helpTip>
+-                      </v-col>
+-                      <v-col cols="12" sm="6">
+-                        <helpTip :text="$t('helpText.nut.user_password')">
+-                          <v-text-field :label="$t('password')" type="password" v-model="nutSettings.server.users[i].password" hide-details="auto"></v-text-field>
+-                        </helpTip>
+-                      </v-col>
+-                      <v-col cols="12">
+-                        <helpTip :text="$t('helpText.nut.upsmon_role')">
+-                          <v-select
+-                            :items="upsmonRoleOptions"
+-                            item-title="title"
+-                            item-value="value"
+-                            :label="$t('upsmon role')"
+-                            v-model="nutSettings.server.users[i].upsmon"
+-                            hide-details="auto"
+-                          ></v-select>
+-                        </helpTip>
+-                      </v-col>
+-                      <v-col cols="12">
+-                        <helpTip :text="$t('helpText.nut.actions')">
+-                          <v-select :items="availableActions" :label="$t('allowed actions')" v-model="nutSettings.server.users[i].actions" multiple chips hide-details="auto"></v-select>
+-                        </helpTip>
+-                      </v-col>
+-                      <v-col cols="12">
+-                        <helpTip :text="$t('helpText.nut.instcmds')">
+-                          <v-select :items="availableCommands" :label="$t('instant commands')" v-model="nutSettings.server.users[i].instcmds" multiple chips hide-details="auto"></v-select>
+-                        </helpTip>
+-                      </v-col>
+-                      <v-col cols="12" class="d-flex justify-end">
+-                        <v-btn color="red" variant="tonal" size="small" @click="nutSettings.server.users.splice(i, 1)">
+-                          {{ $t('delete') }}
+-                        </v-btn>
+-                      </v-col>
+-                    </v-row>
+-                  </v-card>
+-                </v-col>
+-              </v-row>
+-              <div class="my-2">
+-                <v-btn color="green" size="small" variant="tonal" prepend-icon="mdi-plus" @click="addUser">{{ $t('add ups user') }}</v-btn>
+-              </div>
+-            </div>
+-
+-            <!-- Monitor Mode Configuration -->
+-            <div v-if="nutSettings.mode === 'netclient'">
+-              <v-divider class="my-4"></v-divider>
+-              <span class="text-title-medium font-weight-medium">{{ $t('monitor configuration') }}</span>
+-              <helpTip :text="$t('helpText.nut.monitor_ups')">
+-                <v-text-field :label="$t('ups name')" v-model="nutSettings.monitor.upsname" class="mt-4"></v-text-field>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.nut.monitor_host')">
+-                <v-text-field :label="$t('host')" v-model="nutSettings.monitor.host"></v-text-field>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.nut.monitor_port')">
+-                <v-text-field :label="$t('port')" type="number" v-model="nutSettings.monitor.port"></v-text-field>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.nut.power_value')">
+-                <v-text-field :label="$t('power value')" type="number" v-model="nutSettings.monitor.powervalue"></v-text-field>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.nut.monitor_user')">
+-                <v-text-field :label="$t('username')" v-model="nutSettings.monitor.username"></v-text-field>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.nut.monitor_password')">
+-                <v-text-field :label="$t('password')" type="password" v-model="nutSettings.monitor.password"></v-text-field>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.nut.role')">
+-                <v-select :items="['primary', 'secondary']" :label="$t('role')" v-model="nutSettings.monitor.role" hide-details="auto"></v-select>
+-              </helpTip>
++            </v-expand-transition>
++          </v-card>
++          <p v-if="nutStatus.error" class="mb-0 mt-2 text-caption">{{ nutStatus.error }}</p>
++        </v-card-text>
++      </v-card>
++      <!-- NUT Configuration -->
++    </formSection>
++    <formSection :title="$t('nut configuration')">
++      <v-alert type="info" variant="tonal" class="mt-4 mb-4" border="start">
++        <div class="d-flex align-center justify-space-between flex-wrap ga-2">
++          <span>{{ $t('enabling/disabling nut service is located on the network settings page') }}.</span>
++          <v-btn color="onPrimary" size="small" variant="outlined" prepend-icon="mdi-arrow-right" @click="$router.push('/mosSettings/networkServices')">{{ $t('network settings') }}</v-btn>
++        </div>
++      </v-alert>
++      <!-- Mode Selection -->
++      <formRow :label="$t('mode')" :help="$t('helpText.nut.mode')" path="nut.mode" width="s" v-slot="{ id }">
++        <v-select :id="id" :items="['standalone', 'netclient', 'netserver']" v-model="nutSettings.mode" @update:model-value="onModeChange" hide-details="auto"></v-select>
++      </formRow>
++      <formRow :label="$t('spindown disks')" :help="$t('helpText.nut.spindown')" path="nut.spindown_disks" toggle v-slot="{ id }">
++        <v-switch :id="id" color="green" inset v-model="nutSettings.spindown_disks" hide-details="auto" density="compact"></v-switch>
++      </formRow>
++      <!-- Standalone/Server Mode Configuration -->
++    </formSection>
++    <template v-if="nutSettings.mode === 'standalone' || nutSettings.mode === 'netserver'">
++      <formSection :title="$t('server configuration')">
++        <!-- Server Listen Configuration -->
++        <v-row class="mt-4">
++          <v-col cols="12">
++            <h3 class="f-sub">{{ $t('listen addresses') }}</h3>
++          </v-col>
++        </v-row>
++        <div v-for="(listen, i) in nutSettings.server.listen" :key="`listen-${i}`" class="f-item">
++          <formRow :label="$t('address')" :help="$t('helpText.nut.listen_address')" v-slot="{ id }">
++            <v-text-field :id="id" v-model="nutSettings.server.listen[i].address" hide-details="auto"></v-text-field>
++          </formRow>
++          <formRow :label="$t('port')" :help="$t('helpText.nut.listen_port')" width="xs" v-slot="{ id }">
++            <v-text-field :id="id" type="number" v-model="nutSettings.server.listen[i].port" hide-details="auto"></v-text-field>
++          </formRow>
++          <div class="f-item__remove">
++            <v-btn color="red" variant="tonal" icon size="small" :aria-label="$t('remove this address')" :title="$t('remove this address')" @click="nutSettings.server.listen.splice(i, 1)">
++              <v-icon>mdi-delete</v-icon>
++            </v-btn>
++          </div>
++        </div>
++        <div class="f-buttons">
++          <v-btn prepend-icon="mdi-plus" @click="nutSettings.server.listen.push({ address: '0.0.0.0', port: 3493 })" variant="tonal" color="primary">{{ $t('add listen address') }}</v-btn>
++        </div>
++        <!-- UPS Configuration -->
++        <h3 class="f-sub">{{ $t('ups configuration') }}</h3>
++        <formRow :label="$t('ups name')" :help="$t('helpText.nut.ups_name')" path="nut.server.ups.name" v-slot="{ id }">
++          <v-text-field :id="id" v-model="nutSettings.server.ups.name" hide-details="auto"></v-text-field>
++        </formRow>
++        <formRow :label="$t('driver')" :help="$t('helpText.nut.driver')" path="nut.server.ups.driver" v-slot="{ id }">
++          <v-text-field :id="id" v-model="nutSettings.server.ups.driver" hide-details="auto"></v-text-field>
++        </formRow>
++        <formRow :label="$t('port')" :help="$t('helpText.nut.ups_port')" path="nut.server.ups.port" v-slot="{ id }">
++          <v-text-field :id="id" v-model="nutSettings.server.ups.port" hide-details="auto"></v-text-field>
++        </formRow>
++        <formRow :label="$t('description')" :help="$t('helpText.nut.desc')" path="nut.server.ups.desc" v-slot="{ id }">
++          <v-text-field :id="id" v-model="nutSettings.server.ups.desc" hide-details="auto"></v-text-field>
++        </formRow>
++        <!-- UPS Extra Configuration -->
++        <div class="mt-4">
++          <h3 class="f-sub">{{ $t('extra configuration') }}</h3>
++          <div v-for="(entry, i) in extraConfigList" :key="`extra-${i}`" class="f-item">
++            <formRow :label="$t('key')" :help="$t('helpText.nut.extra_key')" v-slot="{ id }">
++              <v-text-field :id="id" :model-value="entry.key" @update:model-value="(newKey) => renameExtraKey(entry.key, newKey)" hide-details="auto"></v-text-field>
++            </formRow>
++            <formRow :label="$t('value')" :help="$t('helpText.nut.extra_value')" v-slot="{ id }">
++              <v-text-field :id="id" :model-value="entry.value" @update:model-value="(newValue) => (nutSettings.server.ups.extra[entry.key] = newValue)" hide-details="auto"></v-text-field>
++            </formRow>
++            <div class="f-item__remove">
++              <v-btn color="red" variant="tonal" icon size="small" :aria-label="$t('remove this setting')" :title="$t('remove this setting')" @click="deleteExtraConfig(entry.key)">
++                <v-icon>mdi-delete</v-icon>
++              </v-btn>
+             </div>
+-
+-            <!-- Shutdown Configuration -->
+-            <v-divider class="my-4"></v-divider>
+-            <span class="text-title-medium font-weight-medium">{{ $t('shutdown configuration') }}</span>
+-            <helpTip :text="$t('helpText.nut.command')">
+-              <v-text-field :label="$t('shutdown command')" v-model="nutSettings.shutdown.command" class="mt-4"></v-text-field>
+-            </helpTip>
+-            <!--
++          </div>
++          <div class="f-buttons">
++            <v-btn prepend-icon="mdi-plus" @click="addExtraConfig" variant="tonal" color="primary">{{ $t('add extra setting') }}</v-btn>
++          </div>
++        </div>
++        <!-- Users Configuration -->
++        <h3 class="f-sub">{{ $t('users') }}</h3>
++        <v-row v-for="(user, i) in nutSettings.server.users" :key="`user-${i}`" class="ga-2 mb-4 mt-2">
++          <v-col cols="12">
++            <v-card variant="outlined" class="pa-4">
++              <div class="f-item">
++                <formRow :label="$t('username')" :help="$t('helpText.nut.user_name')" v-slot="{ id }">
++                  <v-text-field :id="id" v-model="nutSettings.server.users[i].username" hide-details="auto"></v-text-field>
++                </formRow>
++                <formRow :label="$t('password')" :help="$t('helpText.nut.user_password')" v-slot="{ id }">
++                  <v-text-field :id="id" type="password" v-model="nutSettings.server.users[i].password" hide-details="auto"></v-text-field>
++                </formRow>
++                <formRow :label="$t('upsmon role')" :help="$t('helpText.nut.upsmon_role')" width="s" v-slot="{ id }">
++                  <v-select :id="id" :items="upsmonRoleOptions" item-title="title" item-value="value" v-model="nutSettings.server.users[i].upsmon" hide-details="auto"></v-select>
++                </formRow>
++                <formRow :label="$t('allowed actions')" :help="$t('helpText.nut.actions')" width="l" v-slot="{ id }">
++                  <v-select :id="id" :items="availableActions" v-model="nutSettings.server.users[i].actions" multiple chips hide-details="auto"></v-select>
++                </formRow>
++                <formRow :label="$t('instant commands')" :help="$t('helpText.nut.instcmds')" width="l" v-slot="{ id }">
++                  <v-select :id="id" :items="availableCommands" v-model="nutSettings.server.users[i].instcmds" multiple chips hide-details="auto"></v-select>
++                </formRow>
++                <div class="f-item__remove">
++                  <v-btn color="red" variant="tonal" size="small" @click="nutSettings.server.users.splice(i, 1)">{{ $t('delete') }}</v-btn>
++                </div>
++              </div>
++            </v-card>
++          </v-col>
++        </v-row>
++        <div class="f-buttons">
++          <v-btn prepend-icon="mdi-plus" @click="addUser" variant="tonal" color="primary">{{ $t('add ups user') }}</v-btn>
++        </div>
++      </formSection>
++    </template>
++    <!-- Monitor Mode Configuration -->
++    <template v-if="nutSettings.mode === 'netclient'">
++      <formSection :title="$t('monitor configuration')">
++        <formRow :label="$t('ups name')" :help="$t('helpText.nut.monitor_ups')" path="nut.monitor.upsname" v-slot="{ id }">
++          <v-text-field :id="id" v-model="nutSettings.monitor.upsname" hide-details="auto"></v-text-field>
++        </formRow>
++        <formRow :label="$t('host')" :help="$t('helpText.nut.monitor_host')" path="nut.monitor.host" v-slot="{ id }">
++          <v-text-field :id="id" v-model="nutSettings.monitor.host" hide-details="auto"></v-text-field>
++        </formRow>
++        <formRow :label="$t('port')" :help="$t('helpText.nut.monitor_port')" path="nut.monitor.port" width="xs" v-slot="{ id }">
++          <v-text-field :id="id" type="number" v-model="nutSettings.monitor.port" hide-details="auto"></v-text-field>
++        </formRow>
++        <formRow :label="$t('power value')" :help="$t('helpText.nut.power_value')" path="nut.monitor.powervalue" width="xs" v-slot="{ id }">
++          <v-text-field :id="id" type="number" v-model="nutSettings.monitor.powervalue" hide-details="auto"></v-text-field>
++        </formRow>
++        <formRow :label="$t('username')" :help="$t('helpText.nut.monitor_user')" path="nut.monitor.username" v-slot="{ id }">
++          <v-text-field :id="id" v-model="nutSettings.monitor.username" hide-details="auto"></v-text-field>
++        </formRow>
++        <formRow :label="$t('password')" :help="$t('helpText.nut.monitor_password')" path="nut.monitor.password" v-slot="{ id }">
++          <v-text-field :id="id" type="password" v-model="nutSettings.monitor.password" hide-details="auto"></v-text-field>
++        </formRow>
++        <formRow :label="$t('role')" :help="$t('helpText.nut.role')" path="nut.monitor.role" width="s" v-slot="{ id }">
++          <v-select :id="id" :items="['primary', 'secondary']" v-model="nutSettings.monitor.role" hide-details="auto"></v-select>
++        </formRow>
++      </formSection>
++    </template>
++    <!-- Shutdown Configuration -->
++    <formSection :title="$t('shutdown configuration')">
++      <formRow :label="$t('shutdown command')" :help="$t('helpText.nut.command')" path="nut.shutdown.command" v-slot="{ id }">
++        <v-text-field :id="id" v-model="nutSettings.shutdown.command" hide-details="auto"></v-text-field>
++      </formRow>
++      <!--
+               Werte "lowbattery" / "timer" aus der Backend-Referenzdoku uebernommen.
+               Falls es weitere gueltige Modi gibt, bitte Liste ergaenzen.
+             -->
+-            <helpTip :text="$t('helpText.nut.shutdown_mode')">
+-              <v-select :items="['lowbattery', 'timer']" :label="$t('shutdown mode')" v-model="nutSettings.shutdown.mode"></v-select>
+-            </helpTip>
+-            <helpTip v-if="nutSettings.shutdown.mode === 'timer'" :text="$t('helpText.nut.timer')">
+-              <v-text-field :label="$t('shutdown timer (seconds)')" type="number" v-model="nutSettings.shutdown.timer_seconds"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.nut.final_delay')">
+-              <v-text-field :label="$t('final delay')" type="number" v-model="nutSettings.shutdown.finaldelay"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.nut.min_supplies')">
+-              <v-text-field :label="$t('minimum supplies')" type="number" v-model="nutSettings.shutdown.minsupplies"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.nut.powerdown_flag')">
+-              <v-text-field :label="$t('powerdown flag')" v-model="nutSettings.shutdown.powerdownflag" class="mb-4"></v-text-field>
+-            </helpTip>
+-
+-            <!-- Timers Configuration -->
+-            <v-divider class="my-4"></v-divider>
+-            <span class="text-title-medium font-weight-medium">{{ $t('timers') }}</span>
+-            <helpTip :text="$t('helpText.nut.pollfreq')">
+-              <v-text-field :label="$t('poll frequency')" type="number" v-model="nutSettings.timers.pollfreq" class="mt-4" :suffix="$t('seconds')"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.nut.pollfreqalert')">
+-              <v-text-field :label="$t('poll frequency alert')" type="number" v-model="nutSettings.timers.pollfreqalert" :suffix="$t('seconds')"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.nut.hostsync')">
+-              <v-text-field :label="$t('host sync')" type="number" v-model="nutSettings.timers.hostsync" :suffix="$t('seconds')"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.nut.deadtime')">
+-              <v-text-field :label="$t('dead time')" type="number" v-model="nutSettings.timers.deadtime" :suffix="$t('seconds')"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.nut.rbwarntime')">
+-              <v-text-field :label="$t('rb warn time')" type="number" v-model="nutSettings.timers.rbwarntime" :suffix="$t('seconds')"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.nut.nocommwarntime')">
+-              <v-text-field :label="$t('no comm warn time')" type="number" v-model="nutSettings.timers.nocommwarntime" :suffix="$t('seconds')" class="mb-4"></v-text-field>
+-            </helpTip>
+-
+-            <!-- Stop Services Configuration -->
+-            <v-divider class="my-4"></v-divider>
+-            <span class="text-title-medium font-weight-medium">{{ $t('stop services on battery') }}</span>
+-            <helpTip :text="$t('helpText.nut.stop_services')" />
+-
+-            <!-- Docker Services -->
+-            <div class="mt-4">
+-              <v-card variant="outlined" class="mb-4">
+-                <button type="button" class="compact-report-toggle" @click="showDockerServices = !showDockerServices" style="width: 100%; justify-content: space-between">
+-                  <span class="text-subtitle-2 font-weight-medium" style="color: inherit">
+-                    {{ nutSettings.stop_services.docker.filter((s) => s.enabled).length }} / {{ dockerServiceNames.length }} {{ $t('docker') }} - {{ showDockerServices ? $t('hide') : $t('see more') }}
+-                  </span>
+-                  <v-icon :icon="showDockerServices ? 'mdi-chevron-up' : 'mdi-chevron-down'" size="small"></v-icon>
+-                </button>
+-                <v-expand-transition>
+-                  <div v-show="showDockerServices">
+-                    <v-divider></v-divider>
+-                    <div class="pa-4">
+-                      <div v-if="dockerServiceNames.length === 0" class="text-center text-medium-emphasis pa-4">
+-                        {{ $t('no data') }}
+-                      </div>
+-                      <v-row v-else class="ga-2">
+-                        <v-col v-for="(containerName, i) in dockerServiceNames" :key="`docker-${i}`" cols="12" sm="6" md="4" class="d-flex align-center">
+-                          <div class="d-flex align-center justify-space-between flex-grow-1 pa-2" style="border: 1px solid var(--v-border-color); border-radius: 4px">
+-                            <v-switch
+-                              data-help="header"
+-                              :model-value="nutSettings.stop_services.docker.some((s) => s.name === containerName && s.enabled)"
+-                              @update:model-value="(enabled) => toggleDockerService(containerName, enabled)"
+-                              hide-details
+-                              size="small"
+-                              density="compact"
+-                              inset
+-                              color="primary"
+-                            ></v-switch>
+-                            <span class="text-body-2 flex-grow-1 ml-2" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ containerName }}</span>
+-                          </div>
+-                        </v-col>
+-                      </v-row>
++      <formRow :label="$t('shutdown mode')" :help="$t('helpText.nut.shutdown_mode')" path="nut.shutdown.mode" width="s" v-slot="{ id }">
++        <v-select :id="id" :items="['lowbattery', 'timer']" v-model="nutSettings.shutdown.mode" hide-details="auto"></v-select>
++      </formRow>
++      <formRow v-if="nutSettings.shutdown.mode === 'timer'" :label="$t('shutdown timer (seconds)')" :help="$t('helpText.nut.timer')" path="nut.shutdown.timer_seconds" width="xs" v-slot="{ id }">
++        <v-text-field :id="id" type="number" v-model="nutSettings.shutdown.timer_seconds" hide-details="auto"></v-text-field>
++      </formRow>
++      <formRow :label="$t('final delay')" :help="$t('helpText.nut.final_delay')" path="nut.shutdown.finaldelay" width="xs" v-slot="{ id }">
++        <v-text-field :id="id" type="number" v-model="nutSettings.shutdown.finaldelay" hide-details="auto"></v-text-field>
++      </formRow>
++      <formRow :label="$t('minimum supplies')" :help="$t('helpText.nut.min_supplies')" path="nut.shutdown.minsupplies" width="xs" v-slot="{ id }">
++        <v-text-field :id="id" type="number" v-model="nutSettings.shutdown.minsupplies" hide-details="auto"></v-text-field>
++      </formRow>
++      <formRow :label="$t('powerdown flag')" :help="$t('helpText.nut.powerdown_flag')" path="nut.shutdown.powerdownflag" v-slot="{ id }">
++        <v-text-field :id="id" v-model="nutSettings.shutdown.powerdownflag" hide-details="auto"></v-text-field>
++      </formRow>
++      <!-- Timers Configuration -->
++    </formSection>
++    <formSection :title="$t('timers')">
++      <formRow :label="$t('poll frequency')" :help="$t('helpText.nut.pollfreq')" path="nut.timers.pollfreq" width="xs" v-slot="{ id }">
++        <v-text-field :id="id" type="number" v-model="nutSettings.timers.pollfreq" :suffix="$t('seconds')" hide-details="auto"></v-text-field>
++      </formRow>
++      <formRow :label="$t('poll frequency alert')" :help="$t('helpText.nut.pollfreqalert')" path="nut.timers.pollfreqalert" width="xs" v-slot="{ id }">
++        <v-text-field :id="id" type="number" v-model="nutSettings.timers.pollfreqalert" :suffix="$t('seconds')" hide-details="auto"></v-text-field>
++      </formRow>
++      <formRow :label="$t('host sync')" :help="$t('helpText.nut.hostsync')" path="nut.timers.hostsync" width="xs" v-slot="{ id }">
++        <v-text-field :id="id" type="number" v-model="nutSettings.timers.hostsync" :suffix="$t('seconds')" hide-details="auto"></v-text-field>
++      </formRow>
++      <formRow :label="$t('dead time')" :help="$t('helpText.nut.deadtime')" path="nut.timers.deadtime" width="xs" v-slot="{ id }">
++        <v-text-field :id="id" type="number" v-model="nutSettings.timers.deadtime" :suffix="$t('seconds')" hide-details="auto"></v-text-field>
++      </formRow>
++      <formRow :label="$t('rb warn time')" :help="$t('helpText.nut.rbwarntime')" path="nut.timers.rbwarntime" width="xs" v-slot="{ id }">
++        <v-text-field :id="id" type="number" v-model="nutSettings.timers.rbwarntime" :suffix="$t('seconds')" hide-details="auto"></v-text-field>
++      </formRow>
++      <formRow :label="$t('no comm warn time')" :help="$t('helpText.nut.nocommwarntime')" path="nut.timers.nocommwarntime" width="xs" v-slot="{ id }">
++        <v-text-field :id="id" type="number" v-model="nutSettings.timers.nocommwarntime" :suffix="$t('seconds')" hide-details="auto"></v-text-field>
++      </formRow>
++      <!-- Stop Services Configuration -->
++    </formSection>
++    <formSection :title="$t('stop services on battery')" :help="$t('helpText.nut.stop_services')">
++      <!-- Docker Services -->
++      <div class="mt-4">
++        <v-card variant="outlined" class="mb-4">
++          <button type="button" class="compact-report-toggle" @click="showDockerServices = !showDockerServices" style="width: 100%; justify-content: space-between">
++            <span class="text-subtitle-2 font-weight-medium" style="color: inherit">{{ nutSettings.stop_services.docker.filter((s) => s.enabled).length }} / {{ dockerServiceNames.length }} {{ $t('docker') }} - {{ showDockerServices ? $t('hide') : $t('see more') }}</span>
++            <v-icon :icon="showDockerServices ? 'mdi-chevron-up' : 'mdi-chevron-down'" size="small"></v-icon>
++          </button>
++          <v-expand-transition>
++            <div v-show="showDockerServices">
++              <v-divider></v-divider>
++              <div class="pa-4">
++                <div v-if="dockerServiceNames.length === 0" class="text-center text-medium-emphasis pa-4">{{ $t('no data') }}</div>
++                <v-row v-else class="ga-2">
++                  <v-col v-for="(containerName, i) in dockerServiceNames" :key="`docker-${i}`" cols="12" sm="6" md="4" class="d-flex align-center">
++                    <div class="d-flex align-center justify-space-between flex-grow-1 pa-2" style="border: 1px solid var(--v-border-color); border-radius: 4px">
++                      <v-switch data-help="header" :model-value="nutSettings.stop_services.docker.some((s) => s.name === containerName && s.enabled)" @update:model-value="(enabled) => toggleDockerService(containerName, enabled)" hide-details size="small" density="compact" inset color="primary"></v-switch>
++                      <span class="text-body-2 flex-grow-1 ml-2" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ containerName }}</span>
+                     </div>
+-                  </div>
+-                </v-expand-transition>
+-              </v-card>
++                  </v-col>
++                </v-row>
++              </div>
+             </div>
+-
+-            <!-- LXC Services -->
+-            <div class="mt-4">
+-              <v-card variant="outlined" class="mb-4">
+-                <button type="button" class="compact-report-toggle" @click="showLxcServices = !showLxcServices" style="width: 100%; justify-content: space-between">
+-                  <span class="text-subtitle-2 font-weight-medium" style="color: inherit">
+-                    {{ nutSettings.stop_services.lxc.filter((s) => s.enabled).length }} / {{ lxcServiceNames.length }} {{ $t('lxc') }} - {{ showLxcServices ? $t('hide') : $t('see more') }}
+-                  </span>
+-                  <v-icon :icon="showLxcServices ? 'mdi-chevron-up' : 'mdi-chevron-down'" size="small"></v-icon>
+-                </button>
+-                <v-expand-transition>
+-                  <div v-show="showLxcServices">
+-                    <v-divider></v-divider>
+-                    <div class="pa-4">
+-                      <div v-if="lxcServiceNames.length === 0" class="text-center text-medium-emphasis pa-4">
+-                        {{ $t('no data') }}
+-                      </div>
+-                      <v-row v-else class="ga-2">
+-                        <v-col v-for="(containerName, i) in lxcServiceNames" :key="`lxc-${i}`" cols="12" sm="6" md="4" class="d-flex align-center">
+-                          <div class="d-flex align-center justify-space-between flex-grow-1 pa-2" style="border: 1px solid var(--v-border-color); border-radius: 4px">
+-                            <v-switch
+-                              data-help="header"
+-                              :model-value="nutSettings.stop_services.lxc.some((s) => s.name === containerName && s.enabled)"
+-                              @update:model-value="(enabled) => toggleLxcService(containerName, enabled)"
+-                              hide-details
+-                              size="small"
+-                              density="compact"
+-                              inset
+-                              color="primary"
+-                            ></v-switch>
+-                            <span class="text-body-2 flex-grow-1 ml-2" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ containerName }}</span>
+-                          </div>
+-                        </v-col>
+-                      </v-row>
++          </v-expand-transition>
++        </v-card>
++      </div>
++      <!-- LXC Services -->
++      <div class="mt-4">
++        <v-card variant="outlined" class="mb-4">
++          <button type="button" class="compact-report-toggle" @click="showLxcServices = !showLxcServices" style="width: 100%; justify-content: space-between">
++            <span class="text-subtitle-2 font-weight-medium" style="color: inherit">{{ nutSettings.stop_services.lxc.filter((s) => s.enabled).length }} / {{ lxcServiceNames.length }} {{ $t('lxc') }} - {{ showLxcServices ? $t('hide') : $t('see more') }}</span>
++            <v-icon :icon="showLxcServices ? 'mdi-chevron-up' : 'mdi-chevron-down'" size="small"></v-icon>
++          </button>
++          <v-expand-transition>
++            <div v-show="showLxcServices">
++              <v-divider></v-divider>
++              <div class="pa-4">
++                <div v-if="lxcServiceNames.length === 0" class="text-center text-medium-emphasis pa-4">{{ $t('no data') }}</div>
++                <v-row v-else class="ga-2">
++                  <v-col v-for="(containerName, i) in lxcServiceNames" :key="`lxc-${i}`" cols="12" sm="6" md="4" class="d-flex align-center">
++                    <div class="d-flex align-center justify-space-between flex-grow-1 pa-2" style="border: 1px solid var(--v-border-color); border-radius: 4px">
++                      <v-switch data-help="header" :model-value="nutSettings.stop_services.lxc.some((s) => s.name === containerName && s.enabled)" @update:model-value="(enabled) => toggleLxcService(containerName, enabled)" hide-details size="small" density="compact" inset color="primary"></v-switch>
++                      <span class="text-body-2 flex-grow-1 ml-2" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ containerName }}</span>
+                     </div>
+-                  </div>
+-                </v-expand-transition>
+-              </v-card>
++                  </v-col>
++                </v-row>
++              </div>
+             </div>
+-
+-            <!-- VMs -->
+-            <div class="mt-4">
+-              <v-card variant="outlined" class="mb-4">
+-                <button type="button" class="compact-report-toggle" @click="showVmServices = !showVmServices" style="width: 100%; justify-content: space-between">
+-                  <span class="text-subtitle-2 font-weight-medium" style="color: inherit">
+-                    {{ nutSettings.stop_services.vms.filter((s) => s.enabled).length }} / {{ vmServiceNames.length }} {{ $t('vms') }} - {{ showVmServices ? $t('hide') : $t('see more') }}
+-                  </span>
+-                  <v-icon :icon="showVmServices ? 'mdi-chevron-up' : 'mdi-chevron-down'" size="small"></v-icon>
+-                </button>
+-                <v-expand-transition>
+-                  <div v-show="showVmServices">
+-                    <v-divider></v-divider>
+-                    <div class="pa-4">
+-                      <div v-if="vmServiceNames.length === 0" class="text-center text-medium-emphasis pa-4">
+-                        {{ $t('no data') }}
+-                      </div>
+-                      <v-row v-else class="ga-2">
+-                        <v-col v-for="(vmName, i) in vmServiceNames" :key="`vm-${i}`" cols="12" sm="6" md="4" class="d-flex align-center">
+-                          <div class="d-flex align-center justify-space-between flex-grow-1 pa-2" style="border: 1px solid var(--v-border-color); border-radius: 4px">
+-                            <v-switch
+-                              data-help="header"
+-                              :model-value="nutSettings.stop_services.vms.some((s) => s.name === vmName && s.enabled)"
+-                              @update:model-value="(enabled) => toggleVmService(vmName, enabled)"
+-                              hide-details
+-                              size="small"
+-                              density="compact"
+-                              inset
+-                              color="primary"
+-                            ></v-switch>
+-                            <span class="text-body-2 flex-grow-1 ml-2" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ vmName }}</span>
+-                          </div>
+-                        </v-col>
+-                      </v-row>
++          </v-expand-transition>
++        </v-card>
++      </div>
++      <!-- VMs -->
++      <div class="mt-4">
++        <v-card variant="outlined" class="mb-4">
++          <button type="button" class="compact-report-toggle" @click="showVmServices = !showVmServices" style="width: 100%; justify-content: space-between">
++            <span class="text-subtitle-2 font-weight-medium" style="color: inherit">{{ nutSettings.stop_services.vms.filter((s) => s.enabled).length }} / {{ vmServiceNames.length }} {{ $t('vms') }} - {{ showVmServices ? $t('hide') : $t('see more') }}</span>
++            <v-icon :icon="showVmServices ? 'mdi-chevron-up' : 'mdi-chevron-down'" size="small"></v-icon>
++          </button>
++          <v-expand-transition>
++            <div v-show="showVmServices">
++              <v-divider></v-divider>
++              <div class="pa-4">
++                <div v-if="vmServiceNames.length === 0" class="text-center text-medium-emphasis pa-4">{{ $t('no data') }}</div>
++                <v-row v-else class="ga-2">
++                  <v-col v-for="(vmName, i) in vmServiceNames" :key="`vm-${i}`" cols="12" sm="6" md="4" class="d-flex align-center">
++                    <div class="d-flex align-center justify-space-between flex-grow-1 pa-2" style="border: 1px solid var(--v-border-color); border-radius: 4px">
++                      <v-switch data-help="header" :model-value="nutSettings.stop_services.vms.some((s) => s.name === vmName && s.enabled)" @update:model-value="(enabled) => toggleVmService(vmName, enabled)" hide-details size="small" density="compact" inset color="primary"></v-switch>
++                      <span class="text-body-2 flex-grow-1 ml-2" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ vmName }}</span>
+                     </div>
+-                  </div>
+-                </v-expand-transition>
+-              </v-card>
++                  </v-col>
++                </v-row>
++              </div>
+             </div>
+-          </v-card-text>
++          </v-expand-transition>
+         </v-card>
+-      </v-container>
+-    </v-container>
+-  </v-container>
+-
+-  <!-- Floating Action Button -->
+-  <v-fab @click="saveNutSettings()" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+-    <v-icon>mdi-content-save</v-icon>
+-  </v-fab>
++      </div>
++    </formSection>
++    <template #bar>
++      <applyBar :form="form" :effects="form.changes.value.length ? [$t('form.effect.nut')] : []" @apply="saveNutSettings()" />
++    </template>
++  </formPage>
+ </template>
+ 
+ <script setup>
++import formPage from '@/components/form/formPage.vue';
++import formSection from '@/components/form/formSection.vue';
++import formRow from '@/components/form/formRow.vue';
++import applyBar from '@/components/form/applyBar.vue';
++import { useFormState } from '@/composables/useFormState';
+ import { onMounted, ref, reactive, computed, inject } from 'vue';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
+-import helpTip from '@/components/helpTip.vue';
+ 
+ const { overlay } = useOverlay();
+ const { t } = useI18n();
+@@ -831,6 +719,7 @@ const getNutSettings = async () => {
+       if (!nutSettings.value.stop_services.lxc) nutSettings.value.stop_services.lxc = [];
+       if (!nutSettings.value.stop_services.vms) nutSettings.value.stop_services.vms = [];
+     }
++    form.commit();
+   } catch (e) {
+     const [userMessage, apiErrorMessage] = e.message.split('|$|');
+     showSnackbarError(userMessage, apiErrorMessage);
+@@ -888,6 +777,7 @@ const saveNutSettings = async () => {
+     }
+ 
+     showSnackbarSuccess(t('nut settings changed successfully'));
++    form.commit();
+     // Refresh status
+     await getNutStatus();
+   } catch (e) {
+@@ -898,6 +788,13 @@ const saveNutSettings = async () => {
+   }
+ };
+ 
++// What is not applied yet; commit() after loading and after saving.
++const form = useFormState({
++  get: () => ({ nut: nutSettings.value }),
++  set: (key, value) => (nutSettings.value = value),
++  names: { 'nut.server.listen': () => t('listen addresses'), 'nut.server.users': () => t('users'), 'nut.server.ups.extra': () => t('extra configuration'), 'nut.stop_services': () => t('stop services on battery') },
++});
++
+ onMounted(async () => {
+   isLoadingStatus.value = true;
+   await Promise.all([getNutSettings(), getNutStatus(), getContainerServiceNames()]);

@@ -1,0 +1,133 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Sun, 27 Dec 2026 10:38:13 +0200
+Subject: [PATCH] Pools: NonRAID data disks with mount: false are in the array
+ but not mounted
+
+---
+ src/services/pools.service.js | 46 ++++++++++++++++++++++++++---------
+ 1 file changed, 35 insertions(+), 11 deletions(-)
+
+diff --git a/src/services/pools.service.js b/src/services/pools.service.js
+index ed3c0e9..d53a3a9 100755
+--- a/src/services/pools.service.js
++++ b/src/services/pools.service.js
+@@ -9822,14 +9822,27 @@ class PoolsService {
+         if (!Number.isInteger(slot) || slot < 0 || slots.has(slot)) throw new Error('Each device needs its own slot number');
+         slots.add(slot);
+         if (!word(device.id)) throw new Error(`Slot ${slot}: id is missing or invalid`);
+-        if (isData && !(typeof device.filesystem === 'string' && /^[a-z0-9_]+$/.test(device.filesystem))) throw new Error(`Slot ${slot}: filesystem is missing or invalid`);
++        // A disk that is not mounted may be blank, then filesystem is null
++        const blank = device.mount === false && device.filesystem === null;
++        if (isData && !blank && !(typeof device.filesystem === 'string' && /^\w+$/.test(device.filesystem))) {
++          throw new Error(`Slot ${slot}: filesystem is missing or invalid`);
++        }
+         for (const key of ['array_id', 'partuuid', 'device_id']) {
+           if (device[key] !== undefined && device[key] !== null && !word(device[key])) {
+             throw new Error(`Slot ${slot}: ${key} is invalid`);
+           }
+         }
++        if (device.mount !== undefined && !(isData && typeof device.mount === 'boolean')) {
++          throw new Error(`Slot ${slot}: mount is true or false, for data devices only`);
++        }
++        if (device.mount_reason !== undefined &&
++          !(device.mount === false && typeof device.mount_reason === 'string' && /^[^\x00-\x1f\x7f]{1,200}$/.test(device.mount_reason))) {
++          throw new Error(`Slot ${slot}: mount_reason must be a text of up to 200 characters, together with mount: false`);
++        }
+       }
+     }
++    // A pool without a mounted disk has nothing to show
++    if (data_devices.every(d => d.mount === false)) throw new Error('At least one data device has to be mounted');
+   }
+ 
+   /**
+@@ -9840,6 +9853,14 @@ class PoolsService {
+     return String(pool?.config?.readonly) === 'true';
+   }
+ 
++  /**
++   * Filesystem of new disks, the one of the first disk that is mounted
++   * @private
++   */
++  _getNonRaidDefaultFilesystem(pool) {
++    return pool.data_devices.find(d => d.mount !== false)?.filesystem || 'xfs';
++  }
++
+   /**
+    * Mount options of a NonRAID data disk
+    * Replaying the log would write to the disk, also with ro
+@@ -10336,7 +10357,7 @@ class PoolsService {
+     }
+ 
+     const pending = this._nonRaidPendingDisks.get(slot) || {};
+-    const filesystem = pending.filesystem || pool.data_devices[0]?.filesystem || 'xfs';
++    const filesystem = pending.filesystem || this._getNonRaidDefaultFilesystem(pool);
+     const key = passphrase || pending.passphrase || null;
+     let strategy = null;
+     let prepared = null;
+@@ -10964,7 +10985,7 @@ class PoolsService {
+         if (isEncrypted) {
+           await this._assertLuksPassphraseMatchesPool(pool, options.passphrase, [preparedDevice]);
+         }
+-        filesystem = options.filesystem || pool.data_devices[0]?.filesystem || 'xfs';
++        filesystem = options.filesystem || this._getNonRaidDefaultFilesystem(pool);
+         await this._refreshDeviceSymlinks();
+         deviceUuid = await this._getPartUuid(preparedDevice);
+         if (!deviceUuid) {
+@@ -10977,13 +10998,13 @@ class PoolsService {
+         if (options.format === true) {
+           luksUuid = crypto.randomUUID();
+           deviceUuid = luksUuid;
+-          filesystem = options.filesystem || pool.data_devices[0]?.filesystem || 'xfs';
++          filesystem = options.filesystem || this._getNonRaidDefaultFilesystem(pool);
+         } else {
+           deviceUuid = await this.getDeviceUuid(preparedDevice);
+         }
+       } else {
+         if (options.format === true) {
+-          filesystem = options.filesystem || pool.data_devices[0]?.filesystem || 'xfs';
++          filesystem = options.filesystem || this._getNonRaidDefaultFilesystem(pool);
+           await this.formatDevice(preparedDevice, filesystem, { nodiscard: true });
+         } else {
+           const deviceInfo = await this.checkDeviceFilesystem(preparedDevice);
+@@ -11312,7 +11333,7 @@ class PoolsService {
+       pool.parity_devices.push({
+         slot: nextJsonSlot,
+         id: byIdPath,
+-        filesystem: pool.data_devices[0]?.filesystem || 'xfs',
++        filesystem: this._getNonRaidDefaultFilesystem(pool),
+         spindown: null
+       });
+ 
+@@ -12805,14 +12826,17 @@ class PoolsService {
+       const writeMode = pool.config?.md_writemode || 'normal';
+       await this._setNonRaidWriteMode(writeMode);
+ 
++      // Members with mount: false take part in the parity only
++      const mountableDevices = availableDataDevices.filter(d => d.mount !== false);
++
+       // LUKS sits on top of md-nonraid, so the containers can only be opened once the array
+       // is running
+-      const operationalDevices = availableDataDevices.map(d => `/dev/nmd${parseInt(d.slot)}p1`);
++      const operationalDevices = mountableDevices.map(d => `/dev/nmd${parseInt(d.slot)}p1`);
+ 
+-      if (pool.config?.encrypted && availableDataDevices.length > 0) {
++      if (pool.config?.encrypted && mountableDevices.length > 0) {
+         console.log(`Opening LUKS devices for encrypted NonRAID pool '${pool.name}'`);
+ 
+-        const dataSlots = availableDataDevices.map(d => parseInt(d.slot));
++        const dataSlots = mountableDevices.map(d => parseInt(d.slot));
+         pool._luksDevices = await this._openLuksDevicesWithSlots(
+           operationalDevices,
+           pool.name,
+@@ -12826,8 +12850,8 @@ class PoolsService {
+       }
+ 
+       // Mount individual data devices (only available ones)
+-      for (let i = 0; i < availableDataDevices.length; i++) {
+-        const device = availableDataDevices[i];
++      for (let i = 0; i < mountableDevices.length; i++) {
++        const device = mountableDevices[i];
+         const slot = device.slot;
+         const deviceMountPoint = path.join(nonraidBasePath, `disk${slot}`);
+ 

@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Sun, 27 Dec 2026 13:24:23 +0200
+Subject: [PATCH] Pools: keep a copy of nonraid.dat when a NonRAID pool is
+ removed
+
+The superblock was deleted with the pool. The data disks keep their file systems, but the slot order needed to use the parity was gone. The file is now renamed with the date.
+---
+ src/services/pools.service.js | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/src/services/pools.service.js b/src/services/pools.service.js
+index d53a3a9..61ed80f 100755
+--- a/src/services/pools.service.js
++++ b/src/services/pools.service.js
+@@ -1503,8 +1503,10 @@ class PoolsService {
+       // Check if config file exists
+       try {
+         await fs.access(nonraidDatPath);
+-        await fs.unlink(nonraidDatPath);
+-        console.log(`NonRAID config file removed: ${nonraidDatPath}`);
++        // Without this file the parity of the array cannot be used again
++        const backupPath = `${nonraidDatPath}.bak-${new Date().toISOString().replace(/[:.]/g, '-')}`;
++        await fs.rename(nonraidDatPath, backupPath);
++        console.log(`NonRAID config file kept as ${backupPath}`);
+         return true;
+       } catch (error) {
+         if (error.code === 'ENOENT') {

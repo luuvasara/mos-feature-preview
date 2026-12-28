@@ -1,0 +1,86 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:11:58 +0200
+Subject: [PATCH] Hub: show icons from this server, not from their hosts
+
+The hub page and the install dialog use icon_path of the API, so the
+browser contacts no icon host. Without an icon, or when it cannot be
+fetched, a placeholder is shown and says why.
+---
+ src/components/HubIcon.vue | 21 +++++++++++++++++++++
+ src/locales/en.json        |  3 ++-
+ src/views/mosHub.vue       |  7 +++----
+ 3 files changed, 26 insertions(+), 5 deletions(-)
+ create mode 100644 src/components/HubIcon.vue
+
+diff --git a/src/components/HubIcon.vue b/src/components/HubIcon.vue
+new file mode 100644
+index 0000000..014351e
+--- /dev/null
++++ b/src/components/HubIcon.vue
+@@ -0,0 +1,21 @@
++<template>
++  <!-- The icon comes from this server (icon_path), never from the host the template names -->
++  <v-img v-if="path && !failed" :src="path" :height="height" contain style="max-width: 100%; max-height: 100%" @error="failed = true"></v-img>
++  <v-tooltip v-else :text="$t('no icon hint')" location="top" open-on-click max-width="280">
++    <template v-slot:activator="{ props }">
++      <v-icon v-bind="props" :size="size" color="grey" style="opacity: 0.5" tabindex="0" :aria-label="$t('no icon hint')">mdi-package-variant</v-icon>
++    </template>
++  </v-tooltip>
++</template>
++
++<script setup>
++import { ref, watch } from 'vue';
++
++const props = defineProps({
++  path: { type: String, default: '' },
++  height: { type: [String, Number], default: undefined },
++  size: { type: [String, Number], default: 48 }
++});
++const failed = ref(false);
++watch(() => props.path, () => (failed.value = false));
++</script>
+diff --git a/src/locales/en.json b/src/locales/en.json
+index c22d3c6..07fe22f 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -1924,5 +1924,6 @@
+   "mergerfs new filesystem": "Default: the same as the first disk of the pool. The disks of a pool may differ.",
+   "mergerfs replace without parity": "This pool has no parity: the files on the old disk are not copied to the new one. They stay on the old disk and are no longer in the pool. To keep them in the pool, add the new disk, move the files over, then remove the old disk.",
+   "nonraid add format": "Everything on the disk is erased and it gets the chosen file system. Off: the file system and the files already on it are kept.",
+-  "nonraid add parity valid": "Only for a disk that holds nothing but zeros: it is then not cleared and the parity is not calculated again. If anything else is on it, the parity is wrong and a failed disk cannot be rebuilt."
++  "nonraid add parity valid": "Only for a disk that holds nothing but zeros: it is then not cleared and the parity is not calculated again. If anything else is on it, the parity is wrong and a failed disk cannot be rebuilt.",
++  "no icon hint": "No icon: the template has none, or MOS could not fetch it. MOS fetches icons itself so that the icon hosts do not see your address."
+ }
+diff --git a/src/views/mosHub.vue b/src/views/mosHub.vue
+index 55cb2e4..d35de98 100644
+--- a/src/views/mosHub.vue
++++ b/src/views/mosHub.vue
+@@ -164,8 +164,7 @@
+                         {{ tpl.maintainer || $t('unknown') }}
+                       </v-chip>
+                       <div class="d-flex justify-center align-center" style="height: 64px; width: 60px; margin: 0 auto; overflow: hidden">
+-                        <v-img v-if="tpl.icon" :src="tpl.icon" contain style="max-width: 100%; max-height: 100%; width: auto; height: auto"></v-img>
+-                        <v-icon v-else size="48" color="grey" style="opacity: 0.5">mdi-package-variant</v-icon>
++                        <HubIcon :path="tpl.icon_path" />
+                       </div>
+                       <v-chip v-if="tpl.type" size="small" class="position-absolute" style="top: 12px; right: 12px; background: var(--v-theme-primary); color: var(--v-theme-on-primary); z-index: 1">
+                         {{ $t(tpl.type) }}
+@@ -338,8 +337,7 @@
+       <v-card-title class="px-6 pt-6 pb-4">
+         <div class="d-flex align-center w-100" style="gap: 16px">
+           <div class="d-flex align-center me-4" style="min-width: 60px">
+-            <v-img v-if="installDialog.tpl?.icon" :src="installDialog.tpl?.icon" height="60" contain style="max-width: 100%"></v-img>
+-            <v-icon v-else size="28" color="on-surface-variant">mdi-package-variant</v-icon>
++            <HubIcon :path="installDialog.tpl?.icon_path" height="60" size="28" />
+           </div>
+           <div class="flex-grow-1" style="min-width: 0">
+             <div class="text-h6 font-weight-bold text-truncate">
+@@ -499,6 +497,7 @@
+ </template>
+ 
+ <script setup>
++import HubIcon from '@/components/HubIcon.vue';
+ import { onMounted, ref, reactive, nextTick, inject, computed } from 'vue';
+ import { useI18n } from 'vue-i18n';
+ import { useApi } from '@/composables/useApi';

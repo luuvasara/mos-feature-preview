@@ -1,0 +1,16 @@
+# The MOS release the image is made from. Commits: what the released root file system holds (checked at every build).
+VERSION=0.6.4-stable
+KERNEL=6.18.66-mos
+IMAGE_SHA256=c32f62d795f9f26c7643b3d770f8130f34e766ca9eb1da6cfea6c355ed2270e6
+API_COMMIT=d4455cf3b75488b39503f78ebc00db6baab71793
+ROOTFS_COMMIT=a4f919d2717517fbcfdf533b0fd779751ce09845
+# the driver package of mos/driver/build.sh
+DRIVER_DEB=nonraid_20260926+preview1-1+mos_amd64.deb
+DRIVER_SHA256=63605b9b6b646a5fcf22cc0b21490db3963c694730c684bffb80268ee3a23a97
+# every time stamp in the image; fixed, so that the checksum does not follow the commit time (2026-12-27 06:00 UTC)
+EPOCH=1798351200
+# written into /etc/mos-release.json as mos.name: MOS's pages show it, with the build, where the version does not tell
+# this image from the release
+IMAGE_NAME="Feature Preview"
+# builds the web page
+NODE_IMAGE=node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33

@@ -1,0 +1,55 @@
+{
+ "release": "0.6.4-stable",
+ "levels": [
+  {
+   "name": "MOS with our proposed changes",
+   "adds": [
+    "Fixes for faults, data safety and privacy in the API and the start scripts.",
+    "Pages with help texts and new buttons. A data disk can be taken out of an array; an existing array can be registered through the API.",
+    "A parity driver with two fixes, loaded at the next restart.",
+    "It also holds what MOS itself changed after this release and has not released yet.",
+    "MOS's automatic update is skipped while this is on. You still get MOS's notice about a new version."
+   ],
+   "going_back": [
+    "Certain: the released program files are put back at once, and a restart without this plugin starts from the released system.",
+    "Not certain: saved settings, disks and what your browser has cached. A long use of the changes followed by going back has not been tested.",
+    "An imported array, a read-only pool or a disk marked not to be mounted is mounted wrongly by plain MOS. Switch off automount for that pool first; the switch refuses otherwise.",
+    "The plain parity driver is back only after a restart."
+   ],
+   "features": [
+    {
+     "feature": "settings-atomic",
+     "revision": 1
+    },
+    {
+     "feature": "missing-pool-guard",
+     "revision": 1
+    },
+    {
+     "feature": "ups-shutdown",
+     "revision": 1
+    },
+    {
+     "feature": "snapraid-results",
+     "revision": 1
+    },
+    {
+     "feature": "array-import",
+     "revision": 1
+    },
+    {
+     "feature": "array-remove-disk",
+     "revision": 1
+    },
+    {
+     "feature": "pool-scripts",
+     "revision": 1
+    },
+    {
+     "feature": "mixed-filesystems",
+     "revision": 1
+    }
+   ]
+  }
+ ]
+}

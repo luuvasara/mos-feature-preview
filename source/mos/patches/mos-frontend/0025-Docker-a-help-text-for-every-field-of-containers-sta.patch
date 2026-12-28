@@ -1,0 +1,951 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:37:03 +0200
+Subject: [PATCH] Docker: a help text for every field of containers, stacks and
+ groups
+
+Says what each network mode, a privileged container and a masked value mean. The text of the autostart switches
+and of the wait times stands once, at their headings. An invisible input that served as a spacer is a plain box.
+---
+ src/locales/en.json                |  51 ++++++
+ src/views/docker.vue               |  59 ++++---
+ src/views/docker/dockerChange.vue  | 208 +++++++++++++++++--------
+ src/views/docker/dockerCompose.vue |  21 ++-
+ src/views/docker/dockerCreate.vue  | 240 +++++++++++++++++++----------
+ 5 files changed, 407 insertions(+), 172 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index e92e6b0..6b5c388 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -137,6 +137,57 @@
+       "edit_name": "The name cannot be changed. To rename, delete the share and create it again; the files stay.",
+       "edit_path": "The shared folder. It cannot be changed here.",
+       "targets": "Disks of the mergerfs pool meant for this folder. MOS creates the folder on them when the pool is mounted at start. New files stay on those disks only with a create policy starting with ep or msp; with others, such as the default pfrd, they can land on any disk."
++    },
++    "docker": {
++      "template": "Fills the form from a saved container configuration or a MOS Hub template. MOS saves every container it creates as a template under its name. Choosing one replaces what you have typed.",
++      "name": "The name of the container, unique on this server, without spaces. Example: jellyfin. It also names the saved template, so an existing name replaces that template.",
++      "repo": "The image to run, as repository:tag. Example: lscr.io/linuxserver/jellyfin:latest. Without a registry name it comes from Docker Hub, without a tag it is latest.",
++      "network": "bridge: the container has a private address and only the ports listed below are reachable. host: it uses the server's own network, with no separation. A network named like your LAN port (eth0 or br0): it gets its own address in your LAN. none: no network. container-network: it shares another container's network.",
++      "network_container": "The container whose network this one uses, typically a VPN container. Ports are then set on that container, those listed here are ignored.",
++      "custom_ip": "A fixed address for the container. Only a network with its own address range takes one, such as your LAN network, not the default bridge. Empty: Docker picks one.",
++      "default_shell": "The program the terminal button starts inside the container. Empty means /bin/sh, which almost every image has. Set /bin/bash if the image has it and you want it.",
++      "gpu": "Graphics cards the container may use, for example to convert video. Intel and AMD cards are passed in as devices, NVIDIA cards need the NVIDIA driver on the server. Empty: no card.",
++      "privileged": "Removes the separation between the container and the server: it can use every device, including your disks, and change the system. Leave off unless the image's instructions require it and you trust the image.",
++      "no_autoupdate": "Keeps this container out of automatic updates, for example when a new version needs manual steps. Off by default. You can still update it by hand.",
++      "extra_parameters": "More options for docker run, placed before the image name. Example: --restart=unless-stopped --shm-size=1g. Use quotes around values with spaces.",
++      "post_parameters": "Text placed after the image name. It replaces the image's default command or adds arguments to its start program. Usually empty.",
++      "web_ui_url": "The link behind the web page button of the container. [ADDRESS] stands for the server or the custom IP, [PORT:80] for the server port that leads to port 80 of the container. Example: http://[ADDRESS]:[PORT:8096]",
++      "icon": "The picture shown for the container: the web address of a PNG file, or an icon name starting with mdi-, such as mdi-television. Empty: a generic icon.",
++      "path_description": "A note about this folder mapping for yourself. It is saved in the template and not used by Docker.",
++      "port_description": "A note about this port for yourself. It is saved in the template and not used by Docker.",
++      "device_description": "A note about this device for yourself. It is saved in the template and not used by Docker.",
++      "variable_description": "A note about this variable for yourself. It is saved in the template and not used by Docker.",
++      "label_description": "A note about this label for yourself. It is saved in the template and not used by Docker.",
++      "path_name": "A title for this row, for your own overview. Docker does not see it. Example: Media.",
++      "port_name": "A title for this row, for your own overview. Docker does not see it. Example: Web page.",
++      "device_name": "A title for this row, for your own overview. Docker does not see it. Example: Zigbee stick.",
++      "variable_name": "A title for this row, for your own overview. Docker does not see it. Example: User ID.",
++      "label_name": "A title for this row, for your own overview. Docker does not see it. Example: Proxy host.",
++      "path_mode": "What the container may do with the folder. rw: read and write (default when empty). ro: read only, a good choice for media it only plays. :slave or :shared also pass mounts made below the folder.",
++      "path_host": "The folder on this server, a full path. Example: /mnt/tank/media. A folder that does not exist is created; a path on a pool that is not mounted is refused. The container can change what is in it unless the mode is ro.",
++      "path_container": "Where the folder appears inside the container. The image's instructions say which paths it expects, for example /config or /media.",
++      "port_protocol": "tcp or udp. Empty means tcp. A service that needs both on one port takes two rows.",
++      "port_host": "The port on this server that leads into the container. Each port can be used once. Example: 8080. An address in front limits it to that address: 127.0.0.1:8080 allows only the server itself.",
++      "port_container": "The port the program listens on inside the container, as the image's instructions say. Ports apply to bridge networks; with host or a LAN address of its own the program is reached on this port directly.",
++      "device_container": "The path the device has inside the container. Usually the same as on the server.",
++      "device_host": "A device of this server to hand to the container. Example: /dev/ttyUSB0. If it is not there when the container is created, it is left out with a warning.",
++      "variable_mask": "Shows the value as dots in this form, for passwords and tokens. It is still stored as plain text in the template.",
++      "variable_key": "The name of the environment variable, as the image's instructions give it. Example: PUID. TZ, the time zone, is added by MOS.",
++      "variable_value": "What the variable is set to. Example: 1000 for PUID.",
++      "label_mask": "Shows the value as dots in this form. It is still stored as plain text in the template.",
++      "label_key": "A label is a tag on the container that other programs read, a reverse proxy for example. Enter the key their instructions give.",
++      "label_value": "The value of the label.",
++      "search": "Shows only the groups and containers whose name contains this text. Nothing is changed.",
++      "autostart": "On: MOS starts the container, or the compose stack, by itself after Docker has started. Off: it stays stopped until you start it. The order and a pause before each one are set in Sort / Wait Times.",
++      "group_name": "The title of the group in this list. A group only sorts containers and lets you start, stop and update them together; it changes nothing inside them.",
++      "group_icon": "The picture of the group: the web address of a PNG file. Empty: a generic icon.",
++      "group_containers": "The containers in this group. A container can be in one group only.",
++      "wait": "Seconds to wait before this container is started at boot, for one that needs another to be ready first, such as an app after its database. Only used with autostart on; 0 means no pause. Containers start from top to bottom.",
++      "compose_template": "Fills the form from a stack template, saved before or from the MOS Hub. Choosing one replaces what you have typed.",
++      "stack_name": "The name of the stack. Letters, digits, - and _ only; it cannot be changed later in the edit dialog. Example: paperless.",
++      "stack_icon": "The picture of the stack: the web address of a PNG file, or an icon name starting with mdi-. Empty: a generic icon.",
++      "stack_web_ui": "The link behind the web page button of the stack. [ADDRESS] stands for this server, [PORT:80] for the server port that leads to port 80 of one of its containers. Example: http://[ADDRESS]:[PORT:8000]",
++      "stack_no_autoupdate": "Keeps the whole stack out of automatic updates, for example when a new version needs manual steps. Off by default. You can still update it by hand."
+     }
+   },
+   "mos slogan": "Your private NAS",
+diff --git a/src/views/docker.vue b/src/views/docker.vue
+index fdec492..ebbb044 100644
+--- a/src/views/docker.vue
++++ b/src/views/docker.vue
+@@ -7,7 +7,9 @@
+             <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+             <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ t('docker containers') }}</h2>
+             <v-spacer />
+-            <v-text-field v-model="searchTerm" :placeholder="t('search')" density="compact" hide-details clearable class="search-field" prepend-inner-icon="mdi-magnify" />
++            <helpTip class="flex-grow-1" :text="$t('pageHelp.docker.search')">
++              <v-text-field v-model="searchTerm" :aria-label="t('search')" :placeholder="t('search')" density="compact" hide-details clearable class="search-field" prepend-inner-icon="mdi-magnify" />
++            </helpTip>
+           </div>
+         </v-container>
+         <v-container fluid class="pa-0">
+@@ -27,7 +29,7 @@
+                     <th style="width: 250px; padding: 4px 8px; vertical-align: middle">{{ $t('ports') }}</th>
+                     <th style="width: 120px; padding: 4px 8px; vertical-align: middle">{{ $t('ip address') }}</th>
+                     <th style="width: 120px; padding: 4px 8px; vertical-align: middle">{{ $t('network') }}</th>
+-                    <th style="width: 90px; padding: 4px 8px; vertical-align: middle">{{ $t('autostart') }}</th>
++                    <th style="width: 90px; padding: 4px 8px; vertical-align: middle">{{ $t('autostart') }} <helpTip :text="$t('pageHelp.docker.autostart')" /></th>
+                     <th style="width: 42px; padding: 4px 8px; vertical-align: middle">{{ $t('info') }}</th>
+                     <th style="width: 42px; padding: 4px 8px; vertical-align: middle"></th>
+                   </tr>
+@@ -191,7 +193,7 @@
+                       <td>&nbsp;</td>
+                       <td>&nbsp;</td>
+                       <td>
+-                        <v-switch v-if="group.compose" v-model="group.autostart" color="green" hide-details density="compact" @click.stop @change="switchComposeAutostart(group)" />
++                        <v-switch v-if="group.compose" data-help="header" :aria-label="$t('autostart')" v-model="group.autostart" color="green" hide-details density="compact" @click.stop @change="switchComposeAutostart(group)" />
+                       </td>
+                       <td>&nbsp;</td>
+                       <td>
+@@ -455,7 +457,7 @@
+                       <td>
+                         <v-switch
+                           v-if="!group.compose"
+-                          :model-value="dockers.find((d) => d.Names && d.Names[0] === containerName)?.autostart ?? false"
++                          data-help="header" :aria-label="$t('autostart')" :model-value="dockers.find((d) => d.Names && d.Names[0] === containerName)?.autostart ?? false"
+                           color="green"
+                           hide-details
+                           density="compact"
+@@ -664,7 +666,7 @@
+                         </template>
+                       </td>
+                       <td>
+-                        <v-switch v-model="docker.autostart" color="green" hide-details density="compact" @change="switchAutostart(docker)" />
++                        <v-switch data-help="header" :aria-label="$t('autostart')" v-model="docker.autostart" color="green" hide-details density="compact" @change="switchAutostart(docker)" />
+                       </td>
+                       <td>
+                         <v-icon class="drag-handle" @click="openInfoDialog(docker)" color="grey-darken-1">mdi-information-outline</v-icon>
+@@ -704,9 +706,15 @@
+     <v-card class="pa-0">
+       <v-card-title class="text-h6">{{ $t('create docker group') }}</v-card-title>
+       <v-card-text>
+-        <v-text-field v-model="createGroupDialog.name" :label="$t('group name')" required></v-text-field>
+-        <v-text-field v-model="createGroupDialog.icon" :label="$t('icon')"></v-text-field>
+-        <v-select v-model="createGroupDialog.containers" :items="dockers.map((d) => d.Names[0])" :label="$t('select containers')" multiple chips></v-select>
++        <helpTip :text="$t('pageHelp.docker.group_name')">
++          <v-text-field v-model="createGroupDialog.name" :label="$t('group name')" required></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('pageHelp.docker.group_icon')">
++          <v-text-field v-model="createGroupDialog.icon" :label="$t('icon')"></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('pageHelp.docker.group_containers')">
++          <v-select v-model="createGroupDialog.containers" :items="dockers.map((d) => d.Names[0])" :label="$t('select containers')" multiple chips></v-select>
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -723,9 +731,15 @@
+     <v-card class="pa-0">
+       <v-card-title class="text-h6">{{ $t('edit docker group') }} - {{ changeGroupDialog.name }}</v-card-title>
+       <v-card-text>
+-        <v-text-field v-model="changeGroupDialog.name" :label="$t('group name')" required></v-text-field>
+-        <v-text-field v-model="changeGroupDialog.icon" :label="$t('icon')"></v-text-field>
+-        <v-combobox v-model="changeGroupDialog.containers" :items="dockers.map((d) => d.Names[0])" :label="$t('select containers')" multiple chips clearable></v-combobox>
++        <helpTip :text="$t('pageHelp.docker.group_name')">
++          <v-text-field v-model="changeGroupDialog.name" :label="$t('group name')" required></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('pageHelp.docker.group_icon')">
++          <v-text-field v-model="changeGroupDialog.icon" :label="$t('icon')"></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('pageHelp.docker.group_containers')">
++          <v-combobox v-model="changeGroupDialog.containers" :items="dockers.map((d) => d.Names[0])" :label="$t('select containers')" multiple chips clearable></v-combobox>
++        </helpTip>
+         <draggable v-model="changeGroupDialog.containers" class="d-flex flex-wrap mt-2" :component="'div'">
+           <template #item="{ element, index }">
+             <v-chip class="ma-1" closable @click:close="changeGroupDialog.containers.splice(index, 1)">
+@@ -842,7 +856,9 @@
+       <v-card-title class="text-h6">{{ $t('edit docker compose stack') }} - {{ editComposeStackDialog.name }}</v-card-title>
+       <v-card-text class="pa-0">
+         <div style="max-height: 60vh; overflow-y: auto; padding: 16px; padding-bottom: 32px">
+-          <v-text-field v-model="editComposeStackDialog.name" :label="$t('stack name')" readonly></v-text-field>
++          <helpTip :text="$t('pageHelp.docker.stack_name')">
++            <v-text-field v-model="editComposeStackDialog.name" :label="$t('stack name')" readonly></v-text-field>
++          </helpTip>
+           <div class="mb-4">
+             <v-label class="text-body2" style="display: block">{{ $t('compose yaml') }}</v-label>
+             <div ref="editDialogYamlEditorContainer" style="border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 4px; overflow: hidden"></div>
+@@ -851,9 +867,15 @@
+             <v-label class="text-body2" style="display: block">{{ $t('environment variables') }}</v-label>
+             <div ref="editDialogEnvEditorContainer" style="border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 4px; overflow: hidden"></div>
+           </div>
+-          <v-text-field v-model="editComposeStackDialog.icon" :label="$t('icon url')" class="mt-4"></v-text-field>
+-          <v-text-field v-model="editComposeStackDialog.webui" :label="$t('web ui url')"></v-text-field>
+-          <v-switch :label="$t('no autoupdate')" v-model="editComposeStackDialog.no_autoupdate" inset color="green" density="compact" hide-details="auto"></v-switch>
++          <helpTip :text="$t('pageHelp.docker.stack_icon')">
++            <v-text-field v-model="editComposeStackDialog.icon" :label="$t('icon url')" class="mt-4"></v-text-field>
++          </helpTip>
++          <helpTip :text="$t('pageHelp.docker.stack_web_ui')">
++            <v-text-field v-model="editComposeStackDialog.webui" :label="$t('web ui url')"></v-text-field>
++          </helpTip>
++          <helpTip :text="$t('pageHelp.docker.stack_no_autoupdate')" inline>
++            <v-switch :label="$t('no autoupdate')" v-model="editComposeStackDialog.no_autoupdate" inset color="green" density="compact" hide-details="auto"></v-switch>
++          </helpTip>
+         </div>
+       </v-card-text>
+       <v-divider />
+@@ -898,12 +920,12 @@
+                 <div style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ d.name }}</div>
+               </v-col>
+               <v-col cols="4" class="px-2 py-0 ma-0 mb-2">
+-                <v-text-field density="compact" hide-details="auto" readonly tabindex="-1" style="visibility: hidden; height: 40px" />
++                <div style="height: 40px" />
+               </v-col>
+             </v-row>
+           </template>
+         </draggable>
+-        <span class="pl-3 text-title-medium font-weight-medium">{{ $t('containers') }}</span>
++        <span class="pl-3 text-title-medium font-weight-medium">{{ $t('containers') }}</span> <helpTip :text="$t('pageHelp.docker.wait')" />
+         <draggable v-model="dockers" item-key="Id" handle=".drag-handle" @end="sortDockerIndex()">
+           <template #item="{ element: d }">
+             <v-row :key="d.Id" class="d-flex align-center pa-0 ma-0 ml-2">
+@@ -912,7 +934,7 @@
+                 <div style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ d.Names?.[0] }}</div>
+               </v-col>
+               <v-col cols="3" class="px-2 py-0 ma-0 mb-2">
+-                <v-text-field density="compact" hide-details="auto" type="number" min="0" max="999" maxlength="3" v-model="d.wait" :label="$t('wait (sec)')" />
++                <v-text-field density="compact" hide-details="auto" type="number" min="0" max="999" maxlength="3" data-help="header" v-model="d.wait" :label="$t('wait (sec)')" />
+               </v-col>
+             </v-row>
+           </template>
+@@ -1018,6 +1040,7 @@ import { EditorView } from '@codemirror/view';
+ import { basicSetup } from 'codemirror';
+ import { yaml } from '@codemirror/lang-yaml';
+ import { oneDark } from '@codemirror/theme-one-dark';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const { t } = useI18n();
+diff --git a/src/views/docker/dockerChange.vue b/src/views/docker/dockerChange.vue
+index 029458d..e8558b9 100644
+--- a/src/views/docker/dockerChange.vue
++++ b/src/views/docker/dockerChange.vue
+@@ -59,39 +59,64 @@
+       <v-container fluid class="pa-0">
+         <v-card class="px-0" style="margin-bottom: 80px">
+           <v-card-text>
+-            <v-text-field :label="$t('name')" v-model="form.name" readonly></v-text-field>
+-            <v-text-field :label="$t('repository')" v-model="form.repo" required></v-text-field>
+-            <v-select
+-              :label="$t('network')"
+-              v-model="networkMode"
+-              :items="networkOptions"
+-              item-title="name"
+-              item-value="name"
+-              :loading="loadingNetworks"
+-              clearable
+-              @update:model-value="onNetworkChange"
+-            ></v-select>
+-            <v-select
+-              v-if="networkMode === 'container-network'"
+-              :label="$t('container')"
+-              v-model="selectedContainer"
+-              :items="containerOptions"
+-              item-title="name"
+-              item-value="name"
+-              :loading="loadingContainers"
+-              clearable
+-              @update:model-value="onContainerChange"
+-            ></v-select>
+-
+-            <v-text-field :label="$t('custom ip')" v-model="form.custom_ip"></v-text-field>
+-            <v-text-field :label="$t('default shell')" v-model="form.default_shell"></v-text-field>
+-            <v-select :label="$t('gpu')" v-model="form.gpus" :items="gpuIds" item-title="value" item-value="key" multiple clearable chips hide-selected></v-select>
+-            <v-switch :label="$t('privileged')" v-model="form.privileged" inset color="green" density="compact" hide-details="auto"></v-switch>
+-            <v-switch :label="$t('no autoupdate')" v-model="form.no_autoupdate" inset color="green" density="compact"></v-switch>
+-            <v-text-field :label="$t('extra parameters')" v-model="form.extra_parameters"></v-text-field>
+-            <v-text-field :label="$t('post parameters')" v-model="form.post_parameters"></v-text-field>
+-            <v-text-field :label="$t('web ui url')" v-model="form.web_ui_url"></v-text-field>
+-            <v-text-field :label="$t('icon')" v-model="form.icon" hide-details="auto"></v-text-field>
++            <helpTip :text="$t('pageHelp.docker.name')">
++              <v-text-field :label="$t('name')" v-model="form.name" readonly></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('pageHelp.docker.repo')">
++              <v-text-field :label="$t('repository')" v-model="form.repo" required></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('pageHelp.docker.network')">
++              <v-select
++                :label="$t('network')"
++                v-model="networkMode"
++                :items="networkOptions"
++                item-title="name"
++                item-value="name"
++                :loading="loadingNetworks"
++                clearable
++                @update:model-value="onNetworkChange"
++              ></v-select>
++            </helpTip>
++            <helpTip v-if="networkMode === 'container-network'" :text="$t('pageHelp.docker.network_container')">
++              <v-select
++                :label="$t('container')"
++                v-model="selectedContainer"
++                :items="containerOptions"
++                item-title="name"
++                item-value="name"
++                :loading="loadingContainers"
++                clearable
++                @update:model-value="onContainerChange"
++              ></v-select>
++            </helpTip>
++
++            <helpTip :text="$t('pageHelp.docker.custom_ip')">
++              <v-text-field :label="$t('custom ip')" v-model="form.custom_ip"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('pageHelp.docker.default_shell')">
++              <v-text-field :label="$t('default shell')" v-model="form.default_shell"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('pageHelp.docker.gpu')">
++              <v-select :label="$t('gpu')" v-model="form.gpus" :items="gpuIds" item-title="value" item-value="key" multiple clearable chips hide-selected></v-select>
++            </helpTip>
++            <helpTip :text="$t('pageHelp.docker.privileged')" inline>
++              <v-switch :label="$t('privileged')" v-model="form.privileged" inset color="green" density="compact" hide-details="auto"></v-switch>
++            </helpTip>
++            <helpTip :text="$t('pageHelp.docker.no_autoupdate')" inline>
++              <v-switch :label="$t('no autoupdate')" v-model="form.no_autoupdate" inset color="green" density="compact"></v-switch>
++            </helpTip>
++            <helpTip :text="$t('pageHelp.docker.extra_parameters')">
++              <v-text-field :label="$t('extra parameters')" v-model="form.extra_parameters"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('pageHelp.docker.post_parameters')">
++              <v-text-field :label="$t('post parameters')" v-model="form.post_parameters"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('pageHelp.docker.web_ui_url')">
++              <v-text-field :label="$t('web ui url')" v-model="form.web_ui_url"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('pageHelp.docker.icon')">
++              <v-text-field :label="$t('icon')" v-model="form.icon" hide-details="auto"></v-text-field>
++            </helpTip>
+           </v-card-text>
+           <v-divider :color="$vuetify.theme.name === 'dark' ? 'white' : 'black'"></v-divider>
+           <v-card-text>
+@@ -137,33 +162,43 @@
+                 <v-col cols="11">
+                   <v-row>
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('name')" v-model="path.name" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.path_name')">
++                        <v-text-field :label="$t('name')" v-model="path.name" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('mode')" v-model="path.mode" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.path_mode')">
++                        <v-text-field :label="$t('mode')" v-model="path.mode" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                   <v-row class="mt-n2">
+                     <v-col cols="6">
+-                      <v-text-field
+-                        :label="$t('host')"
+-                        v-model="path.host"
+-                        density="compact"
+-                        append-inner-icon="mdi-folder"
+-                        @click:append-inner="
+-                          openFsDialog((item) => {
+-                            path.host = item.path;
+-                          })
+-                        "
+-                      ></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.path_host')">
++                        <v-text-field
++                          :label="$t('host')"
++                          v-model="path.host"
++                          density="compact"
++                          append-inner-icon="mdi-folder"
++                          @click:append-inner="
++                            openFsDialog((item) => {
++                              path.host = item.path;
++                            })
++                          "
++                        ></v-text-field>
++                      </helpTip>
+                     </v-col>
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('container')" v-model="path.container" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.path_container')">
++                        <v-text-field :label="$t('container')" v-model="path.container" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                   <v-row class="mt-n2">
+                     <v-col cols="12">
+-                      <v-text-field :label="$t('description')" v-model="path.description" density="compact" hide-details></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.path_description')">
++                        <v-text-field :label="$t('description')" v-model="path.description" density="compact" hide-details></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                 </v-col>
+@@ -217,23 +252,33 @@
+                 <v-col cols="11">
+                   <v-row>
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('name')" v-model="port.name" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.port_name')">
++                        <v-text-field :label="$t('name')" v-model="port.name" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('protocol')" v-model="port.protocol" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.port_protocol')">
++                        <v-text-field :label="$t('protocol')" v-model="port.protocol" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                   <v-row class="mt-n2">
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('host')" type="text" v-model="port.host" density="compact" :error="!!port.host && !/^[0-9.\-:]+$/.test(port.host)"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.port_host')">
++                        <v-text-field :label="$t('host')" type="text" v-model="port.host" density="compact" :error="!!port.host && !/^[0-9.\-:]+$/.test(port.host)"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('container')" type="text" v-model="port.container" density="compact" :error="!!port.container && !/^[0-9.\-:]+$/.test(port.container)"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.port_container')">
++                        <v-text-field :label="$t('container')" type="text" v-model="port.container" density="compact" :error="!!port.container && !/^[0-9.\-:]+$/.test(port.container)"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                   <v-row class="mt-n2">
+                     <v-col cols="12">
+-                      <v-text-field :label="$t('description')" v-model="port.description" density="compact" hide-details></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.port_description')">
++                        <v-text-field :label="$t('description')" v-model="port.description" density="compact" hide-details></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                 </v-col>
+@@ -282,20 +327,28 @@
+                 <v-col cols="11">
+                   <v-row class="mt-n2">
+                     <v-col cols="12">
+-                      <v-text-field :label="$t('name')" v-model="device.name" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.device_name')">
++                        <v-text-field :label="$t('name')" v-model="device.name" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                   <v-row class="mt-n2">
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('container')" v-model="device.container" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.device_container')">
++                        <v-text-field :label="$t('container')" v-model="device.container" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('host')" v-model="device.host" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.device_host')">
++                        <v-text-field :label="$t('host')" v-model="device.host" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                   <v-row class="mt-n2">
+                     <v-col cols="12">
+-                      <v-text-field :label="$t('description')" v-model="device.description" density="compact" hide-details></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.device_description')">
++                        <v-text-field :label="$t('description')" v-model="device.description" density="compact" hide-details></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                 </v-col>
+@@ -353,23 +406,33 @@
+                 <v-col cols="11">
+                   <v-row>
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('name')" v-model="variable.name" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.variable_name')">
++                        <v-text-field :label="$t('name')" v-model="variable.name" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                     <v-col cols="6">
+-                      <v-switch :label="$t('masked')" v-model="variable.mask" inset color="green" density="compact"></v-switch>
++                      <helpTip :text="$t('pageHelp.docker.variable_mask')" inline>
++                        <v-switch :label="$t('masked')" v-model="variable.mask" inset color="green" density="compact"></v-switch>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                   <v-row class="mt-n2">
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('key')" v-model="variable.key" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.variable_key')">
++                        <v-text-field :label="$t('key')" v-model="variable.key" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('value')" v-model="variable.value" density="compact" :type="variable.mask ? 'password' : 'text'"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.variable_value')">
++                        <v-text-field :label="$t('value')" v-model="variable.value" density="compact" :type="variable.mask ? 'password' : 'text'"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                   <v-row class="mt-n2">
+                     <v-col cols="12">
+-                      <v-text-field :label="$t('description')" v-model="variable.description" density="compact" hide-details></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.variable_description')">
++                        <v-text-field :label="$t('description')" v-model="variable.description" density="compact" hide-details></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                 </v-col>
+@@ -418,23 +481,33 @@
+                 <v-col cols="11">
+                   <v-row>
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('name')" v-model="label.name" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.label_name')">
++                        <v-text-field :label="$t('name')" v-model="label.name" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                     <v-col cols="6">
+-                      <v-switch :label="$t('masked')" v-model="label.mask" inset color="green" density="compact"></v-switch>
++                      <helpTip :text="$t('pageHelp.docker.label_mask')" inline>
++                        <v-switch :label="$t('masked')" v-model="label.mask" inset color="green" density="compact"></v-switch>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                   <v-row class="mt-n2">
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('key')" v-model="label.key" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.label_key')">
++                        <v-text-field :label="$t('key')" v-model="label.key" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('value')" v-model="label.value" density="compact" :type="label.mask ? 'password' : 'text'"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.label_value')">
++                        <v-text-field :label="$t('value')" v-model="label.value" density="compact" :type="label.mask ? 'password' : 'text'"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                   <v-row class="mt-n2">
+                     <v-col cols="12">
+-                      <v-text-field :label="$t('description')" v-model="label.description" density="compact" hide-details></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.label_description')">
++                        <v-text-field :label="$t('description')" v-model="label.description" density="compact" hide-details></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                 </v-col>
+@@ -507,6 +580,7 @@ import { useDockerWebSocket } from '@/composables/useDockerWebSocket';
+ import { useApi } from '@/composables/useApi';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import fsNavigatorDialog from '@/components/fsNavigatorDialog.vue';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const fsDialog = ref(false);
+ const fsDialogCallback = ref(null);
+diff --git a/src/views/docker/dockerCompose.vue b/src/views/docker/dockerCompose.vue
+index 9666a2d..3ef4927 100644
+--- a/src/views/docker/dockerCompose.vue
++++ b/src/views/docker/dockerCompose.vue
+@@ -57,9 +57,13 @@
+       <v-container fluid class="pa-0">
+         <v-card class="px-0" style="margin-bottom: 80px">
+           <v-card-text>
+-            <v-select v-model="selectedTemplate" :items="composeTemplates" :label="$t('template')" @update:modelValue="getComposeTemplate" hide-details="auto"></v-select>
++            <helpTip :text="$t('pageHelp.docker.compose_template')">
++              <v-select v-model="selectedTemplate" :items="composeTemplates" :label="$t('template')" @update:modelValue="getComposeTemplate" hide-details="auto"></v-select>
++            </helpTip>
+             <v-divider class="my-4"></v-divider>
+-            <v-text-field v-model="composeStack.name" :label="$t('stack name')" required></v-text-field>
++            <helpTip :text="$t('pageHelp.docker.stack_name')">
++              <v-text-field v-model="composeStack.name" :label="$t('stack name')" required></v-text-field>
++            </helpTip>
+             <div class="mb-4">
+               <v-label class="text-body2" style="display: block">{{ $t('compose yaml') }}</v-label>
+               <div ref="yamlEditorContainer" style="border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 4px; overflow: hidden"></div>
+@@ -74,9 +78,15 @@
+               <v-label class="text-body2" style="display: block">{{ $t('environment variables') }}</v-label>
+               <div ref="envEditorContainer" style="border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 4px; overflow: hidden"></div>
+             </div>
+-            <v-text-field v-model="composeStack.icon" :label="$t('icon url')"></v-text-field>
+-            <v-text-field v-model="composeStack.web_ui_url" :label="$t('web ui url')"></v-text-field>
+-            <v-switch :label="$t('no autoupdate')" v-model="composeStack.no_autoupdate" inset color="green" density="compact" hide-details="auto"></v-switch>
++            <helpTip :text="$t('pageHelp.docker.stack_icon')">
++              <v-text-field v-model="composeStack.icon" :label="$t('icon url')"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('pageHelp.docker.stack_web_ui')">
++              <v-text-field v-model="composeStack.web_ui_url" :label="$t('web ui url')"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('pageHelp.docker.stack_no_autoupdate')" inline>
++              <v-switch :label="$t('no autoupdate')" v-model="composeStack.no_autoupdate" inset color="green" density="compact" hide-details="auto"></v-switch>
++            </helpTip>
+           </v-card-text>
+         </v-card>
+       </v-container>
+@@ -146,6 +156,7 @@ import { oneDark } from '@codemirror/theme-one-dark';
+ import { useDockerWebSocket } from '@/composables/useDockerWebSocket';
+ import { useApi } from '@/composables/useApi';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const { t } = useI18n();
+diff --git a/src/views/docker/dockerCreate.vue b/src/views/docker/dockerCreate.vue
+index 53e5021..25007dd 100644
+--- a/src/views/docker/dockerCreate.vue
++++ b/src/views/docker/dockerCreate.vue
+@@ -59,59 +59,86 @@
+       <v-container fluid class="pa-0">
+         <v-card class="px-0" style="margin-bottom: 80px">
+           <v-card-text>
+-            <v-select
+-              :items="allTemplatesMixed || []"
+-              :label="$t('template')"
+-              v-model="form.selectedTemplate"
+-              @update:model-value="selectTemplate"
+-              hide-details="auto"
+-              density="comfortable"
+-              outlined
+-            ></v-select>
++            <helpTip :text="$t('pageHelp.docker.template')">
++              <v-select
++                :items="allTemplatesMixed || []"
++                :label="$t('template')"
++                v-model="form.selectedTemplate"
++                @update:model-value="selectTemplate"
++                hide-details="auto"
++                density="comfortable"
++                outlined
++              ></v-select>
++            </helpTip>
+           </v-card-text>
+           <v-divider :color="$vuetify.theme.name === 'dark' ? 'white' : 'black'"></v-divider>
+           <v-card-text>
+-            <v-text-field
+-              :label="$t('name')"
+-              :model-value="form.name"
+-              @keydown.space.prevent="showSpaceHint = true"
+-              @update:model-value="onNameInput"
+-              required
+-              :hide-details="isContainerNameExists || showSpaceHint ? 'auto' : false"
+-            ></v-text-field>
++            <helpTip :text="$t('pageHelp.docker.name')">
++              <v-text-field
++                :label="$t('name')"
++                :model-value="form.name"
++                @keydown.space.prevent="showSpaceHint = true"
++                @update:model-value="onNameInput"
++                required
++                :hide-details="isContainerNameExists || showSpaceHint ? 'auto' : false"
++              ></v-text-field>
++            </helpTip>
+             <div v-if="showSpaceHint" class="text-caption text-warning mb-2">{{ $t('spaces in the container name are removed automatically') }}</div>
+             <div v-if="isContainerNameExists" class="text-caption text-warning mb-2">{{ $t('warning: container with this name already exists, this will overwrite the existing container') }}</div>
+-            <v-text-field :label="$t('repository')" v-model="form.repo" required></v-text-field>
+-            <v-select
+-              :label="$t('network')"
+-              v-model="networkMode"
+-              :items="networkOptions"
+-              item-title="name"
+-              item-value="name"
+-              :loading="loadingNetworks"
+-              clearable
+-              @update:model-value="onNetworkChange"
+-            ></v-select>
+-            <v-select
+-              v-if="networkMode === 'container-network'"
+-              :label="$t('container')"
+-              v-model="selectedContainer"
+-              :items="containerOptions"
+-              item-title="name"
+-              item-value="name"
+-              :loading="loadingContainers"
+-              clearable
+-              @update:model-value="onContainerChange"
+-            ></v-select>
+-            <v-text-field :label="$t('custom ip')" v-model="form.custom_ip"></v-text-field>
+-            <v-text-field :label="$t('default shell')" v-model="form.default_shell"></v-text-field>
+-            <v-select :label="$t('gpu')" v-model="form.gpus" :items="gpuIds" item-title="value" item-value="key" multiple clearable chips hide-selected></v-select>
+-            <v-switch :label="$t('privileged')" v-model="form.privileged" inset color="green" density="compact" hide-details="auto"></v-switch>
+-            <v-switch :label="$t('no autoupdate')" v-model="form.no_autoupdate" inset color="green" density="compact"></v-switch>
+-            <v-text-field :label="$t('extra parameters')" v-model="form.extra_parameters"></v-text-field>
+-            <v-text-field :label="$t('post parameters')" v-model="form.post_parameters"></v-text-field>
+-            <v-text-field :label="$t('web ui url')" v-model="form.web_ui_url"></v-text-field>
+-            <v-text-field :label="$t('icon')" v-model="form.icon" hide-details="auto"></v-text-field>
++            <helpTip :text="$t('pageHelp.docker.repo')">
++              <v-text-field :label="$t('repository')" v-model="form.repo" required></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('pageHelp.docker.network')">
++              <v-select
++                :label="$t('network')"
++                v-model="networkMode"
++                :items="networkOptions"
++                item-title="name"
++                item-value="name"
++                :loading="loadingNetworks"
++                clearable
++                @update:model-value="onNetworkChange"
++              ></v-select>
++            </helpTip>
++            <helpTip v-if="networkMode === 'container-network'" :text="$t('pageHelp.docker.network_container')">
++              <v-select
++                :label="$t('container')"
++                v-model="selectedContainer"
++                :items="containerOptions"
++                item-title="name"
++                item-value="name"
++                :loading="loadingContainers"
++                clearable
++                @update:model-value="onContainerChange"
++              ></v-select>
++            </helpTip>
++            <helpTip :text="$t('pageHelp.docker.custom_ip')">
++              <v-text-field :label="$t('custom ip')" v-model="form.custom_ip"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('pageHelp.docker.default_shell')">
++              <v-text-field :label="$t('default shell')" v-model="form.default_shell"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('pageHelp.docker.gpu')">
++              <v-select :label="$t('gpu')" v-model="form.gpus" :items="gpuIds" item-title="value" item-value="key" multiple clearable chips hide-selected></v-select>
++            </helpTip>
++            <helpTip :text="$t('pageHelp.docker.privileged')" inline>
++              <v-switch :label="$t('privileged')" v-model="form.privileged" inset color="green" density="compact" hide-details="auto"></v-switch>
++            </helpTip>
++            <helpTip :text="$t('pageHelp.docker.no_autoupdate')" inline>
++              <v-switch :label="$t('no autoupdate')" v-model="form.no_autoupdate" inset color="green" density="compact"></v-switch>
++            </helpTip>
++            <helpTip :text="$t('pageHelp.docker.extra_parameters')">
++              <v-text-field :label="$t('extra parameters')" v-model="form.extra_parameters"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('pageHelp.docker.post_parameters')">
++              <v-text-field :label="$t('post parameters')" v-model="form.post_parameters"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('pageHelp.docker.web_ui_url')">
++              <v-text-field :label="$t('web ui url')" v-model="form.web_ui_url"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('pageHelp.docker.icon')">
++              <v-text-field :label="$t('icon')" v-model="form.icon" hide-details="auto"></v-text-field>
++            </helpTip>
+           </v-card-text>
+           <v-divider :color="$vuetify.theme.name === 'dark' ? 'white' : 'black'"></v-divider>
+           <v-card-text>
+@@ -158,33 +185,43 @@
+                 <v-col cols="11">
+                   <v-row>
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('name')" v-model="path.name" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.path_name')">
++                        <v-text-field :label="$t('name')" v-model="path.name" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('mode')" v-model="path.mode" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.path_mode')">
++                        <v-text-field :label="$t('mode')" v-model="path.mode" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                   <v-row class="mt-n2">
+                     <v-col cols="6">
+-                      <v-text-field
+-                        :label="$t('host')"
+-                        v-model="path.host"
+-                        density="compact"
+-                        append-inner-icon="mdi-folder"
+-                        @click:append-inner="
+-                          openFsDialog((item) => {
+-                            path.host = item.path;
+-                          })
+-                        "
+-                      ></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.path_host')">
++                        <v-text-field
++                          :label="$t('host')"
++                          v-model="path.host"
++                          density="compact"
++                          append-inner-icon="mdi-folder"
++                          @click:append-inner="
++                            openFsDialog((item) => {
++                              path.host = item.path;
++                            })
++                          "
++                        ></v-text-field>
++                      </helpTip>
+                     </v-col>
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('container')" v-model="path.container" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.path_container')">
++                        <v-text-field :label="$t('container')" v-model="path.container" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                   <v-row class="mt-n2">
+                     <v-col cols="12">
+-                      <v-text-field :label="$t('description')" v-model="path.description" density="compact" hide-details></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.path_description')">
++                        <v-text-field :label="$t('description')" v-model="path.description" density="compact" hide-details></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                 </v-col>
+@@ -238,23 +275,33 @@
+                 <v-col cols="11">
+                   <v-row>
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('name')" v-model="port.name" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.port_name')">
++                        <v-text-field :label="$t('name')" v-model="port.name" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('protocol')" v-model="port.protocol" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.port_protocol')">
++                        <v-text-field :label="$t('protocol')" v-model="port.protocol" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                   <v-row class="mt-n2">
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('host')" type="text" v-model="port.host" density="compact" :error="!!port.host && !/^[0-9.\-:]+$/.test(port.host)"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.port_host')">
++                        <v-text-field :label="$t('host')" type="text" v-model="port.host" density="compact" :error="!!port.host && !/^[0-9.\-:]+$/.test(port.host)"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('container')" type="text" v-model="port.container" density="compact" :error="!!port.container && !/^[0-9.\-:]+$/.test(port.container)"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.port_container')">
++                        <v-text-field :label="$t('container')" type="text" v-model="port.container" density="compact" :error="!!port.container && !/^[0-9.\-:]+$/.test(port.container)"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                   <v-row class="mt-n2">
+                     <v-col cols="12">
+-                      <v-text-field :label="$t('description')" v-model="port.description" density="compact" hide-details></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.port_description')">
++                        <v-text-field :label="$t('description')" v-model="port.description" density="compact" hide-details></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                 </v-col>
+@@ -303,20 +350,28 @@
+                 <v-col cols="11">
+                   <v-row class="mt-n2">
+                     <v-col cols="12">
+-                      <v-text-field :label="$t('name')" v-model="device.name" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.device_name')">
++                        <v-text-field :label="$t('name')" v-model="device.name" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                   <v-row class="mt-n2">
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('container')" v-model="device.container" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.device_container')">
++                        <v-text-field :label="$t('container')" v-model="device.container" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('host')" v-model="device.host" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.device_host')">
++                        <v-text-field :label="$t('host')" v-model="device.host" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                   <v-row class="mt-n2">
+                     <v-col cols="12">
+-                      <v-text-field :label="$t('description')" v-model="device.description" density="compact" hide-details></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.device_description')">
++                        <v-text-field :label="$t('description')" v-model="device.description" density="compact" hide-details></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                 </v-col>
+@@ -374,23 +429,33 @@
+                 <v-col cols="11">
+                   <v-row>
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('name')" v-model="variable.name" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.variable_name')">
++                        <v-text-field :label="$t('name')" v-model="variable.name" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                     <v-col cols="6">
+-                      <v-switch :label="$t('masked')" v-model="variable.mask" inset color="green" density="compact"></v-switch>
++                      <helpTip :text="$t('pageHelp.docker.variable_mask')" inline>
++                        <v-switch :label="$t('masked')" v-model="variable.mask" inset color="green" density="compact"></v-switch>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                   <v-row class="mt-n2">
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('key')" v-model="variable.key" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.variable_key')">
++                        <v-text-field :label="$t('key')" v-model="variable.key" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('value')" v-model="variable.value" density="compact" :type="variable.mask ? 'password' : 'text'"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.variable_value')">
++                        <v-text-field :label="$t('value')" v-model="variable.value" density="compact" :type="variable.mask ? 'password' : 'text'"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                   <v-row class="mt-n2">
+                     <v-col cols="12">
+-                      <v-text-field :label="$t('description')" v-model="variable.description" density="compact" hide-details></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.variable_description')">
++                        <v-text-field :label="$t('description')" v-model="variable.description" density="compact" hide-details></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                 </v-col>
+@@ -439,23 +504,33 @@
+                 <v-col cols="11">
+                   <v-row>
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('name')" v-model="label.name" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.label_name')">
++                        <v-text-field :label="$t('name')" v-model="label.name" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                     <v-col cols="6">
+-                      <v-switch :label="$t('masked')" v-model="label.mask" inset color="green" density="compact"></v-switch>
++                      <helpTip :text="$t('pageHelp.docker.label_mask')" inline>
++                        <v-switch :label="$t('masked')" v-model="label.mask" inset color="green" density="compact"></v-switch>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                   <v-row class="mt-n2">
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('key')" v-model="label.key" density="compact"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.label_key')">
++                        <v-text-field :label="$t('key')" v-model="label.key" density="compact"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                     <v-col cols="6">
+-                      <v-text-field :label="$t('value')" v-model="label.value" density="compact" :type="label.mask ? 'password' : 'text'"></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.label_value')">
++                        <v-text-field :label="$t('value')" v-model="label.value" density="compact" :type="label.mask ? 'password' : 'text'"></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                   <v-row class="mt-n2">
+                     <v-col cols="12">
+-                      <v-text-field :label="$t('description')" v-model="label.description" density="compact" hide-details></v-text-field>
++                      <helpTip :text="$t('pageHelp.docker.label_description')">
++                        <v-text-field :label="$t('description')" v-model="label.description" density="compact" hide-details></v-text-field>
++                      </helpTip>
+                     </v-col>
+                   </v-row>
+                 </v-col>
+@@ -528,6 +603,7 @@ import { useDockerWebSocket } from '@/composables/useDockerWebSocket';
+ import { useApi } from '@/composables/useApi';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import fsNavigatorDialog from '@/components/fsNavigatorDialog.vue';
++import helpTip from '@/components/helpTip.vue';
+ 
+ let _uidCounter = 0;
+ const uid = () => ++_uidCounter;

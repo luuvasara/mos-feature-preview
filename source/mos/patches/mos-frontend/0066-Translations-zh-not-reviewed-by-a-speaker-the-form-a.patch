@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 13:11:36 +0200
+Subject: [PATCH] Translations (zh, not reviewed by a speaker): the form and
+ apply bar strings
+
+---
+ src/locales/zh.json | 63 ++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 62 insertions(+), 1 deletion(-)
+
+diff --git a/src/locales/zh.json b/src/locales/zh.json
+index 0645c56..42289ee 100644
+--- a/src/locales/zh.json
++++ b/src/locales/zh.json
+@@ -1945,5 +1945,66 @@
+   "or add more repositories to expand your selection": "或添加更多存储库以扩大您的选择",
+   "manage repositories": "管理存储库",
+   "spaces in the container name are removed automatically": "容器名称中的空格会被自动删除",
+-  "items selected": "项已选择"
++  "items selected": "项已选择",
++  "form": {
++    "back": "返回",
++    "sections": "章节",
++    "changed": "已更改",
++    "apply": "应用",
++    "discard": "放弃更改",
++    "apply_region": "未应用的更改",
++    "one_change": "1 项更改未应用：",
++    "changes": "{count} 项更改未应用：",
++    "leave_title": "不应用就离开？",
++    "stay": "留在此页",
++    "leave": "离开并放弃更改",
++    "ntp_servers": "NTP 服务器",
++    "preset_kernel": "手动更新中的内核",
++    "auto_kernel": "自动更新中的内核",
++    "intro": {
++      "system": "此服务器的名称、键盘和时钟，以及重启后保留的内容。",
++      "webui": "访问这些页面的方式：加密、端口以及使用哪些网络连接。",
++      "time": "服务器时钟，手动设置或由时间服务器 (NTP) 同步。",
++      "updates": "检查新版本，以及你启动的更新包含哪些内容。",
++      "auto": "按计划自动安装更新，无需你操作。",
++      "swap": "存储池上的一个文件，内存用满时接替使用。",
++      "logs": "日志保存在内存中，重启后丢失。",
++      "display": "连接在服务器上的屏幕。",
++      "sounds": "服务器蜂鸣器发出的提示音。",
++      "binfmt": "运行为其他处理器构建的程序。",
++      "proxy": "适用于只能通过代理访问互联网的网络。否则请留空。",
++      "checks": "何时检查磁盘，以及多久通知你一次。"
++    },
++    "effect": {
++      "webui": "将重启 Web 服务器：此页面可能暂时无法访问，或移到新地址。",
++      "certificates": "生成新证书：浏览器会再次询问是否信任。",
++      "ntp": "将重启或停止时间服务。",
++      "logs": "调整内存中日志文件夹的大小。",
++      "swap": "重新设置交换文件。",
++      "binfmt_off": "关闭 binfmt 在重启后生效。",
++      "smart": "磁盘监控程序 (smartd) 重新读取设置。",
++      "docker": "保存会停止并重新启动 Docker：运行中的容器会被中断。",
++      "lxc": "将重启 LXC 服务：运行中的容器会停止。",
++      "vm": "将重启虚拟机服务：运行中的虚拟机会受影响。",
++      "hub": "重写更新计划 (cron)。",
++      "rsync": "如果 rsync 服务正在运行，将重启它。",
++      "network": "启动、停止或重启你更改的服务；经由它们的连接会中断。",
++      "nut": "将重启 UPS 服务 (NUT)：短时间内不监控 UPS。",
++      "interfaces": "应用时会重启网络。你需要在短时间内确认，否则恢复原来的设置。"
++    },
++    "checks": "检查与通知",
++    "add_network": "添加网络",
++    "refresh_log": "重新读取",
++    "general": "通用",
++    "add_provider": "添加提供商",
++    "add_cron": "添加计划任务",
++    "add_user": "添加用户",
++    "add_zram": "添加 ZRAM 设备",
++    "add_driver": "安装驱动",
++    "add_initiator": "添加目标",
++    "add_target": "添加目标",
++    "edit_view": "编辑视图",
++    "create_sensor": "创建传感器",
++    "security": "安全"
++  }
+ }

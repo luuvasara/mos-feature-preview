@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 07:00:50 +0200
+Subject: [PATCH] nut-server: the low limits of the settings take effect
+
+override.battery.runtime.low = 900 is MOS's own default, meant to shut down at 15 minutes left. NUT's
+drivers compare it only with the flag ignorelb, so the server ran until the UPS itself said that its
+battery was low. The flag is added when a low limit is overridden, with a charge limit of 10 % for a UPS
+that reports no runtime.
+---
+ rootfs_files/etc/init.d/nut-server | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/rootfs_files/etc/init.d/nut-server b/rootfs_files/etc/init.d/nut-server
+index 2e8005f..6fb4a7b 100644
+--- a/rootfs_files/etc/init.d/nut-server
++++ b/rootfs_files/etc/init.d/nut-server
+@@ -79,6 +79,15 @@ configure_nut() {
+       UPS_DESC=$(jq -r '.server.ups.desc // ""' "$NUT_JSON")
+       [ -n "$UPS_DESC" ] && echo "desc = \"$UPS_DESC\""
+       jq -r '(.server.ups.extra // {}) | to_entries[] | "\(.key) = \(.value)"' "$NUT_JSON"
++      # an override of a low limit does nothing until the driver compares it itself: "ignorelb". From
++      # then on the UPS's own low battery signal is not used, so a UPS that reports no runtime needs a
++      # charge limit too; "default." leaves the UPS's own limit in place when it has one
++      jq -r '(.server.ups.extra // {}) as $e
++        | if any($e | keys[]; test("^override\\.battery\\.(runtime|charge)\\.low$")) then
++            (if $e | has("ignorelb") then empty else "ignorelb" end),
++            (if any($e | keys[]; test("^(override|default)\\.battery\\.charge\\.low$")) then empty
++             else "default.battery.charge.low = 10" end)
++          else empty end' "$NUT_JSON"
+     } > /etc/nut/ups.conf
+ 
+     jq -r '(.server.listen // [])[] | "LISTEN \(.address) \(.port)"' "$NUT_JSON" > /etc/nut/upsd.conf

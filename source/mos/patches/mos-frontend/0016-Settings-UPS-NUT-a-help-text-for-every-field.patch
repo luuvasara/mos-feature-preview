@@ -1,0 +1,326 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:30:05 +0200
+Subject: [PATCH] Settings, UPS (NUT): a help text for every field
+
+---
+ src/locales/en.json           |  37 ++++++++
+ src/views/mosSettings/nut.vue | 165 ++++++++++++++++++++++++----------
+ 2 files changed, 156 insertions(+), 46 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 197bc0b..245af0f 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -2125,6 +2125,43 @@
+       "request_body": "What is sent, as JSON in the service's format. {'{{.Title}}'}, {'{{.Message}}'}, {'{{.Priority}}'} and {'{{.Color}}'} are filled in for each notification.",
+       "color_prio": "A colour per level, used where the text has {'{{.Color}}'}, for services that show coloured messages.",
+       "provider_name": "Name of the new service on this page. Example: ntfy-phone."
++    },
++    "nut": {
++      "stop_services": "Containers and VMs switched on here are stopped as soon as the power fails, to save battery, and started again when it returns.",
++      "mode": "standalone: the UPS is plugged into this server (usual). netserver: the same, and other computers may ask it about the UPS. netclient: the UPS is on another computer, ask that one. Default: standalone.",
++      "spindown": "Puts hard disks to sleep as soon as the power fails, to save battery. NVMe drives are left alone. Default: off.",
++      "listen_address": "Address this server answers UPS questions on. Example: 127.0.0.1 answers only this server.",
++      "listen_port": "Port for those questions. Default: 3493, the usual NUT port.",
++      "ups_name": "Short name for this UPS, used to ask about it. Default: ups.",
++      "driver": "NUT driver that talks to your UPS. usbhid-ups, the default, fits most USB models; NUT's hardware compatibility list names the one for yours.",
++      "ups_port": "Where the UPS is connected. auto, the default, is right for USB; a serial UPS needs a device such as /dev/ttyS0.",
++      "desc": "Free text to tell UPS devices apart. Example: rack in the cellar.",
++      "extra_key": "Name of a further NUT driver setting. Example: override.battery.runtime.low, the seconds of battery left at which it counts as low (preset 900).",
++      "extra_value": "Value of that setting. Example: 900.",
++      "user_name": "A NUT user that may connect to this UPS server.",
++      "user_password": "Password of this NUT user.",
++      "upsmon_role": "primary: the computer the UPS is plugged into; it shuts down last. secondary: another computer on the same UPS. none: an account that does not watch the power.",
++      "actions": "What this user may change. set: change UPS values. fsd: force a shutdown. Give none to a user that only watches.",
++      "instcmds": "Commands this user may send to the UPS, such as a battery test. all allows every one. Give none to a user that only watches.",
++      "monitor_ups": "Name of the UPS as the UPS server knows it. Default: ups.",
++      "monitor_host": "Computer the UPS is connected to. 127.0.0.1, the default, is this server.",
++      "monitor_port": "Port of that UPS server. Default: 3493.",
++      "power_value": "How many of this computer's power supplies this UPS feeds. Default: 1.",
++      "monitor_user": "NUT user to log in with, as set up on the UPS server.",
++      "monitor_password": "Password of that NUT user.",
++      "role": "primary: this computer has the UPS plugged in and shuts down last. secondary: it only shares the power. Default: primary.",
++      "command": "Command that turns the server off when the UPS says so. Default: /sbin/shutdown -h +0, power off at once.",
++      "shutdown_mode": "lowbattery: shut down when the UPS reports a low battery. timer: shut down after a set time on battery, or earlier if it runs low. Default: lowbattery.",
++      "timer": "Seconds on battery before shutting down; cancelled if power returns. Default: 180.",
++      "final_delay": "Seconds between the last warning and the shutdown. Default: 5.",
++      "min_supplies": "Shut down when fewer of this computer's power supplies than this have power. Default: 1, right for one power supply.",
++      "powerdown_flag": "File written to mark that the UPS should cut its power after shutdown. Default: /etc/killpower. Leave it.",
++      "pollfreq": "How often the UPS is asked about its state while on mains power. Default: 5 seconds.",
++      "pollfreqalert": "How often it is asked while running on battery. Default: 5 seconds.",
++      "hostsync": "How long computers sharing the UPS wait for each other during a shutdown. Default: 15 seconds.",
++      "deadtime": "How long the UPS may stay silent before it counts as gone. Default: 15 seconds.",
++      "rbwarntime": "How often you are reminded that the battery needs replacing. Default: 43200 seconds, 12 hours.",
++      "nocommwarntime": "How often you are warned that the UPS cannot be reached. Default: 300 seconds."
+     }
+   }
+ }
+diff --git a/src/views/mosSettings/nut.vue b/src/views/mosSettings/nut.vue
+index e5b63b6..68cdc23 100644
+--- a/src/views/mosSettings/nut.vue
++++ b/src/views/mosSettings/nut.vue
+@@ -102,9 +102,13 @@
+             </v-alert>
+ 
+             <!-- Mode Selection -->
+-            <v-select :items="['standalone', 'netclient', 'netserver']" :label="$t('mode')" v-model="nutSettings.mode" class="mt-4" @update:model-value="onModeChange" hide-details="auto"></v-select>
++            <helpTip :text="$t('helpText.nut.mode')">
++              <v-select :items="['standalone', 'netclient', 'netserver']" :label="$t('mode')" v-model="nutSettings.mode" class="mt-4" @update:model-value="onModeChange" hide-details="auto"></v-select>
++            </helpTip>
+ 
+-            <v-switch :label="$t('spindown disks')" color="green" inset v-model="nutSettings.spindown_disks" hide-details="auto" density="compact" class="mt-4 mb-4"></v-switch>
++            <helpTip :text="$t('helpText.nut.spindown')" inline>
++              <v-switch :label="$t('spindown disks')" color="green" inset v-model="nutSettings.spindown_disks" hide-details="auto" density="compact" class="mt-4 mb-4"></v-switch>
++            </helpTip>
+ 
+             <!-- Standalone/Server Mode Configuration -->
+             <div v-if="nutSettings.mode === 'standalone' || nutSettings.mode === 'netserver'">
+@@ -119,10 +123,14 @@
+               </v-row>
+               <v-row v-for="(listen, i) in nutSettings.server.listen" :key="`listen-${i}`" class="ga-2 mb-2">
+                 <v-col cols="12" sm="8">
+-                  <v-text-field :label="$t('address')" v-model="nutSettings.server.listen[i].address" hide-details="auto"></v-text-field>
++                  <helpTip :text="$t('helpText.nut.listen_address')">
++                    <v-text-field :label="$t('address')" v-model="nutSettings.server.listen[i].address" hide-details="auto"></v-text-field>
++                  </helpTip>
+                 </v-col>
+                 <v-col cols="12" sm="2">
+-                  <v-text-field :label="$t('port')" type="number" v-model="nutSettings.server.listen[i].port" hide-details="auto"></v-text-field>
++                  <helpTip :text="$t('helpText.nut.listen_port')">
++                    <v-text-field :label="$t('port')" type="number" v-model="nutSettings.server.listen[i].port" hide-details="auto"></v-text-field>
++                  </helpTip>
+                 </v-col>
+                 <v-col cols="12" sm="2" class="d-flex align-center">
+                   <v-btn color="red" variant="tonal" icon size="small" :aria-label="$t('remove this address')" :title="$t('remove this address')" @click="nutSettings.server.listen.splice(i, 1)">
+@@ -137,25 +145,37 @@
+               <!-- UPS Configuration -->
+               <v-divider class="my-4"></v-divider>
+               <span class="text-subtitle-2 font-weight-medium">{{ $t('ups configuration') }}</span>
+-              <v-text-field :label="$t('ups name')" v-model="nutSettings.server.ups.name" class="mt-4"></v-text-field>
+-              <v-text-field :label="$t('driver')" v-model="nutSettings.server.ups.driver"></v-text-field>
+-              <v-text-field :label="$t('port')" v-model="nutSettings.server.ups.port"></v-text-field>
+-              <v-text-field :label="$t('description')" v-model="nutSettings.server.ups.desc"></v-text-field>
++              <helpTip :text="$t('helpText.nut.ups_name')">
++                <v-text-field :label="$t('ups name')" v-model="nutSettings.server.ups.name" class="mt-4"></v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.nut.driver')">
++                <v-text-field :label="$t('driver')" v-model="nutSettings.server.ups.driver"></v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.nut.ups_port')">
++                <v-text-field :label="$t('port')" v-model="nutSettings.server.ups.port"></v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.nut.desc')">
++                <v-text-field :label="$t('description')" v-model="nutSettings.server.ups.desc"></v-text-field>
++              </helpTip>
+ 
+               <!-- UPS Extra Configuration -->
+               <div class="mt-4">
+                 <span class="text-subtitle-2 font-weight-medium">{{ $t('extra configuration') }}</span>
+                 <v-row v-for="(entry, i) in extraConfigList" :key="`extra-${i}`" class="ga-2 mb-2 mt-2">
+                   <v-col cols="12" sm="5">
+-                    <v-text-field :label="$t('key')" :model-value="entry.key" hide-details="auto" @update:model-value="(newKey) => renameExtraKey(entry.key, newKey)"></v-text-field>
++                    <helpTip :text="$t('helpText.nut.extra_key')">
++                      <v-text-field :label="$t('key')" :model-value="entry.key" hide-details="auto" @update:model-value="(newKey) => renameExtraKey(entry.key, newKey)"></v-text-field>
++                    </helpTip>
+                   </v-col>
+                   <v-col cols="12" sm="5">
+-                    <v-text-field
+-                      :label="$t('value')"
+-                      :model-value="entry.value"
+-                      hide-details="auto"
+-                      @update:model-value="(newValue) => (nutSettings.server.ups.extra[entry.key] = newValue)"
+-                    ></v-text-field>
++                    <helpTip :text="$t('helpText.nut.extra_value')">
++                      <v-text-field
++                        :label="$t('value')"
++                        :model-value="entry.value"
++                        hide-details="auto"
++                        @update:model-value="(newValue) => (nutSettings.server.ups.extra[entry.key] = newValue)"
++                      ></v-text-field>
++                    </helpTip>
+                   </v-col>
+                   <v-col cols="12" sm="2" class="d-flex align-center">
+                     <v-btn color="red" variant="tonal" icon size="small" :aria-label="$t('remove this setting')" :title="$t('remove this setting')" @click="deleteExtraConfig(entry.key)">
+@@ -176,26 +196,36 @@
+                   <v-card variant="outlined" class="pa-4">
+                     <v-row class="ga-2">
+                       <v-col cols="12" sm="6">
+-                        <v-text-field :label="$t('username')" v-model="nutSettings.server.users[i].username" hide-details="auto"></v-text-field>
++                        <helpTip :text="$t('helpText.nut.user_name')">
++                          <v-text-field :label="$t('username')" v-model="nutSettings.server.users[i].username" hide-details="auto"></v-text-field>
++                        </helpTip>
+                       </v-col>
+                       <v-col cols="12" sm="6">
+-                        <v-text-field :label="$t('password')" type="password" v-model="nutSettings.server.users[i].password" hide-details="auto"></v-text-field>
++                        <helpTip :text="$t('helpText.nut.user_password')">
++                          <v-text-field :label="$t('password')" type="password" v-model="nutSettings.server.users[i].password" hide-details="auto"></v-text-field>
++                        </helpTip>
+                       </v-col>
+                       <v-col cols="12">
+-                        <v-select
+-                          :items="upsmonRoleOptions"
+-                          item-title="title"
+-                          item-value="value"
+-                          :label="$t('upsmon role')"
+-                          v-model="nutSettings.server.users[i].upsmon"
+-                          hide-details="auto"
+-                        ></v-select>
++                        <helpTip :text="$t('helpText.nut.upsmon_role')">
++                          <v-select
++                            :items="upsmonRoleOptions"
++                            item-title="title"
++                            item-value="value"
++                            :label="$t('upsmon role')"
++                            v-model="nutSettings.server.users[i].upsmon"
++                            hide-details="auto"
++                          ></v-select>
++                        </helpTip>
+                       </v-col>
+                       <v-col cols="12">
+-                        <v-select :items="availableActions" :label="$t('allowed actions')" v-model="nutSettings.server.users[i].actions" multiple chips hide-details="auto"></v-select>
++                        <helpTip :text="$t('helpText.nut.actions')">
++                          <v-select :items="availableActions" :label="$t('allowed actions')" v-model="nutSettings.server.users[i].actions" multiple chips hide-details="auto"></v-select>
++                        </helpTip>
+                       </v-col>
+                       <v-col cols="12">
+-                        <v-select :items="availableCommands" :label="$t('instant commands')" v-model="nutSettings.server.users[i].instcmds" multiple chips hide-details="auto"></v-select>
++                        <helpTip :text="$t('helpText.nut.instcmds')">
++                          <v-select :items="availableCommands" :label="$t('instant commands')" v-model="nutSettings.server.users[i].instcmds" multiple chips hide-details="auto"></v-select>
++                        </helpTip>
+                       </v-col>
+                       <v-col cols="12" class="d-flex justify-end">
+                         <v-btn color="red" variant="tonal" size="small" @click="nutSettings.server.users.splice(i, 1)">
+@@ -215,42 +245,81 @@
+             <div v-if="nutSettings.mode === 'netclient'">
+               <v-divider class="my-4"></v-divider>
+               <span class="text-title-medium font-weight-medium">{{ $t('monitor configuration') }}</span>
+-              <v-text-field :label="$t('ups name')" v-model="nutSettings.monitor.upsname" class="mt-4"></v-text-field>
+-              <v-text-field :label="$t('host')" v-model="nutSettings.monitor.host"></v-text-field>
+-              <v-text-field :label="$t('port')" type="number" v-model="nutSettings.monitor.port"></v-text-field>
+-              <v-text-field :label="$t('power value')" type="number" v-model="nutSettings.monitor.powervalue"></v-text-field>
+-              <v-text-field :label="$t('username')" v-model="nutSettings.monitor.username"></v-text-field>
+-              <v-text-field :label="$t('password')" type="password" v-model="nutSettings.monitor.password"></v-text-field>
+-              <v-select :items="['primary', 'secondary']" :label="$t('role')" v-model="nutSettings.monitor.role" hide-details="auto"></v-select>
++              <helpTip :text="$t('helpText.nut.monitor_ups')">
++                <v-text-field :label="$t('ups name')" v-model="nutSettings.monitor.upsname" class="mt-4"></v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.nut.monitor_host')">
++                <v-text-field :label="$t('host')" v-model="nutSettings.monitor.host"></v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.nut.monitor_port')">
++                <v-text-field :label="$t('port')" type="number" v-model="nutSettings.monitor.port"></v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.nut.power_value')">
++                <v-text-field :label="$t('power value')" type="number" v-model="nutSettings.monitor.powervalue"></v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.nut.monitor_user')">
++                <v-text-field :label="$t('username')" v-model="nutSettings.monitor.username"></v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.nut.monitor_password')">
++                <v-text-field :label="$t('password')" type="password" v-model="nutSettings.monitor.password"></v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.nut.role')">
++                <v-select :items="['primary', 'secondary']" :label="$t('role')" v-model="nutSettings.monitor.role" hide-details="auto"></v-select>
++              </helpTip>
+             </div>
+ 
+             <!-- Shutdown Configuration -->
+             <v-divider class="my-4"></v-divider>
+             <span class="text-title-medium font-weight-medium">{{ $t('shutdown configuration') }}</span>
+-            <v-text-field :label="$t('shutdown command')" v-model="nutSettings.shutdown.command" class="mt-4"></v-text-field>
++            <helpTip :text="$t('helpText.nut.command')">
++              <v-text-field :label="$t('shutdown command')" v-model="nutSettings.shutdown.command" class="mt-4"></v-text-field>
++            </helpTip>
+             <!--
+               Werte "lowbattery" / "timer" aus der Backend-Referenzdoku uebernommen.
+               Falls es weitere gueltige Modi gibt, bitte Liste ergaenzen.
+             -->
+-            <v-select :items="['lowbattery', 'timer']" :label="$t('shutdown mode')" v-model="nutSettings.shutdown.mode"></v-select>
+-            <v-text-field v-if="nutSettings.shutdown.mode === 'timer'" :label="$t('shutdown timer (seconds)')" type="number" v-model="nutSettings.shutdown.timer_seconds"></v-text-field>
+-            <v-text-field :label="$t('final delay')" type="number" v-model="nutSettings.shutdown.finaldelay"></v-text-field>
+-            <v-text-field :label="$t('minimum supplies')" type="number" v-model="nutSettings.shutdown.minsupplies"></v-text-field>
+-            <v-text-field :label="$t('powerdown flag')" v-model="nutSettings.shutdown.powerdownflag" class="mb-4"></v-text-field>
++            <helpTip :text="$t('helpText.nut.shutdown_mode')">
++              <v-select :items="['lowbattery', 'timer']" :label="$t('shutdown mode')" v-model="nutSettings.shutdown.mode"></v-select>
++            </helpTip>
++            <helpTip v-if="nutSettings.shutdown.mode === 'timer'" :text="$t('helpText.nut.timer')">
++              <v-text-field :label="$t('shutdown timer (seconds)')" type="number" v-model="nutSettings.shutdown.timer_seconds"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.nut.final_delay')">
++              <v-text-field :label="$t('final delay')" type="number" v-model="nutSettings.shutdown.finaldelay"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.nut.min_supplies')">
++              <v-text-field :label="$t('minimum supplies')" type="number" v-model="nutSettings.shutdown.minsupplies"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.nut.powerdown_flag')">
++              <v-text-field :label="$t('powerdown flag')" v-model="nutSettings.shutdown.powerdownflag" class="mb-4"></v-text-field>
++            </helpTip>
+ 
+             <!-- Timers Configuration -->
+             <v-divider class="my-4"></v-divider>
+             <span class="text-title-medium font-weight-medium">{{ $t('timers') }}</span>
+-            <v-text-field :label="$t('poll frequency')" type="number" v-model="nutSettings.timers.pollfreq" class="mt-4" :suffix="$t('seconds')"></v-text-field>
+-            <v-text-field :label="$t('poll frequency alert')" type="number" v-model="nutSettings.timers.pollfreqalert" :suffix="$t('seconds')"></v-text-field>
+-            <v-text-field :label="$t('host sync')" type="number" v-model="nutSettings.timers.hostsync" :suffix="$t('seconds')"></v-text-field>
+-            <v-text-field :label="$t('dead time')" type="number" v-model="nutSettings.timers.deadtime" :suffix="$t('seconds')"></v-text-field>
+-            <v-text-field :label="$t('rb warn time')" type="number" v-model="nutSettings.timers.rbwarntime" :suffix="$t('seconds')"></v-text-field>
+-            <v-text-field :label="$t('no comm warn time')" type="number" v-model="nutSettings.timers.nocommwarntime" :suffix="$t('seconds')" class="mb-4"></v-text-field>
++            <helpTip :text="$t('helpText.nut.pollfreq')">
++              <v-text-field :label="$t('poll frequency')" type="number" v-model="nutSettings.timers.pollfreq" class="mt-4" :suffix="$t('seconds')"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.nut.pollfreqalert')">
++              <v-text-field :label="$t('poll frequency alert')" type="number" v-model="nutSettings.timers.pollfreqalert" :suffix="$t('seconds')"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.nut.hostsync')">
++              <v-text-field :label="$t('host sync')" type="number" v-model="nutSettings.timers.hostsync" :suffix="$t('seconds')"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.nut.deadtime')">
++              <v-text-field :label="$t('dead time')" type="number" v-model="nutSettings.timers.deadtime" :suffix="$t('seconds')"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.nut.rbwarntime')">
++              <v-text-field :label="$t('rb warn time')" type="number" v-model="nutSettings.timers.rbwarntime" :suffix="$t('seconds')"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.nut.nocommwarntime')">
++              <v-text-field :label="$t('no comm warn time')" type="number" v-model="nutSettings.timers.nocommwarntime" :suffix="$t('seconds')" class="mb-4"></v-text-field>
++            </helpTip>
+ 
+             <!-- Stop Services Configuration -->
+             <v-divider class="my-4"></v-divider>
+             <span class="text-title-medium font-weight-medium">{{ $t('stop services on battery') }}</span>
++            <helpTip :text="$t('helpText.nut.stop_services')" />
+ 
+             <!-- Docker Services -->
+             <div class="mt-4">
+@@ -272,6 +341,7 @@
+                         <v-col v-for="(containerName, i) in dockerServiceNames" :key="`docker-${i}`" cols="12" sm="6" md="4" class="d-flex align-center">
+                           <div class="d-flex align-center justify-space-between flex-grow-1 pa-2" style="border: 1px solid var(--v-border-color); border-radius: 4px">
+                             <v-switch
++                              data-help="header"
+                               :model-value="nutSettings.stop_services.docker.some((s) => s.name === containerName && s.enabled)"
+                               @update:model-value="(enabled) => toggleDockerService(containerName, enabled)"
+                               hide-details
+@@ -310,6 +380,7 @@
+                         <v-col v-for="(containerName, i) in lxcServiceNames" :key="`lxc-${i}`" cols="12" sm="6" md="4" class="d-flex align-center">
+                           <div class="d-flex align-center justify-space-between flex-grow-1 pa-2" style="border: 1px solid var(--v-border-color); border-radius: 4px">
+                             <v-switch
++                              data-help="header"
+                               :model-value="nutSettings.stop_services.lxc.some((s) => s.name === containerName && s.enabled)"
+                               @update:model-value="(enabled) => toggleLxcService(containerName, enabled)"
+                               hide-details
+@@ -348,6 +419,7 @@
+                         <v-col v-for="(vmName, i) in vmServiceNames" :key="`vm-${i}`" cols="12" sm="6" md="4" class="d-flex align-center">
+                           <div class="d-flex align-center justify-space-between flex-grow-1 pa-2" style="border: 1px solid var(--v-border-color); border-radius: 4px">
+                             <v-switch
++                              data-help="header"
+                               :model-value="nutSettings.stop_services.vms.some((s) => s.name === vmName && s.enabled)"
+                               @update:model-value="(enabled) => toggleVmService(vmName, enabled)"
+                               hide-details
+@@ -382,6 +454,7 @@ import { onMounted, ref, reactive, computed, inject } from 'vue';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const { overlay } = useOverlay();
+ const { t } = useI18n();

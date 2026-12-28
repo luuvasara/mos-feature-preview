@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Sun, 27 Dec 2026 20:23:20 +0200
+Subject: [PATCH] mos-mount_disks: close the folder of a pool that is not
+ mounted
+
+A container that existed already and has a path on a missing pool was started by its restart policy, Docker created the folder in memory and the data was gone after the next restart. The empty folder /mnt/<pool> of every pool that is not mounted after boot is now immutable: creating anything below it fails, so only that container stays off, with the reason in its state. Mounting the pool later works as before, the mount covers the folder.
+---
+ rootfs_files/usr/local/bin/mos-mount_disks | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/rootfs_files/usr/local/bin/mos-mount_disks b/rootfs_files/usr/local/bin/mos-mount_disks
+index 6458306..f772de0 100644
+--- a/rootfs_files/usr/local/bin/mos-mount_disks
++++ b/rootfs_files/usr/local/bin/mos-mount_disks
+@@ -770,6 +770,18 @@ if [ "$AT_BOOT" == "true" ] ; then
+   done
+ fi
+ 
++# Close the folder of every pool that is not mounted, nothing can write into memory below it.
++# A mount goes on top of it as usual, so the pool can still be mounted later.
++if [ "$AT_BOOT" == "true" ] ; then
++  for POOL in $POOLS
++  do
++    POOL=$(echo "$POOL" | xargs)
++    mountpoint -q "/mnt/$POOL" && continue
++    mkdir -p "/mnt/$POOL"
++    chattr +i "/mnt/$POOL" || logger -t "MOS Pools" "Folder /mnt/$POOL could not be closed"
++  done
++fi
++
+ # Make sure to remove temporary LUKS files
+ if [ -d /tmp/luks ] ; then
+   rm -rf /tmp/luks

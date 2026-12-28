@@ -1,0 +1,196 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Sun, 27 Dec 2026 21:06:04 +0200
+Subject: [PATCH] Pools: register an existing pool
+
+POST /pools/register takes one complete pool entry, checks it and saves it. No disk is written to and
+nothing is mounted. A name, id or disk that another pool has is refused.
+---
+ src/routes/pools.routes.js    | 72 ++++++++++++++++++++++++++++
+ src/services/pools.service.js | 90 +++++++++++++++++++++++++++++++++++
+ 2 files changed, 162 insertions(+)
+
+diff --git a/src/routes/pools.routes.js b/src/routes/pools.routes.js
+index d6f1e7c..82f92b1 100755
+--- a/src/routes/pools.routes.js
++++ b/src/routes/pools.routes.js
+@@ -1892,6 +1892,78 @@ router.post('/nonraid', checkRole(['admin']), async (req, res) => {
+   }
+ });
+ 
++/**
++ * @swagger
++ * /pools/register:
++ *   post:
++ *     summary: Register a pool that exists already
++ *     description: |
++ *       Check and save one complete pool entry, as in pools.json. No disk is written to and nothing is mounted,
++ *       mount the pool with /pools/{id}/mount. Names, ids and disks that another pool has are refused.
++ *     tags: [Pools]
++ *     security:
++ *       - bearerAuth: []
++ *     requestBody:
++ *       required: true
++ *       content:
++ *         application/json:
++ *           schema:
++ *             type: object
++ *             required:
++ *               - name
++ *               - type
++ *               - data_devices
++ *               - config
++ *               - automount
++ *             properties:
++ *               id:
++ *                 type: string
++ *               name:
++ *                 type: string
++ *                 example: "array"
++ *               type:
++ *                 type: string
++ *                 enum: [single, ext4, xfs, btrfs, mergerfs, nonraid, bcachefs]
++ *               automount:
++ *                 type: boolean
++ *               comment:
++ *                 type: string
++ *               data_devices:
++ *                 type: array
++ *                 items:
++ *                   type: object
++ *                   required: [slot, id, filesystem]
++ *               parity_devices:
++ *                 type: array
++ *                 items:
++ *                   type: object
++ *                   required: [slot, id]
++ *               config:
++ *                 type: object
++ *               path_rules:
++ *                 type: array
++ *     responses:
++ *       201:
++ *         description: Pool registered
++ *       400:
++ *         description: The entry was refused, nothing was changed
++ *       401:
++ *         description: Not authenticated
++ *       403:
++ *         description: Admin permission required
++ */
++
++// Register a pool that exists already
++router.post('/register', checkRole(['admin']), async (req, res) => {
++  try {
++    const result = await poolsService.registerPool(req.body);
++    return res.status(201).json(result);
++  } catch (error) {
++    console.error(error);
++    return res.status(400).json({ error: error.message });
++  }
++});
++
+ /**
+  * @swagger
+  * /pools/nonraid/replace:
+diff --git a/src/services/pools.service.js b/src/services/pools.service.js
+index faa0b98..ed3c0e9 100755
+--- a/src/services/pools.service.js
++++ b/src/services/pools.service.js
+@@ -9742,6 +9742,96 @@ class PoolsService {
+     }
+   }
+ 
++  /**
++   * Register a pool that exists already, e.g. one that was set up elsewhere
++   * The entry is checked and saved as it is, no disk is written to and nothing is mounted.
++   * @param {Object} entry - Pool as in pools.json: name, type, data_devices, parity_devices,
++   *   config, automount, comment, path_rules; id is optional
++   * @returns {Promise<Object>} - Result object
++   */
++  async registerPool({ id, name, type, automount, comment = '', data_devices, parity_devices = [], config, path_rules = [] } = {}) {
++    PoolHelpers.validatePoolName(name);
++    if (!['single', 'ext4', 'xfs', 'btrfs', 'mergerfs', 'nonraid', 'bcachefs'].includes(type)) {
++      throw new Error('type is missing or unknown');
++    }
++    if (typeof automount !== 'boolean') throw new Error('automount must be true or false');
++    if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('config is required');
++    if (config.readonly !== undefined && typeof config.readonly !== 'boolean') throw new Error('readonly must be true or false');
++    // The policies end up in the mergerfs command
++    for (const policy of Object.values(config.policies || {})) {
++      if (typeof policy !== 'string' || !/^[a-z]+$/.test(policy)) throw new Error('Invalid policies');
++    }
++    if (typeof comment !== 'string' || !Array.isArray(path_rules)) throw new Error('Invalid comment or path_rules');
++    if (id !== undefined && !(typeof id === 'string' && /^[\w-]{1,64}$/.test(id))) throw new Error('Invalid id');
++    this._validateRegisteredDevices(data_devices, parity_devices);
++
++    const pools = await this._readPools();
++    if (pools.some(p => p.name === name) || (await this._zfsPoolNameExists(name))) {
++      throw new Error(`Pool with name "${name}" already exists`);
++    }
++    await PoolHelpers.assertNameNotInVpools(name);
++    if (pools.some(p => p.id === id)) throw new Error(`Pool with id "${id}" already exists`);
++    if (type === 'nonraid' && pools.some(p => p.type === 'nonraid')) {
++      throw new Error('Only one NonRAID pool is allowed per system');
++    }
++
++    const devices = await Promise.all([...data_devices, ...parity_devices].map(async device => {
++      const found = await this.disksService._resolvePoolDevicePath(device);
++      const resolved = found && await this._realPathOrSelf(found);
++      if (!resolved || !await fs.access(resolved).then(() => true, () => false)) {
++        throw new Error(`Device ${device.id} of slot ${device.slot} was not found`);
++      }
++      return resolved;
++    }));
++    // All members of a Btrfs file system have its UUID, so they resolve to one of them
++    await this._assertDevicesUnused(type === 'btrfs' ? [...new Set(devices)] : devices);
++
++    const pool = {
++      id: id ?? generateId(),
++      name,
++      type,
++      automount,
++      comment,
++      index: this._getNextPoolIndex(pools),
++      data_devices,
++      parity_devices,
++      config,
++      path_rules
++    };
++    pools.push(pool);
++    await this._writePools(pools);
++    this._refreshUdevDeviceMap().catch(() => {});
++
++    return { success: true, message: `Pool "${name}" registered`, pool };
++  }
++
++  /**
++   * Check the members of a pool that is registered, their values end up in commands
++   * @private
++   */
++  _validateRegisteredDevices(data_devices, parity_devices) {
++    if (!Array.isArray(data_devices) || data_devices.length === 0) throw new Error('data_devices is required');
++    if (!Array.isArray(parity_devices)) throw new Error('parity_devices must be a list');
++
++    // No spaces, quotes, path separators or anything else a shell acts on
++    const word = value => typeof value === 'string' && /^[^\s"'`$\\/;&|<>\x00-\x1f\x7f]{1,255}$/.test(value);
++    for (const [devices, isData] of [[data_devices, true], [parity_devices, false]]) {
++      const slots = new Set();
++      for (const device of devices) {
++        const slot = device?.slot;
++        if (!Number.isInteger(slot) || slot < 0 || slots.has(slot)) throw new Error('Each device needs its own slot number');
++        slots.add(slot);
++        if (!word(device.id)) throw new Error(`Slot ${slot}: id is missing or invalid`);
++        if (isData && !(typeof device.filesystem === 'string' && /^[a-z0-9_]+$/.test(device.filesystem))) throw new Error(`Slot ${slot}: filesystem is missing or invalid`);
++        for (const key of ['array_id', 'partuuid', 'device_id']) {
++          if (device[key] !== undefined && device[key] !== null && !word(device[key])) {
++            throw new Error(`Slot ${slot}: ${key} is invalid`);
++          }
++        }
++      }
++    }
++  }
++
+   /**
+    * Whether a pool is mounted read-only (config.readonly)
+    * @private

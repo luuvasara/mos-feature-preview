@@ -1,0 +1,261 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:21:08 +0200
+Subject: [PATCH] Settings, S.M.A.R.T.: a help text for every setting
+
+---
+ src/locales/en.json             |  16 +++
+ src/views/mosSettings/smart.vue | 186 +++++++++++++++++++-------------
+ 2 files changed, 130 insertions(+), 72 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index f36efee..7dd049f 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -1930,6 +1930,22 @@
+     "ui": {
+       "help": "Help",
+       "show_all": "Show all help texts"
++    },
++    "smart": {
++      "new_drives": "The limits, attributes and cooldown here are used for drives MOS sees for the first time. A drive it already knows keeps its own values: change them on the Disks page, under SMART infos.",
++      "temperature": "MOS only sends notices, it does not slow or stop a drive. The temperature is read about every 30 minutes, and a drive in standby is not woken for it. You get one notice when a limit is crossed and one when the drive is below the warning limit again. For SAS drives MOS uses the highest temperature on record, not the present one.",
++      "hdd": "Spinning drives. Their limits are the lowest, because they are often rated for less heat than SSDs (for example WD Red Plus: up to 65 °C). The data sheet of your drive decides.",
++      "ssd": "SSDs that are not NVMe. They have no moving parts and are often rated up to 70 °C, so their limits are higher than for hard drives. The data sheet of your drive decides.",
++      "nvme": "NVMe SSDs often run warmer and many are rated up to 70 °C. The data sheet of your drive decides. In this MOS version notices for NVMe drives may not arrive, so also look at the temperature on the Disks page.",
++      "temperature_warning": "A warning is sent when a drive reaches this temperature. Default: {value} °C.",
++      "temperature_critical": "An alert, the most urgent kind of notice, is sent when a drive reaches this temperature. Check its cooling then. Default: {value} °C.",
++      "attributes": "Counters that SATA drives keep about their own faults. MOS marks a drive when a ticked count is above 0, and warns when it goes up (the first step up from 0 may pass without a notice). Acknowledge a count on the Disks page to stay quiet until it rises again. NVMe and SAS drives do not have these, some SATA drives report only part of them, and on SSDs their meaning varies by maker. A box unticked here is ticked again when MOS restarts.",
++      "attribute_5": "Bad sectors the drive has replaced with spare ones. A small count that stays the same can be harmless. If it rises, check your backup and plan to replace the drive.",
++      "attribute_187": "Read errors the drive could not correct itself. Above 0, check your backup. If it keeps rising, replace the drive.",
++      "attribute_198": "Sectors the drive could not read or write, often found by its own background scan. It points to damage inside the drive: check your backup, and replace the drive if the count rises.",
++      "attribute_199": "Errors in the transfer over the cable to the drive, usually not damage to the drive. Check or change the cable, port or enclosure. The count never goes back down, so only a further rise matters.",
++      "boot_check": "When MOS starts, it sends a notice for each drive with a ticked count above 0 (and above an acknowledged value) or a temperature over a limit, using what has been recorded so far. Off: nothing is sent for these at start. Default: on.",
++      "cooldown": "In seconds, not minutes: how long after a notice about an attribute of a drive the next one is held back. A rise within that time is not reported later. Drives are read about every 30 minutes, so only more than 1800 changes anything. Example: 86400 is at most one a day. Default: 150, and 0 also means 150. Temperature notices are not affected."
+     }
+   }
+ }
+diff --git a/src/views/mosSettings/smart.vue b/src/views/mosSettings/smart.vue
+index f6459e8..5bb2ad8 100644
+--- a/src/views/mosSettings/smart.vue
++++ b/src/views/mosSettings/smart.vue
+@@ -16,98 +16,139 @@
+         <v-skeleton-loader :loading="dockerServiceLoading" type="card" class="w-100">
+           <v-card fluid style="margin-bottom: 80px" class="pa-0">
+             <v-card-text>
+-              <span class="text-title-medium">{{ $t('temperature limits') }}</span>
++              <div class="d-flex align-center flex-wrap ga-1">
++                <span class="text-title-medium">{{ $t('temperature limits') }}</span>
++                <helpTip :text="$t('helpText.smart.temperature')" />
++              </div>
++              <div class="text-body-small text-medium-emphasis">{{ $t('helpText.smart.new_drives') }}</div>
+               <v-row class="pt-4">
+                 <v-col cols="12" md="4">
+-                  <span class="text-caption">{{ $t('hdd') }}</span>
+-                  <v-text-field
+-                    v-model.number="smartConfig.defaults.temperatureLimits.hdd.warning"
+-                    :label="$t('warning')"
+-                    type="number"
+-                    density="compact"
+-                    hide-details="auto"
+-                    class="pt-2"
+-                    suffix="°C"
+-                  ></v-text-field>
+-                  <v-text-field
+-                    v-model.number="smartConfig.defaults.temperatureLimits.hdd.critical"
+-                    :label="$t('critical')"
+-                    type="number"
+-                    density="compact"
+-                    hide-details="auto"
+-                    class="mt-2"
+-                    suffix="°C"
+-                  ></v-text-field>
++                  <div class="d-flex align-center flex-wrap ga-1">
++                    <span class="text-caption">{{ $t('hdd') }}</span>
++                    <helpTip :text="$t('helpText.smart.hdd')" />
++                  </div>
++                  <helpTip :text="$t('helpText.smart.temperature_warning', { value: 45 })">
++                    <v-text-field
++                      v-model.number="smartConfig.defaults.temperatureLimits.hdd.warning"
++                      :label="$t('warning')"
++                      type="number"
++                      density="compact"
++                      hide-details="auto"
++                      class="pt-2"
++                      suffix="°C"
++                    ></v-text-field>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.smart.temperature_critical', { value: 55 })">
++                    <v-text-field
++                      v-model.number="smartConfig.defaults.temperatureLimits.hdd.critical"
++                      :label="$t('critical')"
++                      type="number"
++                      density="compact"
++                      hide-details="auto"
++                      class="mt-2"
++                      suffix="°C"
++                    ></v-text-field>
++                  </helpTip>
+                 </v-col>
+                 <v-col cols="12" md="4">
+-                  <span class="text-caption">{{ $t('ssd') }}</span>
+-                  <v-text-field
+-                    v-model.number="smartConfig.defaults.temperatureLimits.ssd.warning"
+-                    :label="$t('warning')"
+-                    type="number"
+-                    density="compact"
+-                    hide-details="auto"
+-                    class="pt-2"
+-                    suffix="°C"
+-                  ></v-text-field>
+-                  <v-text-field
+-                    v-model.number="smartConfig.defaults.temperatureLimits.ssd.critical"
+-                    :label="$t('critical')"
+-                    type="number"
+-                    density="compact"
+-                    hide-details="auto"
+-                    class="mt-2"
+-                    suffix="°C"
+-                  ></v-text-field>
++                  <div class="d-flex align-center flex-wrap ga-1">
++                    <span class="text-caption">{{ $t('ssd') }}</span>
++                    <helpTip :text="$t('helpText.smart.ssd')" />
++                  </div>
++                  <helpTip :text="$t('helpText.smart.temperature_warning', { value: 55 })">
++                    <v-text-field
++                      v-model.number="smartConfig.defaults.temperatureLimits.ssd.warning"
++                      :label="$t('warning')"
++                      type="number"
++                      density="compact"
++                      hide-details="auto"
++                      class="pt-2"
++                      suffix="°C"
++                    ></v-text-field>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.smart.temperature_critical', { value: 70 })">
++                    <v-text-field
++                      v-model.number="smartConfig.defaults.temperatureLimits.ssd.critical"
++                      :label="$t('critical')"
++                      type="number"
++                      density="compact"
++                      hide-details="auto"
++                      class="mt-2"
++                      suffix="°C"
++                    ></v-text-field>
++                  </helpTip>
+                 </v-col>
+                 <v-col cols="12" md="4">
+-                  <span class="text-caption">{{ $t('nvme') }}</span>
+-                  <v-text-field
+-                    v-model.number="smartConfig.defaults.temperatureLimits.nvme.warning"
+-                    :label="$t('warning')"
+-                    type="number"
+-                    density="compact"
+-                    hide-details="auto"
+-                    class="pt-2"
+-                    suffix="°C"
+-                  ></v-text-field>
+-                  <v-text-field
+-                    v-model.number="smartConfig.defaults.temperatureLimits.nvme.critical"
+-                    :label="$t('critical')"
+-                    type="number"
+-                    density="compact"
+-                    hide-details="auto"
+-                    class="mt-2"
+-                    suffix="°C"
+-                  ></v-text-field>
++                  <div class="d-flex align-center flex-wrap ga-1">
++                    <span class="text-caption">{{ $t('nvme') }}</span>
++                    <helpTip :text="$t('helpText.smart.nvme')" />
++                  </div>
++                  <helpTip :text="$t('helpText.smart.temperature_warning', { value: 65 })">
++                    <v-text-field
++                      v-model.number="smartConfig.defaults.temperatureLimits.nvme.warning"
++                      :label="$t('warning')"
++                      type="number"
++                      density="compact"
++                      hide-details="auto"
++                      class="pt-2"
++                      suffix="°C"
++                    ></v-text-field>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.smart.temperature_critical', { value: 80 })">
++                    <v-text-field
++                      v-model.number="smartConfig.defaults.temperatureLimits.nvme.critical"
++                      :label="$t('critical')"
++                      type="number"
++                      density="compact"
++                      hide-details="auto"
++                      class="mt-2"
++                      suffix="°C"
++                    ></v-text-field>
++                  </helpTip>
+                 </v-col>
+               </v-row>
+               <v-divider class="my-4"></v-divider>
+-              <span class="text-title-medium">{{ $t('default monitored attributes') }}</span>
++              <div class="d-flex align-center flex-wrap ga-1">
++                <span class="text-title-medium">{{ $t('default monitored attributes') }}</span>
++                <helpTip :text="$t('helpText.smart.attributes')" />
++              </div>
+               <v-row class="pt-2 ga-2">
+                 <v-col cols="12" sm="6">
+-                  <v-checkbox v-model="smartConfig.defaults.monitoredAttributes" :value="5" label="5 - Reallocated Sectors" density="compact" hide-details></v-checkbox>
++                  <helpTip :text="$t('helpText.smart.attribute_5')" inline>
++                    <v-checkbox v-model="smartConfig.defaults.monitoredAttributes" :value="5" label="5 - Reallocated Sectors" density="compact" hide-details></v-checkbox>
++                  </helpTip>
+                 </v-col>
+                 <v-col cols="12" sm="6">
+-                  <v-checkbox v-model="smartConfig.defaults.monitoredAttributes" :value="187" label="187 - Reported Uncorrectable Errors" density="compact" hide-details></v-checkbox>
++                  <helpTip :text="$t('helpText.smart.attribute_187')" inline>
++                    <v-checkbox v-model="smartConfig.defaults.monitoredAttributes" :value="187" label="187 - Reported Uncorrectable Errors" density="compact" hide-details></v-checkbox>
++                  </helpTip>
+                 </v-col>
+                 <v-col cols="12" sm="6">
+-                  <v-checkbox v-model="smartConfig.defaults.monitoredAttributes" :value="198" label="198 - Offline Uncorrectable Sectors" density="compact" hide-details></v-checkbox>
++                  <helpTip :text="$t('helpText.smart.attribute_198')" inline>
++                    <v-checkbox v-model="smartConfig.defaults.monitoredAttributes" :value="198" label="198 - Offline Uncorrectable Sectors" density="compact" hide-details></v-checkbox>
++                  </helpTip>
+                 </v-col>
+                 <v-col cols="12" sm="6">
+-                  <v-checkbox v-model="smartConfig.defaults.monitoredAttributes" :value="199" label="199 - UDMA CRC Errors" density="compact" hide-details></v-checkbox>
++                  <helpTip :text="$t('helpText.smart.attribute_199')" inline>
++                    <v-checkbox v-model="smartConfig.defaults.monitoredAttributes" :value="199" label="199 - UDMA CRC Errors" density="compact" hide-details></v-checkbox>
++                  </helpTip>
+                 </v-col>
+               </v-row>
+               <v-divider class="my-4"></v-divider>
+-              <v-switch v-model="smartConfig.defaults.bootCheck" :label="$t('boot check')" inset density="compact" color="green" hide-details="auto"></v-switch>
+-              <v-text-field
+-                v-model.number="smartConfig.defaults.attributeNotificationCooldown"
+-                :label="$t('attribute notification cooldown')"
+-                type="number"
+-                min="0"
+-                hide-details="auto"
+-                class="mt-4"
+-              ></v-text-field>
++              <helpTip :text="$t('helpText.smart.boot_check')" inline>
++                <v-switch v-model="smartConfig.defaults.bootCheck" :label="$t('boot check')" inset density="compact" color="green" hide-details="auto"></v-switch>
++              </helpTip>
++              <helpTip :text="$t('helpText.smart.cooldown')">
++                <v-text-field
++                  v-model.number="smartConfig.defaults.attributeNotificationCooldown"
++                  :label="$t('attribute notification cooldown')"
++                  type="number"
++                  min="0"
++                  suffix="s"
++                  hide-details="auto"
++                  class="mt-4"
++                ></v-text-field>
++              </helpTip>
+             </v-card-text>
+           </v-card>
+         </v-skeleton-loader>
+@@ -131,6 +172,7 @@ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
+ import fsNavigatorDialog from '@/components/fsNavigatorDialog.vue';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const fsDialog = ref(false);
+ const fsDialogCallback = ref(null);

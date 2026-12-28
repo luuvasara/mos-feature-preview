@@ -1,0 +1,224 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:27:51 +0200
+Subject: [PATCH] Settings, Docker service: a help text for every field
+
+---
+ src/locales/en.json                     |  15 +++
+ src/views/mosSettings/dockerService.vue | 145 ++++++++++++++----------
+ 2 files changed, 101 insertions(+), 59 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 481155a..a7eef02 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -2046,6 +2046,21 @@
+       "netbird": "A private network (VPN) with NetBird, to reach the server from elsewhere. Needs an account or your own NetBird server; log in with the button below after saving. On first use the program is downloaded. Default: off.",
+       "netbird_update": "When NetBird starts, a newer version is downloaded and used if there is one. Off: the downloaded version is kept. Default: off.",
+       "netbird_params": "Extra options added to the start of the NetBird service, for special cases. Empty, the default, is right for most."
++    },
++    "docker": {
++      "enabled": "Runs Docker, so you can have containers. Saving this page stops and starts Docker: running containers are interrupted briefly. Default: off.",
++      "directory": "Where Docker keeps images, container layers and volumes. Put it on a fast pool; a mergerfs or NonRAID pool mount is refused. Example: /mnt/main/system/docker.",
++      "appdata": "Where containers keep their settings and data, and what you want in backups. Example: /mnt/main/appdata.",
++      "filesystem": "Name of Docker's storage driver. Default: overlay2. Leave it: changing it here has no known effect.",
++      "net_mode": "How containers appear in your home network with their own address. ipvlan, the default, shares the server's hardware address; macvlan gives each its own, which some routers need. Saving re-creates that network.",
++      "options": "Extra options for the Docker daemon, for special cases. Example: --log-level=info. A wrong option keeps Docker from starting, and it is then switched off.",
++      "start_wait": "Seconds to wait after Docker has started before containers with autostart are started, for example until a network share is ready. Default: 0.",
++      "update_check": "Looks for newer container images on the schedule and notifies you. Nothing is changed. Default: off.",
++      "check_schedule": "When to look, in cron form (minute hour day month weekday). Default: 0 1 * * *, every night at 01:00.",
++      "auto_update": "Updates containers and Compose stacks that have a newer image, without asking; they restart. Ones marked to skip auto update are left alone. Back up appdata first. Default: off.",
++      "auto_schedule": "When to update, in cron form. Default: 0 2 * * SAT, Saturdays at 02:00.",
++      "network_name": "Name you pick the network by when creating a container. Example: media.",
++      "network_driver": "bridge: a private network inside the server, ports are published. ipvlan or macvlan: containers get addresses in your home network. overlay: spans several Docker hosts."
+     }
+   }
+ }
+diff --git a/src/views/mosSettings/dockerService.vue b/src/views/mosSettings/dockerService.vue
+index c97e97f..e796522 100644
+--- a/src/views/mosSettings/dockerService.vue
++++ b/src/views/mosSettings/dockerService.vue
+@@ -16,81 +16,103 @@
+         <v-skeleton-loader :loading="dockerServiceLoading" type="card" class="w-100">
+           <v-card fluid style="margin-bottom: 80px" class="pa-0">
+             <v-card-text>
+-              <v-switch :label="$t('docker service')" inset density="compact" v-model="settingsDocker.enabled" color="green"></v-switch>
+-              <v-text-field
+-                v-model="settingsDocker.directory"
+-                :label="$t('directory')"
+-                append-inner-icon="mdi-folder"
+-                @click:append-inner="
+-                  openFsDialog((item) => {
+-                    settingsDocker.directory = item.path;
+-                  })
+-                "
+-                required
+-              ></v-text-field>
+-              <v-text-field
+-                v-model="settingsDocker.appdata"
+-                :label="$t('appdata')"
+-                append-inner-icon="mdi-folder"
+-                @click:append-inner="
+-                  openFsDialog((item) => {
+-                    settingsDocker.appdata = item.path;
+-                  })
+-                "
+-                required
+-              ></v-text-field>
+-              <v-text-field v-model="settingsDocker.filesystem" :label="$t('filesystem')" required></v-text-field>
++              <helpTip :text="$t('helpText.docker.enabled')" inline>
++                <v-switch :label="$t('docker service')" inset density="compact" v-model="settingsDocker.enabled" color="green"></v-switch>
++              </helpTip>
++              <helpTip :text="$t('helpText.docker.directory')">
++                <v-text-field
++                  v-model="settingsDocker.directory"
++                  :label="$t('directory')"
++                  append-inner-icon="mdi-folder"
++                  @click:append-inner="
++                    openFsDialog((item) => {
++                      settingsDocker.directory = item.path;
++                    })
++                  "
++                  required
++                ></v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.docker.appdata')">
++                <v-text-field
++                  v-model="settingsDocker.appdata"
++                  :label="$t('appdata')"
++                  append-inner-icon="mdi-folder"
++                  @click:append-inner="
++                    openFsDialog((item) => {
++                      settingsDocker.appdata = item.path;
++                    })
++                  "
++                  required
++                ></v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.docker.filesystem')">
++                <v-text-field v-model="settingsDocker.filesystem" :label="$t('filesystem')" required></v-text-field>
++              </helpTip>
+               <v-row>
+                 <v-col cols="12" md="6">
+-                  <v-select v-model="settingsDocker.docker_net.mode" :items="['ipvlan', 'macvlan']" :label="$t('docker network mode')" density="comfortable" hide-details="auto"></v-select>
++                  <helpTip :text="$t('helpText.docker.net_mode')">
++                    <v-select v-model="settingsDocker.docker_net.mode" :items="['ipvlan', 'macvlan']" :label="$t('docker network mode')" density="comfortable" hide-details="auto"></v-select>
++                  </helpTip>
+                 </v-col>
+                 <v-col cols="12" md="6">
+-                  <v-text-field v-model="settingsDocker.docker_options" :label="$t('docker start parameters')"></v-text-field>
++                  <helpTip :text="$t('helpText.docker.options')">
++                    <v-text-field v-model="settingsDocker.docker_options" :label="$t('docker start parameters')"></v-text-field>
++                  </helpTip>
+                 </v-col>
+               </v-row>
+-              <v-text-field v-model.number="settingsDocker.start_wait" :label="$t('start wait')" type="number" min="0" hide-details="auto"></v-text-field>
++              <helpTip :text="$t('helpText.docker.start_wait')">
++                <v-text-field v-model.number="settingsDocker.start_wait" :label="$t('start wait')" type="number" min="0" hide-details="auto"></v-text-field>
++              </helpTip>
+               <v-divider class="my-4"></v-divider>
+               <span class="text-title-medium font-weight-medium">{{ $t('update schedule') }}</span>
+               <v-row class="align-center pt-2">
+                 <v-col cols="12" md="2">
+-                  <v-switch v-model="settingsDocker.update_check.enabled" :label="$t('update check')" inset color="green" hide-details></v-switch>
++                  <helpTip :text="$t('helpText.docker.update_check')" inline>
++                    <v-switch v-model="settingsDocker.update_check.enabled" :label="$t('update check')" inset color="green" hide-details></v-switch>
++                  </helpTip>
+                 </v-col>
+                 <v-col cols="12" md="10">
+-                  <v-text-field
+-                    v-model="settingsDocker.update_check.update_check_schedule"
+-                    :label="$t('update check schedule')"
+-                    :disabled="!settingsDocker.update_check.enabled"
+-                    density="comfortable"
+-                    hide-details="auto"
+-                    append-inner-icon="mdi-calendar-clock"
+-                    @click:append-inner="openCronDialog(settingsDocker.update_check.update_check_schedule, (schedule) => (settingsDocker.update_check.update_check_schedule = schedule))"
+-                  ></v-text-field>
++                  <helpTip :text="$t('helpText.docker.check_schedule')">
++                    <v-text-field
++                      v-model="settingsDocker.update_check.update_check_schedule"
++                      :label="$t('update check schedule')"
++                      :disabled="!settingsDocker.update_check.enabled"
++                      density="comfortable"
++                      hide-details="auto"
++                      append-inner-icon="mdi-calendar-clock"
++                      @click:append-inner="openCronDialog(settingsDocker.update_check.update_check_schedule, (schedule) => (settingsDocker.update_check.update_check_schedule = schedule))"
++                    ></v-text-field>
++                  </helpTip>
+                 </v-col>
+               </v-row>
+               <v-row class="align-center mt-4">
+                 <v-col cols="12" md="2">
+-                  <v-switch
+-                    v-model="settingsDocker.update_check.auto_update.enabled"
+-                    :label="$t('auto update')"
+-                    inset
+-                    density="compact"
+-                    :disabled="!settingsDocker.update_check.enabled"
+-                    color="green"
+-                    hide-details="auto"
+-                  ></v-switch>
++                  <helpTip :text="$t('helpText.docker.auto_update')" inline>
++                    <v-switch
++                      v-model="settingsDocker.update_check.auto_update.enabled"
++                      :label="$t('auto update')"
++                      inset
++                      density="compact"
++                      :disabled="!settingsDocker.update_check.enabled"
++                      color="green"
++                      hide-details="auto"
++                    ></v-switch>
++                  </helpTip>
+                 </v-col>
+                 <v-col cols="12" md="10">
+-                  <v-text-field
+-                    v-model="settingsDocker.update_check.auto_update.auto_update_schedule"
+-                    :label="$t('auto update schedule')"
+-                    :disabled="!settingsDocker.update_check.enabled || !settingsDocker.update_check.auto_update.enabled"
+-                    density="comfortable"
+-                    hide-details="auto"
+-                    append-inner-icon="mdi-calendar-clock"
+-                    @click:append-inner="
+-                      openCronDialog(settingsDocker.update_check.auto_update.auto_update_schedule, (schedule) => (settingsDocker.update_check.auto_update.auto_update_schedule = schedule))
+-                    "
+-                  ></v-text-field>
++                  <helpTip :text="$t('helpText.docker.auto_schedule')">
++                    <v-text-field
++                      v-model="settingsDocker.update_check.auto_update.auto_update_schedule"
++                      :label="$t('auto update schedule')"
++                      :disabled="!settingsDocker.update_check.enabled || !settingsDocker.update_check.auto_update.enabled"
++                      density="comfortable"
++                      hide-details="auto"
++                      append-inner-icon="mdi-calendar-clock"
++                      @click:append-inner="
++                        openCronDialog(settingsDocker.update_check.auto_update.auto_update_schedule, (schedule) => (settingsDocker.update_check.auto_update.auto_update_schedule = schedule))
++                      "
++                    ></v-text-field>
++                  </helpTip>
+                 </v-col>
+               </v-row>
+               <v-divider class="my-4"></v-divider>
+@@ -238,8 +260,12 @@
+   <v-dialog v-model="createNetworkDialog.value" max-width="500">
+     <v-card class="pa-0" :title="$t('create docker network')" prepend-icon="mdi-plus">
+       <v-card-text>
+-        <v-text-field v-model="createNetworkDialog.form.Name" :label="$t('name')" required class="mt-4"></v-text-field>
+-        <v-select v-model="createNetworkDialog.form.Driver" :items="['bridge', 'ipvlan', 'macvlan', 'overlay']" :label="$t('driver')" required></v-select>
++        <helpTip :text="$t('helpText.docker.network_name')">
++          <v-text-field v-model="createNetworkDialog.form.Name" :label="$t('name')" required class="mt-4"></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('helpText.docker.network_driver')">
++          <v-select v-model="createNetworkDialog.form.Driver" :items="['bridge', 'ipvlan', 'macvlan', 'overlay']" :label="$t('driver')" required></v-select>
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -271,6 +297,7 @@ import { useI18n } from 'vue-i18n';
+ import { useApi } from '@/composables/useApi';
+ import fsNavigatorDialog from '@/components/fsNavigatorDialog.vue';
+ import CronScheduleDialog from '@/components/cronScheduleDialog.vue';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const fsDialog = ref(false);
+ const fsDialogCallback = ref(null);

@@ -1,0 +1,152 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:28:41 +0200
+Subject: [PATCH] Settings, MOS Hub: a help text for every field
+
+---
+ src/locales/en.json              | 10 ++++
+ src/views/mosSettings/mosHub.vue | 91 +++++++++++++++++++-------------
+ 2 files changed, 64 insertions(+), 37 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 0b6f093..18409d6 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -2083,6 +2083,16 @@
+       "vlan_id": "Number of the VLAN, 1 to 4094, as set up on your switch or router. Example: 20.",
+       "vlan_mtu": "Largest packet size on this VLAN, 68 to 9000. Empty uses the default.",
+       "vlan_noip": "The server itself gets no address in this VLAN; the VLAN is only there for VMs and containers. Default: on."
++    },
++    "hub": {
++      "enabled": "The app store of MOS: ready-made templates for containers, VMs and plugins from the repositories you add. It needs internet access. Default: off.",
++      "initial": "Fetches the app list when the server starts. The list is kept in memory only: with this off, the hub is empty after a restart until the next scheduled update. Default: off.",
++      "schedule": "When to fetch the app list again, in cron form (minute hour day month weekday). Empty: never on a schedule. Example: 15 7 * * *, every day at 07:15.",
++      "entries": "How many apps one page of the hub shows. Lower it if pages load slowly. Default: 24.",
++      "update_check": "Looks for newer versions of your installed plugins on the schedule and notifies you. Nothing is changed. Default: off.",
++      "check_schedule": "When to look, in cron form. Default: 10 1 * * *, every night at 01:10.",
++      "auto_update": "Installs newer plugin versions without asking. Services that a plugin provides may restart. Default: off.",
++      "auto_schedule": "When to install them, in cron form. Default: 10 2 * * SAT, Saturdays at 02:10."
+     }
+   }
+ }
+diff --git a/src/views/mosSettings/mosHub.vue b/src/views/mosSettings/mosHub.vue
+index 2f94eec..370567d 100644
+--- a/src/views/mosSettings/mosHub.vue
++++ b/src/views/mosSettings/mosHub.vue
+@@ -16,55 +16,71 @@
+         <v-skeleton-loader :loading="mosHubLoading" type="card" class="w-100">
+           <v-card fluid style="margin-bottom: 80px" class="pa-0">
+             <v-card-text>
+-              <v-switch :label="$t('mos hub')" color="green" inset density="compact" v-model="settingsMosHub.enabled" hide-details="auto"></v-switch>
+-              <v-switch :label="$t('initial update')" color="green" inset density="compact" v-model="settingsMosHub.initial_update"></v-switch>
+-              <v-text-field
+-                :label="$t('update schedule')"
+-                v-model="settingsMosHub.schedule"
+-                append-inner-icon="mdi-calendar-clock"
+-                @click:append-inner="openCronDialog(settingsMosHub.schedule, (schedule) => (settingsMosHub.schedule = schedule))"
+-              ></v-text-field>
+-              <v-text-field :label="$t('page entries')" v-model="settingsMosHub.page_entries" type="number" hide-details="auto"></v-text-field>
++              <helpTip :text="$t('helpText.hub.enabled')" inline>
++                <v-switch :label="$t('mos hub')" color="green" inset density="compact" v-model="settingsMosHub.enabled" hide-details="auto"></v-switch>
++              </helpTip>
++              <helpTip :text="$t('helpText.hub.initial')" inline>
++                <v-switch :label="$t('initial update')" color="green" inset density="compact" v-model="settingsMosHub.initial_update"></v-switch>
++              </helpTip>
++              <helpTip :text="$t('helpText.hub.schedule')">
++                <v-text-field
++                  :label="$t('update schedule')"
++                  v-model="settingsMosHub.schedule"
++                  append-inner-icon="mdi-calendar-clock"
++                  @click:append-inner="openCronDialog(settingsMosHub.schedule, (schedule) => (settingsMosHub.schedule = schedule))"
++                ></v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.hub.entries')">
++                <v-text-field :label="$t('page entries')" v-model="settingsMosHub.page_entries" type="number" hide-details="auto"></v-text-field>
++              </helpTip>
+               <v-divider class="my-4"></v-divider>
+               <span class="text-title-medium font-weight-medium">{{ $t('plugin update schedule') }}</span>
+               <v-row class="align-center pt-2">
+                 <v-col cols="12" md="2">
+-                  <v-switch v-model="settingsMosHub.update_check.enabled" :label="$t('update check')" inset color="green" hide-details></v-switch>
++                  <helpTip :text="$t('helpText.hub.update_check')" inline>
++                    <v-switch v-model="settingsMosHub.update_check.enabled" :label="$t('update check')" inset color="green" hide-details></v-switch>
++                  </helpTip>
+                 </v-col>
+                 <v-col cols="12" md="10">
+-                  <v-text-field
+-                    v-model="settingsMosHub.update_check.update_check_schedule"
+-                    :label="$t('update check schedule')"
+-                    :disabled="!settingsMosHub.update_check.enabled"
+-                    density="comfortable"
+-                    hide-details="auto"
+-                    append-inner-icon="mdi-calendar-clock"
+-                    @click:append-inner="openCronDialog(settingsMosHub.update_check.update_check_schedule, (schedule) => (settingsMosHub.update_check.update_check_schedule = schedule))"
+-                  ></v-text-field>
++                  <helpTip :text="$t('helpText.hub.check_schedule')">
++                    <v-text-field
++                      v-model="settingsMosHub.update_check.update_check_schedule"
++                      :label="$t('update check schedule')"
++                      :disabled="!settingsMosHub.update_check.enabled"
++                      density="comfortable"
++                      hide-details="auto"
++                      append-inner-icon="mdi-calendar-clock"
++                      @click:append-inner="openCronDialog(settingsMosHub.update_check.update_check_schedule, (schedule) => (settingsMosHub.update_check.update_check_schedule = schedule))"
++                    ></v-text-field>
++                  </helpTip>
+                 </v-col>
+               </v-row>
+               <v-row class="align-center mt-4">
+                 <v-col cols="12" md="2">
+-                  <v-switch
+-                    v-model="settingsMosHub.update_check.auto_update.enabled"
+-                    :label="$t('auto update')"
+-                    inset
+-                    density="compact"
+-                    :disabled="!settingsMosHub.update_check.enabled"
+-                    color="green"
+-                    hide-details="auto"
+-                  ></v-switch>
++                  <helpTip :text="$t('helpText.hub.auto_update')" inline>
++                    <v-switch
++                      v-model="settingsMosHub.update_check.auto_update.enabled"
++                      :label="$t('auto update')"
++                      inset
++                      density="compact"
++                      :disabled="!settingsMosHub.update_check.enabled"
++                      color="green"
++                      hide-details="auto"
++                    ></v-switch>
++                  </helpTip>
+                 </v-col>
+                 <v-col cols="12" md="10">
+-                  <v-text-field
+-                    v-model="settingsMosHub.update_check.auto_update.auto_update_schedule"
+-                    :label="$t('auto update schedule')"
+-                    :disabled="!settingsMosHub.update_check.enabled || !settingsMosHub.update_check.auto_update.enabled"
+-                    density="comfortable"
+-                    hide-details="auto"
+-                    append-inner-icon="mdi-calendar-clock"
+-                    @click:append-inner="openCronDialog(settingsMosHub.update_check.auto_update.auto_update_schedule, (schedule) => (settingsMosHub.update_check.auto_update.auto_update_schedule = schedule))"
+-                  ></v-text-field>
++                  <helpTip :text="$t('helpText.hub.auto_schedule')">
++                    <v-text-field
++                      v-model="settingsMosHub.update_check.auto_update.auto_update_schedule"
++                      :label="$t('auto update schedule')"
++                      :disabled="!settingsMosHub.update_check.enabled || !settingsMosHub.update_check.auto_update.enabled"
++                      density="comfortable"
++                      hide-details="auto"
++                      append-inner-icon="mdi-calendar-clock"
++                      @click:append-inner="openCronDialog(settingsMosHub.update_check.auto_update.auto_update_schedule, (schedule) => (settingsMosHub.update_check.auto_update.auto_update_schedule = schedule))"
++                    ></v-text-field>
++                  </helpTip>
+                 </v-col>
+               </v-row>
+             </v-card-text>
+@@ -89,6 +105,7 @@ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
+ import CronScheduleDialog from '@/components/cronScheduleDialog.vue';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const cronDialogApplyCallback = ref(null);

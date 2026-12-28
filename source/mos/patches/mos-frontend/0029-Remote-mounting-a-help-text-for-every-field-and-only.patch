@@ -1,0 +1,150 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:37:04 +0200
+Subject: [PATCH] Remote mounting: a help text for every field, and only the
+ SMB versions the API accepts
+
+2.1, 3.02, 3.1.1 and 3.2 were offered and the API refuses them.
+---
+ src/locales/en.json          | 11 +++++
+ src/views/remoteMounting.vue | 87 +++++++++++++++++++++++++-----------
+ 2 files changed, 73 insertions(+), 25 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index e9dab9d..c740b24 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -256,6 +256,17 @@
+       "attributes": "SMART counters that send a notification when they rise. 5, 187 and 198 count damaged sectors: copy the data and plan to replace the drive. 199 counts transfer errors, often a bad cable.",
+       "cooldown": "In seconds: how long after a notice about a counter the next one is held back. Drives are read about every 30 minutes, so only more than 1800 changes anything. Default 150; 0 also means 150.",
+       "description": "A note about this disk, for example where it sits in the case. It is shown in the disk list and changes nothing on the disk."
++    },
++    "remotes": {
++      "name": "A name for this mount in the list. Example: backup-nas.",
++      "type": "smb: a Windows or Samba share. nfs: an NFS export, usual between Linux systems; it asks for no user name. It cannot be changed later.",
++      "server": "The IP address or host name of the machine that offers the share. Example: 192.168.1.10.",
++      "share": "The share name for smb (media), or the exported path for nfs (/export/media). The magnifier asks the server for its list. It appears here under /mnt/remotes.",
++      "username": "The account on the other machine. If user name or password is empty, the share is opened as a guest.",
++      "password": "The password of that account. It is stored encrypted on this server.",
++      "domain": "The Windows domain or workgroup of the account. Leave empty at home.",
++      "version": "The SMB protocol version. 3.0 is the default and right for current servers. 1.0 and 2.0 are for old devices; 1.0 has no protection against tampering.",
++      "automount": "Connects this share when MOS starts. Off: you mount it here when you need it."
+     }
+   },
+   "mos slogan": "Your private NAS",
+diff --git a/src/views/remoteMounting.vue b/src/views/remoteMounting.vue
+index 6274900..cca84ff 100644
+--- a/src/views/remoteMounting.vue
++++ b/src/views/remoteMounting.vue
+@@ -90,24 +90,42 @@
+   <v-dialog v-model="newRemoteDialog.value" max-width="600px">
+     <v-card :title="$t('create remote mount')" prepend-icon="mdi-plus">
+       <v-card-text>
+-        <v-text-field v-model="newRemoteDialog.name" :label="$t('name')" required></v-text-field>
+-        <v-select v-model="newRemoteDialog.type" :items="['smb', 'nfs']" :label="$t('type')" required></v-select>
+-        <v-text-field v-model="newRemoteDialog.server" :label="$t('server ip')" required></v-text-field>
+-        <v-text-field
+-          v-model="newRemoteDialog.share"
+-          :label="$t('share')"
+-          append-inner-icon="mdi-magnify"
+-          :loading="loadingShares"
+-          @click:append-inner="listShares(newRemoteDialog)"
+-          required
+-        ></v-text-field>
+-        <v-text-field v-model="newRemoteDialog.username" :label="$t('username')"></v-text-field>
+-        <v-text-field v-model="newRemoteDialog.password" :label="$t('password')" type="password"></v-text-field>
+-        <v-text-field v-if="newRemoteDialog.type === 'smb'" v-model="newRemoteDialog.domain" :label="$t('domain')"></v-text-field>
+-        <v-select v-if="newRemoteDialog.type === 'smb'" v-model="newRemoteDialog.version" :items="['1.0', '2.0', '2.1', '3.0', '3.02', '3.1.1', '3.2']" :label="$t('version')" required></v-select>
++        <helpTip :text="$t('pageHelp.remotes.name')">
++          <v-text-field v-model="newRemoteDialog.name" :label="$t('name')" required></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('pageHelp.remotes.type')">
++          <v-select v-model="newRemoteDialog.type" :items="['smb', 'nfs']" :label="$t('type')" required></v-select>
++        </helpTip>
++        <helpTip :text="$t('pageHelp.remotes.server')">
++          <v-text-field v-model="newRemoteDialog.server" :label="$t('server ip')" required></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('pageHelp.remotes.share')">
++          <v-text-field
++            v-model="newRemoteDialog.share"
++            :label="$t('share')"
++            append-inner-icon="mdi-magnify"
++            :loading="loadingShares"
++            @click:append-inner="listShares(newRemoteDialog)"
++            required
++          ></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('pageHelp.remotes.username')">
++          <v-text-field v-model="newRemoteDialog.username" :label="$t('username')"></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('pageHelp.remotes.password')">
++          <v-text-field v-model="newRemoteDialog.password" :label="$t('password')" type="password"></v-text-field>
++        </helpTip>
++        <helpTip v-if="newRemoteDialog.type === 'smb'" :text="$t('pageHelp.remotes.domain')">
++          <v-text-field v-model="newRemoteDialog.domain" :label="$t('domain')"></v-text-field>
++        </helpTip>
++        <helpTip v-if="newRemoteDialog.type === 'smb'" :text="$t('pageHelp.remotes.version')">
++          <v-select v-model="newRemoteDialog.version" :items="['1.0', '2.0', '3.0']" :label="$t('version')" required></v-select>
++        </helpTip>
+         <!--<v-text-field v-model.number="newRemoteDialog.uid" :label="$t('uid')" type="number" required></v-text-field>
+           <v-text-field v-model.number="newRemoteDialog.gid" :label="$t('gid')" type="number" required></v-text-field>-->
+-        <v-switch v-model="newRemoteDialog.auto_mount" :label="$t('automount')" inset color="green" hide-details="auto" density="compact"></v-switch>
++        <helpTip :text="$t('pageHelp.remotes.automount')" inline>
++          <v-switch v-model="newRemoteDialog.auto_mount" :label="$t('automount')" inset color="green" hide-details="auto" density="compact"></v-switch>
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -122,17 +140,35 @@
+   <v-dialog v-model="changeDialog.value" max-width="600px">
+     <v-card :title="$t('edit remote mount')" prepend-icon="mdi-pencil">
+       <v-card-text>
+-        <v-text-field v-model="changeDialog.name" :label="$t('name')" required></v-text-field>
+-        <v-select v-model="changeDialog.type" :items="['smb', 'nfs']" :label="$t('type')" required readonly></v-select>
+-        <v-text-field v-model="changeDialog.server" :label="$t('server ip')" required></v-text-field>
+-        <v-text-field v-model="changeDialog.share" :label="$t('share')" append-inner-icon="mdi-magnify" :loading="loadingShares" @click:append-inner="listShares(changeDialog)" required></v-text-field>
+-        <v-text-field v-model="changeDialog.username" :label="$t('username')"></v-text-field>
+-        <v-text-field v-model="changeDialog.password" :label="$t('password')" type="password"></v-text-field>
+-        <v-text-field v-if="changeDialog.type === 'smb'" v-model="changeDialog.domain" :label="$t('domain')"></v-text-field>
+-        <v-select v-if="changeDialog.type === 'smb'" v-model="changeDialog.version" :items="['1.0', '2.0', '2.1', '3.0', '3.02', '3.1.1', '3.2']" :label="$t('version')" required></v-select>
++        <helpTip :text="$t('pageHelp.remotes.name')">
++          <v-text-field v-model="changeDialog.name" :label="$t('name')" required></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('pageHelp.remotes.type')">
++          <v-select v-model="changeDialog.type" :items="['smb', 'nfs']" :label="$t('type')" required readonly></v-select>
++        </helpTip>
++        <helpTip :text="$t('pageHelp.remotes.server')">
++          <v-text-field v-model="changeDialog.server" :label="$t('server ip')" required></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('pageHelp.remotes.share')">
++          <v-text-field v-model="changeDialog.share" :label="$t('share')" append-inner-icon="mdi-magnify" :loading="loadingShares" @click:append-inner="listShares(changeDialog)" required></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('pageHelp.remotes.username')">
++          <v-text-field v-model="changeDialog.username" :label="$t('username')"></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('pageHelp.remotes.password')">
++          <v-text-field v-model="changeDialog.password" :label="$t('password')" type="password"></v-text-field>
++        </helpTip>
++        <helpTip v-if="changeDialog.type === 'smb'" :text="$t('pageHelp.remotes.domain')">
++          <v-text-field v-model="changeDialog.domain" :label="$t('domain')"></v-text-field>
++        </helpTip>
++        <helpTip v-if="changeDialog.type === 'smb'" :text="$t('pageHelp.remotes.version')">
++          <v-select v-model="changeDialog.version" :items="['1.0', '2.0', '3.0']" :label="$t('version')" required></v-select>
++        </helpTip>
+         <!--<v-text-field v-model.number="changeDialog.uid" :label="$t('uid')" type="number" required></v-text-field>
+           <v-text-field v-model.number="changeDialog.gid" :label="$t('gid')" type="number" required></v-text-field>-->
+-        <v-switch v-model="changeDialog.auto_mount" :label="$t('automount')" inset color="green" hide-details="auto" density="compact"></v-switch>
++        <helpTip :text="$t('pageHelp.remotes.automount')" inline>
++          <v-switch v-model="changeDialog.auto_mount" :label="$t('automount')" inset color="green" hide-details="auto" density="compact"></v-switch>
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -198,6 +234,7 @@ import { ref, onMounted, reactive } from 'vue';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const { overlay } = useOverlay();

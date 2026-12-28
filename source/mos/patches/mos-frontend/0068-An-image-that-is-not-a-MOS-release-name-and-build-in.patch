@@ -1,0 +1,297 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 20:44:35 +0200
+Subject: [PATCH] An image that is not a MOS release: name and build in the
+ version corner, and said before Update system
+
+Its version is that of the release it was made from, so both looked like MOS 0.6.4-stable, and
+"Update system" replaced the image by the release without a word. Shown only when mos-release.json
+has a name; a release has none.
+---
+ src/components/UpdateStatus.vue    | 11 +++++++----
+ src/composables/useUpdateStatus.ts | 12 ++++++++++--
+ src/locales/de.json                |  8 ++++++++
+ src/locales/en.json                |  8 ++++++++
+ src/locales/es.json                |  8 ++++++++
+ src/locales/fr.json                |  8 ++++++++
+ src/locales/vi.json                |  8 ++++++++
+ src/locales/zh-TW.json             |  8 ++++++++
+ src/locales/zh.json                |  8 ++++++++
+ src/views/mosSettings.vue          |  4 ++++
+ src/views/mosSettings/system.vue   |  4 +++-
+ 11 files changed, 80 insertions(+), 7 deletions(-)
+
+diff --git a/src/components/UpdateStatus.vue b/src/components/UpdateStatus.vue
+index e8eb317..5155a6f 100644
+--- a/src/components/UpdateStatus.vue
++++ b/src/components/UpdateStatus.vue
+@@ -8,6 +8,7 @@
+       <v-btn v-if="variant === 'corner'" v-bind="menu" variant="text" block rounded="lg" class="update-status__corner" aria-haspopup="dialog">
+         <span class="update-status__lines">
+           <span v-if="version" class="font-weight-medium">MOS {{ version }}</span>
++          <span v-if="image">{{ image }}</span>
+           <span>{{ state.text }}</span>
+           <span class="text-medium-emphasis">{{ auto.text }}</span>
+           <span v-for="notice in attention" :key="notice.key" class="font-weight-medium">
+@@ -15,13 +16,13 @@
+             {{ notice.text }}
+           </span>
+         </span>
+-        <v-tooltip activator="parent" location="end" max-width="320" :disabled="open">{{ $t('versionCorner.auto_explain') }}</v-tooltip>
++        <v-tooltip activator="parent" location="end" max-width="320" :disabled="open"><template v-if="image">{{ image }}: {{ $t('imageBuild.what') }} </template>{{ $t(image ? 'imageBuild.auto' : 'versionCorner.auto_explain') }}</v-tooltip>
+       </v-btn>
+ 
+       <v-btn v-else-if="variant === 'menu'" v-bind="menu" variant="text" size="small" class="update-status__menu" aria-haspopup="dialog">
+         MOS {{ version }}
+         <v-icon end icon="mdi-chevron-down" />
+-        <v-tooltip activator="parent" location="bottom" max-width="320" :disabled="open">{{ state.text }}. {{ auto.text }}. {{ $t('versionCorner.auto_explain') }}</v-tooltip>
++        <v-tooltip activator="parent" location="bottom" max-width="320" :disabled="open"><template v-if="image">{{ image }}. </template>{{ state.text }}. {{ auto.text }}. {{ $t(image ? 'imageBuild.auto' : 'versionCorner.auto_explain') }}</v-tooltip>
+       </v-btn>
+ 
+       <span v-else class="d-inline-flex ga-1 mr-1">
+@@ -47,6 +48,7 @@
+     <v-card width="360" max-width="calc(100vw - 24px)" role="dialog" :aria-label="$t('versionCorner.title')" class="update-status__card">
+       <v-card-text class="pa-4">
+         <div v-if="version" class="text-subtitle-1 font-weight-bold">MOS {{ version }}</div>
++        <div v-if="image" class="mb-2">{{ image }} <helpTip :text="$t('imageBuild.what')" /></div>
+         <div role="status">
+           <div class="font-weight-medium">{{ state.text }}</div>
+           <div class="text-medium-emphasis">{{ state.why }}</div>
+@@ -62,7 +64,7 @@
+           <div class="text-medium-emphasis">{{ auto.why }}</div>
+           <div v-if="auto.when">{{ auto.when }}</div>
+         </div>
+-        <div class="text-medium-emphasis mt-1">{{ $t('versionCorner.auto_explain') }}</div>
++        <div v-if="!image" class="text-medium-emphasis mt-1">{{ $t('versionCorner.auto_explain') }}</div>
+         <div class="d-flex flex-wrap ga-2 mt-2">
+           <v-btn v-if="auto.cancel" variant="outlined" size="small" prepend-icon="mdi-cancel" @click="setCanceled(true)">{{ $t('versionCorner.cancel_run') }}</v-btn>
+           <v-btn v-if="auto.resume" variant="outlined" size="small" prepend-icon="mdi-play" @click="setCanceled(false)">{{ $t('versionCorner.resume') }}</v-btn>
+@@ -96,6 +98,7 @@
+ import { computed, onMounted, ref } from 'vue';
+ import { useDisplay } from 'vuetify';
+ import { useI18n } from 'vue-i18n';
++import helpTip from '@/components/helpTip.vue';
+ import { useUpdateStatus } from '@/composables/useUpdateStatus';
+ 
+ const props = defineProps({
+@@ -104,7 +107,7 @@ const props = defineProps({
+ 
+ const { t } = useI18n();
+ const display = useDisplay();
+-const { mos, version, state, auto, notices, checking, checkNow, setCanceled, loadSettings, refresh } = useUpdateStatus();
++const { mos, image, version, state, auto, notices, checking, checkNow, setCanceled, loadSettings, refresh } = useUpdateStatus();
+ const open = ref(false);
+ 
+ // The corner says the update in its second line already.
+diff --git a/src/composables/useUpdateStatus.ts b/src/composables/useUpdateStatus.ts
+index af6de77..043dec8 100644
+--- a/src/composables/useUpdateStatus.ts
++++ b/src/composables/useUpdateStatus.ts
+@@ -43,7 +43,13 @@ export function useUpdateStatus() {
+   // Dates and day names in the browser's own form, unless the app is set to another language than the browser.
+   const dates = () => (navigator.language.split('-')[0] === String(locale.value).split('-')[0] ? navigator.language : String(locale.value));
+   const { call } = useApi();
+-  const { mosServices, mosVersion, loadServices } = useServerInfo();
++  const { mosServices, osInfo, mosVersion, loadServices } = useServerInfo();
++
++  // Only an image that MOS did not release has a name: its version is that of a release, so name and build say which it is.
++  const image = computed(() => {
++    const { name, build } = osInfo.value?.mos ?? {};
++    return name ? t('imageBuild.label', { name, build: build ?? '' }) : '';
++  });
+ 
+   const mos = computed(() => mosServices.value?.mos);
+ 
+@@ -107,6 +113,8 @@ export function useUpdateStatus() {
+     const is = (key: string, why: string, params = {}) => ({ text: t(`versionCorner.${key}`, params), why: t(`versionCorner.${why}`, params), cancel: false, resume: false, when: '' });
+     if (!info) return is('auto_unknown', 'unknown_why');
+     if (!info.enabled) return is('auto_off', 'auto_off_why');
++    // a named image is not replaced by itself (mos-api), so no next run is announced
++    if (image.value) return { ...is('auto_off', 'auto_off_why'), text: t('imageBuild.auto_state'), why: t('imageBuild.auto') };
+     // mos-cron_update adds the automatic run only together with the update checks.
+     if (!mos.value.update_check) return is('auto_idle', 'auto_idle_why');
+     const schedule = scheduleWords(info.schedule);
+@@ -142,5 +150,5 @@ export function useUpdateStatus() {
+     return list;
+   });
+ 
+-  return { mos, version: mosVersion, state, auto, notices, available, checking, checkNow, setCanceled, loadSettings, refresh };
++  return { mos, image, version: mosVersion, state, auto, notices, available, checking, checkNow, setCanceled, loadSettings, refresh };
+ }
+diff --git a/src/locales/de.json b/src/locales/de.json
+index cc8c04e..2937071 100644
+--- a/src/locales/de.json
++++ b/src/locales/de.json
+@@ -1915,6 +1915,14 @@
+   "execution": "Ausführung",
+   "webui notification": "WebUI Benachrichtigung",
+   "new version available": "Neue Version verfügbar",
++  "imageBuild": {
++    "auto_state": "Automatische Updates: an, dieses Image bleibt",
++    "auto": "Dieses System läuft mit einem eigenen Image, deshalb installieren automatische Updates hier nichts und starten nicht neu. Eine neue MOS-Version wird gemeldet; \"System aktualisieren\" installiert das veröffentlichte MOS von Hand.",
++    "label": "{name}, Build {build}",
++    "what": "Dies ist kein von MOS veröffentlichtes Image. Die Version ist die der Ausgabe, auf der es beruht; Name und Build (Zeitpunkt der Erstellung) sagen, welches läuft.",
++    "update": "Damit wird das veröffentlichte MOS anstelle dieses Builds installiert ({name}, {build}): die Seiten und Korrekturen des Images funktionieren dann nicht mehr, Pools, Dateien, Plugins und Einstellungen bleiben, und ein erneuter Aufruf der upgrade.sh des Builds, bei gleicher MOS-Version und gleichem Kernel, bringt ihn zurück.",
++    "update_why": "Warum: \"System aktualisieren\" lädt nur Veröffentlichungen von MOS. Ohne die Korrekturen des Images wird zum Beispiel ein schreibgeschützter Pool beschreibbar eingehängt, die auf diesem Build benutzten API-Token funktionieren nicht mehr, und ein Plugin, das einen Teil des Images braucht, funktioniert nicht vollständig."
++  },
+   "versionCorner": {
+     "title": "Version und Updates",
+     "available": "{version} verfügbar",
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 8ae4998..d179cd5 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -2231,6 +2231,14 @@
+   "execution": "Execution",
+   "webui notification": "WebUI Notification",
+   "new version available": "New version available",
++  "imageBuild": {
++    "auto_state": "Automatic updates: on, this image is kept",
++    "auto": "This system runs an image of its own, so automatic updates install nothing here and do not restart it. A new MOS version is announced; \"Update system\" installs the released MOS by hand.",
++    "label": "{name}, build {build}",
++    "what": "This is not an image that MOS released. The version is that of the release it was made from, so the name and the build (when it was made) say which one runs.",
++    "update": "This installs the released MOS in place of this build ({name}, {build}): the pages and fixes that are part of the image stop working, pools, files, plugins and settings stay, and running the upgrade.sh of the build again, on the same MOS version and kernel, brings it back.",
++    "update_why": "Why: \"Update system\" only downloads MOS's own releases. Without the fixes of the image, for example, a pool set to read-only is mounted writable, and a plugin that needs a part of the image does not work fully."
++  },
+   "versionCorner": {
+     "title": "Version and updates",
+     "available": "{version} available",
+diff --git a/src/locales/es.json b/src/locales/es.json
+index 60ac566..c2055da 100644
+--- a/src/locales/es.json
++++ b/src/locales/es.json
+@@ -19,6 +19,14 @@
+   "reboot pending": "Reinicio pendiente",
+   "security notice": "Aviso de seguridad",
+   "could not cancel auto update": "No se pudo cancelar la actualización automática",
++  "imageBuild": {
++    "auto_state": "Actualizaciones automáticas: activadas, esta imagen se conserva",
++    "auto": "Este sistema usa una imagen propia, así que las actualizaciones automáticas no instalan nada aquí ni lo reinician. Una nueva versión de MOS se avisa; \"Actualizar sistema\" instala a mano el MOS publicado.",
++    "label": "{name}, compilación {build}",
++    "what": "Esta no es una imagen publicada por MOS. La versión es la de la publicación en la que se basa; el nombre y la compilación (cuándo se hizo) dicen cuál está en marcha.",
++    "update": "Esto instala el MOS publicado en lugar de esta compilación ({name}, {build}): las páginas y correcciones de la imagen dejan de funcionar; los pools, archivos, plugins y ajustes se conservan, y volver a ejecutar el upgrade.sh de la compilación, con la misma versión de MOS y el mismo kernel, la recupera.",
++    "update_why": "Por qué: \"Actualizar sistema\" solo descarga publicaciones de MOS. Sin las correcciones de la imagen, por ejemplo, un pool de solo lectura se monta con escritura, los tokens de API usados en esta compilación dejan de funcionar y un plugin que necesita una parte de la imagen no funciona por completo."
++  },
+   "versionCorner": {
+     "title": "Versión y actualizaciones",
+     "available": "{version} disponible",
+diff --git a/src/locales/fr.json b/src/locales/fr.json
+index 4d6e8b4..ab1d9dc 100644
+--- a/src/locales/fr.json
++++ b/src/locales/fr.json
+@@ -19,6 +19,14 @@
+   "reboot pending": "Redémarrage en attente",
+   "security notice": "Avis de sécurité",
+   "could not cancel auto update": "Impossible d'annuler la mise à jour automatique",
++  "imageBuild": {
++    "auto_state": "Mises à jour automatiques : activées, cette image est conservée",
++    "auto": "Ce système utilise sa propre image : les mises à jour automatiques n'y installent rien et ne le redémarrent pas. Une nouvelle version de MOS est annoncée ; \"Mettre à jour le système\" installe à la main le MOS publié.",
++    "label": "{name}, build {build}",
++    "what": "Cette image n'est pas publiée par MOS. La version est celle de la publication dont elle est tirée ; le nom et le build (date de fabrication) indiquent laquelle fonctionne.",
++    "update": "Ceci installe le MOS publié à la place de ce build ({name}, {build}) : les pages et correctifs de l'image cessent de fonctionner, les pools, fichiers, plugins et réglages restent, et relancer le upgrade.sh du build, avec la même version de MOS et le même noyau, le rétablit.",
++    "update_why": "Pourquoi : la mise à jour du système ne télécharge que les publications de MOS. Sans les correctifs de l'image, par exemple, un pool en lecture seule est monté en écriture, les jetons d'API utilisés sur ce build cessent de fonctionner et un plugin qui a besoin d'une partie de l'image ne fonctionne pas entièrement."
++  },
+   "versionCorner": {
+     "title": "Version et mises à jour",
+     "available": "{version} disponible",
+diff --git a/src/locales/vi.json b/src/locales/vi.json
+index 833059b..1498fd9 100644
+--- a/src/locales/vi.json
++++ b/src/locales/vi.json
+@@ -1914,6 +1914,14 @@
+   "execution": "Thực thi",
+   "webui notification": "Thông báo WebUI",
+   "new version available": "Có phiên bản mới",
++  "imageBuild": {
++    "auto_state": "Tự động cập nhật: bật, ảnh này được giữ lại",
++    "auto": "Hệ thống này chạy ảnh riêng, nên tự động cập nhật không cài gì ở đây và không khởi động lại máy. Phiên bản MOS mới sẽ được thông báo; \"Cập nhật hệ thống\" cài MOS đã phát hành bằng tay.",
++    "label": "{name}, bản dựng {build}",
++    "what": "Đây không phải là ảnh hệ thống do MOS phát hành. Phiên bản là của bản phát hành mà nó được tạo từ đó; tên và bản dựng (thời điểm tạo) cho biết bản nào đang chạy.",
++    "update": "Thao tác này cài MOS đã phát hành thay cho bản dựng này ({name}, {build}): các trang và bản sửa lỗi có trong ảnh sẽ ngừng hoạt động, pool, tệp, plugin và cài đặt được giữ lại, và chạy lại upgrade.sh của bản dựng, trên cùng phiên bản MOS và kernel, sẽ đưa nó trở lại.",
++    "update_why": "Lý do: cập nhật hệ thống chỉ tải các bản phát hành của MOS. Không có các bản sửa của ảnh thì, ví dụ, pool chỉ đọc sẽ được gắn với quyền ghi, các token API đã dùng trên bản dựng này ngừng hoạt động, và plugin cần một phần của ảnh sẽ không hoạt động đầy đủ."
++  },
+   "versionCorner": {
+     "title": "Phiên bản và cập nhật",
+     "available": "có {version}",
+diff --git a/src/locales/zh-TW.json b/src/locales/zh-TW.json
+index f50a02e..b273517 100644
+--- a/src/locales/zh-TW.json
++++ b/src/locales/zh-TW.json
+@@ -19,6 +19,14 @@
+   "reboot pending": "等待重新啟動",
+   "security notice": "安全性通知",
+   "could not cancel auto update": "無法取消自動更新",
++  "imageBuild": {
++    "auto_state": "自動更新：已開啟，保留此映像",
++    "auto": "本系統執行的是自有映像，因此自動更新不會在此安裝任何內容，也不會重新啟動系統。有新的 MOS 版本時會發出通知；\"更新系統\"可手動安裝 MOS 發布版。",
++    "label": "{name}，組建 {build}",
++    "what": "這不是 MOS 發布的映像。版本號是它所依據的發行版的版本號，因此要靠名稱和組建號（製作時間）來分辨目前執行的是哪一個。",
++    "update": "此操作會安裝 MOS 發布版以取代目前的組建（{name}，{build}）：映像中包含的頁面和修正將停止運作，儲存池、檔案、外掛和設定保留；在相同的 MOS 版本和核心上再次執行該組建的 upgrade.sh 即可復原。",
++    "update_why": "原因：\"更新系統\"只下載 MOS 自己的發行版。沒有映像中的修正，例如，設為唯讀的儲存池會以可寫入方式掛載，在此組建上使用過的 API 權杖將失效，需要映像某部分的外掛也無法完整運作。"
++  },
+   "versionCorner": {
+     "title": "版本與更新",
+     "available": "{version} 可用",
+diff --git a/src/locales/zh.json b/src/locales/zh.json
+index 42289ee..bd97111 100644
+--- a/src/locales/zh.json
++++ b/src/locales/zh.json
+@@ -19,6 +19,14 @@
+   "reboot pending": "等待重启",
+   "security notice": "安全通知",
+   "could not cancel auto update": "无法取消自动更新",
++  "imageBuild": {
++    "auto_state": "自动更新：已开启，保留此镜像",
++    "auto": "本系统运行的是自有镜像，因此自动更新不会在此安装任何内容，也不会重启系统。有新的 MOS 版本时会发出通知；\"更新系统\"可手动安装 MOS 发布版。",
++    "label": "{name}，构建 {build}",
++    "what": "这不是 MOS 发布的镜像。版本号是它所基于的发行版的版本号，因此要靠名称和构建号（制作时间）来区分当前运行的是哪一个。",
++    "update": "此操作将安装 MOS 发布版以替换当前构建（{name}，{build}）：镜像中包含的页面和修复将停止工作，存储池、文件、插件和设置保留；在相同的 MOS 版本和内核上再次运行该构建的 upgrade.sh 即可恢复。",
++    "update_why": "原因：\"更新系统\"只下载 MOS 自己的发行版。没有镜像中的修复，例如，设为只读的存储池会以可写方式挂载，在此构建上使用过的 API 令牌将失效，需要镜像某部分的插件也无法完整工作。"
++  },
+   "versionCorner": {
+     "title": "版本与更新",
+     "available": "{version} 可用",
+diff --git a/src/views/mosSettings.vue b/src/views/mosSettings.vue
+index 9642029..3a766c0 100644
+--- a/src/views/mosSettings.vue
++++ b/src/views/mosSettings.vue
+@@ -452,6 +452,10 @@
+               {{ osInfo.mos.running_kernel }}
+             </p>
+           </div>
++          <v-alert v-if="osInfo?.mos?.name" type="warning" variant="tonal" density="compact" class="mb-4">
++            {{ t('imageBuild.update', { name: osInfo.mos.name, build: osInfo.mos.build ?? '' }) }}
++            <helpTip :text="t('imageBuild.update_why')" />
++          </v-alert>
+           <p class="ma-0 mb-4">{{ t('please select your target firmware!') }}</p>
+           <formRow :label="t('channel')" :help="$t('helpText.update.channel')" width="s" v-slot="{ id }">
+             <v-select :id="id" v-model="updateOsDialog.channel" :items="getMosChannels()" @update:modelValue="onChannelChange()" :hide-details="updateOsDialog.channel && updateOsDialog.channel !== osInfo?.mos?.channel ? 'auto' : false" :loading="updateOsDialog.loading" hide-details="auto"></v-select>
+diff --git a/src/views/mosSettings/system.vue b/src/views/mosSettings/system.vue
+index a39eecf..320feac 100644
+--- a/src/views/mosSettings/system.vue
++++ b/src/views/mosSettings/system.vue
+@@ -92,7 +92,7 @@
+     </formRow>
+     </formSection>
+     <formSection :title="$t('auto update')" :intro="$t('form.intro.auto')" anchor="auto-update">
+-    <formRow :label="$t('auto update')" :help="$t('helpText.system.auto_update')" path="system.update_check.auto_update.enabled" width="m" toggle v-slot="{ id }">
++    <formRow :label="$t('auto update')" :help="$t(osInfo?.mos?.name ? 'imageBuild.auto' : 'helpText.system.auto_update')" path="system.update_check.auto_update.enabled" width="m" toggle v-slot="{ id }">
+       <v-switch :id="id" v-model="settingsSystem.update_check.auto_update.enabled" color="primary" inset density="compact" hide-details :disabled="!settingsSystem.update_check.enabled"></v-switch>
+     </formRow>
+     <formRow :label="$t('auto update schedule')" :help="$t('helpText.system.auto_schedule')" path="system.update_check.auto_update.auto_update_schedule" width="s" v-slot="{ id }">
+@@ -265,6 +265,7 @@ import { useRoute } from 'vue-router';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
++import { useServerInfo } from '@/composables/useServerInfo';
+ import fsNavigatorDialog from '@/components/fsNavigatorDialog.vue';
+ import CronScheduleDialog from '@/components/cronScheduleDialog.vue';
+ import formPage from '@/components/form/formPage.vue';
+@@ -375,6 +376,7 @@ const governors = ref([]);
+ const architectures = ref([]);
+ const { overlay } = useOverlay();
+ const { t } = useI18n();
++const { osInfo } = useServerInfo();
+ const timedate = ref({
+   date: '',
+   time: '',

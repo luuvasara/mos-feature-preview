@@ -1,0 +1,147 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:25:59 +0200
+Subject: [PATCH] Settings: add buttons with a text instead of a plus between
+ two lines (NTP, UPS)
+
+---
+ src/locales/en.json              |  8 +++++++
+ src/views/mosSettings/nut.vue    | 37 +++++++-------------------------
+ src/views/mosSettings/system.vue | 29 +++++++------------------
+ 3 files changed, 24 insertions(+), 50 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index e011d30..aea686e 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -1926,6 +1926,14 @@
+   "nonraid add format": "Everything on the disk is erased and it gets the chosen file system. Off: the file system and the files already on it are kept.",
+   "nonraid add parity valid": "Only for a disk that holds nothing but zeros: it is then not cleared and the parity is not calculated again. If anything else is on it, the parity is wrong and a failed disk cannot be rebuilt.",
+   "no icon hint": "No icon: the template has none, or MOS could not fetch it. MOS fetches icons itself so that the icon hosts do not see your address.",
++  "add ntp server": "Add NTP server",
++  "ntp server number": "NTP server {number}",
++  "remove this server": "Remove this server",
++  "add listen address": "Add listen address",
++  "add extra setting": "Add extra setting",
++  "add ups user": "Add UPS user",
++  "remove this address": "Remove this address",
++  "remove this setting": "Remove this setting",
+   "helpText": {
+     "ui": {
+       "help": "Help",
+diff --git a/src/views/mosSettings/nut.vue b/src/views/mosSettings/nut.vue
+index fc6421b..e5b63b6 100644
+--- a/src/views/mosSettings/nut.vue
++++ b/src/views/mosSettings/nut.vue
+@@ -125,26 +125,13 @@
+                   <v-text-field :label="$t('port')" type="number" v-model="nutSettings.server.listen[i].port" hide-details="auto"></v-text-field>
+                 </v-col>
+                 <v-col cols="12" sm="2" class="d-flex align-center">
+-                  <v-btn color="red" variant="tonal" icon size="small" @click="nutSettings.server.listen.splice(i, 1)">
++                  <v-btn color="red" variant="tonal" icon size="small" :aria-label="$t('remove this address')" :title="$t('remove this address')" @click="nutSettings.server.listen.splice(i, 1)">
+                     <v-icon>mdi-delete</v-icon>
+                   </v-btn>
+                 </v-col>
+               </v-row>
+-              <div class="d-flex align-center my-2">
+-                <v-divider class="flex-grow-1"></v-divider>
+-                <v-btn
+-                  class="mx-4"
+-                  color="green"
+-                  size="small"
+-                  density="comfortable"
+-                  variant="tonal"
+-                  icon
+-                  aria-label="Add listen address"
+-                  @click="nutSettings.server.listen.push({ address: '0.0.0.0', port: 3493 })"
+-                >
+-                  <v-icon size="18">mdi-plus</v-icon>
+-                </v-btn>
+-                <v-divider class="flex-grow-1"></v-divider>
++              <div class="my-2">
++                <v-btn color="green" size="small" variant="tonal" prepend-icon="mdi-plus" @click="nutSettings.server.listen.push({ address: '0.0.0.0', port: 3493 })">{{ $t('add listen address') }}</v-btn>
+               </div>
+ 
+               <!-- UPS Configuration -->
+@@ -171,17 +158,13 @@
+                     ></v-text-field>
+                   </v-col>
+                   <v-col cols="12" sm="2" class="d-flex align-center">
+-                    <v-btn color="red" variant="tonal" icon size="small" @click="deleteExtraConfig(entry.key)">
++                    <v-btn color="red" variant="tonal" icon size="small" :aria-label="$t('remove this setting')" :title="$t('remove this setting')" @click="deleteExtraConfig(entry.key)">
+                       <v-icon>mdi-delete</v-icon>
+                     </v-btn>
+                   </v-col>
+                 </v-row>
+-                <div class="d-flex align-center my-2">
+-                  <v-divider class="flex-grow-1"></v-divider>
+-                  <v-btn class="mx-4" color="green" size="small" density="comfortable" variant="tonal" icon aria-label="Add extra config" @click="addExtraConfig">
+-                    <v-icon size="18">mdi-plus</v-icon>
+-                  </v-btn>
+-                  <v-divider class="flex-grow-1"></v-divider>
++                <div class="my-2">
++                  <v-btn color="green" size="small" variant="tonal" prepend-icon="mdi-plus" @click="addExtraConfig">{{ $t('add extra setting') }}</v-btn>
+                 </div>
+               </div>
+ 
+@@ -223,12 +206,8 @@
+                   </v-card>
+                 </v-col>
+               </v-row>
+-              <div class="d-flex align-center my-2">
+-                <v-divider class="flex-grow-1"></v-divider>
+-                <v-btn class="mx-4" color="green" size="small" density="comfortable" variant="tonal" icon aria-label="Add user" @click="addUser">
+-                  <v-icon size="18">mdi-plus</v-icon>
+-                </v-btn>
+-                <v-divider class="flex-grow-1"></v-divider>
++              <div class="my-2">
++                <v-btn color="green" size="small" variant="tonal" prepend-icon="mdi-plus" @click="addUser">{{ $t('add ups user') }}</v-btn>
+               </div>
+             </div>
+ 
+diff --git a/src/views/mosSettings/system.vue b/src/views/mosSettings/system.vue
+index 68e8551..e29df66 100644
+--- a/src/views/mosSettings/system.vue
++++ b/src/views/mosSettings/system.vue
+@@ -263,33 +263,20 @@
+               <v-col cols="12" v-for="(server, i) in settingsSystem.ntp.servers" :key="`ntp-${i}`">
+                 <helpTip :text="$t('helpText.system.ntp_server')">
+                   <v-text-field
+-                    :label="$t('ntp servers')"
++                    :label="$t('ntp server number', { number: i + 1 })"
+                     v-model="settingsSystem.ntp.servers[i]"
+                     :disabled="!settingsSystem.ntp.enabled"
+-                    :hint="i === 0 ? 'First NTP server' : undefined"
+-                    append-inner-icon="mdi-delete"
+-                    @click:append-inner="settingsSystem.ntp.servers.splice(i, 1)"
+                     hide-details
+-                  ></v-text-field>
++                  >
++                    <template #append-inner>
++                      <v-btn icon="mdi-delete" variant="text" size="small" density="comfortable" :aria-label="$t('remove this server')" :title="$t('remove this server')" :disabled="!settingsSystem.ntp.enabled" @click="settingsSystem.ntp.servers.splice(i, 1)"></v-btn>
++                    </template>
++                  </v-text-field>
+                 </helpTip>
+               </v-col>
+               <v-col cols="12" class="py-0 mb-2">
+-                <div class="d-flex align-center my-2">
+-                  <v-divider class="flex-grow-1"></v-divider>
+-                  <v-btn
+-                    class="mx-4"
+-                    color="green"
+-                    size="small"
+-                    density="comfortable"
+-                    variant="tonal"
+-                    icon
+-                    aria-label="Add NTP server"
+-                    @click="settingsSystem.ntp.servers.push('')"
+-                    :disabled="!settingsSystem.ntp.enabled"
+-                  >
+-                    <v-icon size="18">mdi-plus</v-icon>
+-                  </v-btn>
+-                  <v-divider class="flex-grow-1"></v-divider>
++                <div class="my-2">
++                  <v-btn color="green" size="small" variant="tonal" prepend-icon="mdi-plus" @click="settingsSystem.ntp.servers.push('')" :disabled="!settingsSystem.ntp.enabled">{{ $t('add ntp server') }}</v-btn>
+                 </div>
+               </v-col>
+             </v-row>

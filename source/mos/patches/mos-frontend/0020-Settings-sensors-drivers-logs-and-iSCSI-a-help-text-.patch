@@ -1,0 +1,793 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:33:48 +0200
+Subject: [PATCH] Settings, sensors, drivers, logs and iSCSI: a help text for
+ every field
+
+---
+ src/locales/en.json                       |  45 ++++
+ src/views/mosSettings/drivers.vue         |  51 +++--
+ src/views/mosSettings/iscsiInitiators.vue |  51 +++--
+ src/views/mosSettings/iscsiTargets.vue    | 137 +++++++-----
+ src/views/mosSettings/logs.vue            |   9 +-
+ src/views/mosSettings/sensors.vue         | 252 +++++++++++++---------
+ 6 files changed, 345 insertions(+), 200 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index bf21faa..62d4dfe 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -2221,6 +2221,51 @@
+       "compression": "0 to 9: higher makes smaller backups and takes longer. Default: 6.",
+       "threads": "Processor threads used to compress a backup. 0, the default, uses half of them.",
+       "snapshot": "Backs up from a btrfs snapshot, so the container keeps running. Only for containers with btrfs storage. Default: off."
++    },
++    "sensors": {
++      "name": "What the sensor is called in MOS. Example: CPU temperature.",
++      "type": "What is measured. It decides which group the sensor belongs to.",
++      "subtype": "What kind of value it is, for example temperature, speed or percentage.",
++      "source": "Which reading of the computer's hardware feeds this sensor. The list holds the readings not used yet.",
++      "unit": "Shown after the value. Example: °C or RPM.",
++      "multiplier": "The reading is multiplied by this, to correct it. Example: 2 for a voltage that is read at half. Empty: unchanged.",
++      "divisor": "The reading is divided by this, after the multiplier. Example: 1000 to show milliwatts as watts. Empty: unchanged.",
++      "manufacturer": "Optional note about the hardware, shown in the list.",
++      "model": "Optional note about the chip or device, shown in the list.",
++      "raw": "All readings not used by a sensor yet, as the system reports them. Read only; useful when looking for the right source.",
++      "search": "Shows only the sensors that contain what you type.",
++      "columns": "Choose which columns the sensor list shows. This changes the view only."
++    },
++    "drivers": {
++      "driver": "Which kind of driver to install, for hardware the standard system does not support.",
++      "name": "Which driver package of that kind. Pick the one made for your hardware.",
++      "version": "Which release to install. Take the newest unless it causes trouble."
++    },
++    "logs": {
++      "file": "Which log to read. A log is the record a part of the system writes about what it does; look here when something fails.",
++      "lines": "How many lines from the end of the log are shown. Press Enter to reload."
++    },
++    "iscsiInitiators": {
++      "initiator": "The name (IQN) this server gives when it connects to a target. Made for you; change it only if the other side expects a certain name.",
++      "target": "Name (IQN) of the target on the other server, as shown there. Example: iqn.2024-01.com.example:storage.",
++      "address": "IP address or host name of the server that offers the disk.",
++      "port": "Network port the other server listens on. Default: 3260.",
++      "automount": "Connects to this target when MOS starts. Off: you connect by hand."
++    },
++    "iscsiTargets": {
++      "name": "Your name for this target, shown in the list. Example: backup-disk.",
++      "portal": "Address and port entered for this target. The default port is 3260.",
++      "iqn": "The name other computers use to find this target. Example: iqn.2024-01.com.example:storage.",
++      "auth": "CHAP is sign-in with a name and password.",
++      "chap_user": "Name for CHAP sign-in.",
++      "chap_password": "Password for CHAP sign-in. Choose one used nowhere else.",
++      "lun_id": "Number of this unit within the target. Each unit needs its own.",
++      "lun_path": "What the initiator gets as a disk: a drive (/dev/…) or an image file. A missing file ending in .img is created. The initiator can erase it: never use a drive MOS uses.",
++      "lun_rw": "rdwr: the initiator may write.",
++      "lun_mode": "Kind of entry passed to the iSCSI service. Leave it at logicalunit.",
++      "lun_size": "Size of a new image file. Example: 100G. Not used for a drive or an existing file.",
++      "init_iqn": "Name (IQN) of a computer that connects to this target. Add at least one.",
++      "init_auth": "CHAP sign-in for this computer."
+     }
+   }
+ }
+diff --git a/src/views/mosSettings/drivers.vue b/src/views/mosSettings/drivers.vue
+index 055072b..f91f671 100644
+--- a/src/views/mosSettings/drivers.vue
++++ b/src/views/mosSettings/drivers.vue
+@@ -56,28 +56,34 @@
+     <v-card max-width="600" prepend-icon="mdi-update" :title="t('install drivers')">
+       <v-card-text>
+         <p class="mb-4">{{ t('please select the driver you want to install!') }}</p>
+-        <v-select
+-          v-model="updateDriversDialog.driver"
+-          :items="getDrivers()"
+-          :label="t('driver')"
+-          @update:model-value="
+-            (val) => {
+-              updateDriversDialog.name = null;
+-              updateDriversDialog.version = null;
+-            }
+-          "
+-        />
+-        <v-select
+-          v-model="updateDriversDialog.name"
+-          :items="getNamesOfDriver()"
+-          :label="t('name')"
+-          @update:model-value="
+-            (val) => {
+-              updateDriversDialog.version = null;
+-            }
+-          "
+-        ></v-select>
+-        <v-select v-model="updateDriversDialog.version" :items="getVersionOfName()" :label="t('version')"></v-select>
++        <helpTip :text="$t('helpText.drivers.driver')">
++          <v-select
++            v-model="updateDriversDialog.driver"
++            :items="getDrivers()"
++            :label="t('driver')"
++            @update:model-value="
++              (val) => {
++                updateDriversDialog.name = null;
++                updateDriversDialog.version = null;
++              }
++            "
++          />
++        </helpTip>
++        <helpTip :text="$t('helpText.drivers.name')">
++          <v-select
++            v-model="updateDriversDialog.name"
++            :items="getNamesOfDriver()"
++            :label="t('name')"
++            @update:model-value="
++              (val) => {
++                updateDriversDialog.version = null;
++              }
++            "
++          ></v-select>
++        </helpTip>
++        <helpTip :text="$t('helpText.drivers.version')">
++          <v-select v-model="updateDriversDialog.version" :items="getVersionOfName()" :label="t('version')"></v-select>
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -99,6 +105,7 @@ import { onMounted, ref, reactive } from 'vue';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const installedDrivers = ref({});
+diff --git a/src/views/mosSettings/iscsiInitiators.vue b/src/views/mosSettings/iscsiInitiators.vue
+index 053ebec..60031d1 100644
+--- a/src/views/mosSettings/iscsiInitiators.vue
++++ b/src/views/mosSettings/iscsiInitiators.vue
+@@ -14,14 +14,16 @@
+         <v-card class="mb-4 pa-4">
+           <div class="text-subtitle-1 font-weight-medium mb-3">{{ $t('initiator iqn') }}</div>
+           <div class="d-flex align-center ga-3">
+-            <v-text-field
+-              v-model="initiatorName"
+-              :label="$t('initiator iqn')"
+-              placeholder="iqn.2025-01.com.example:initiator"
+-              density="compact"
+-              hide-details="auto"
+-              style="max-width: 600px"
+-            ></v-text-field>
++            <helpTip :text="$t('helpText.iscsiInitiators.initiator')">
++              <v-text-field
++                v-model="initiatorName"
++                :label="$t('initiator iqn')"
++                placeholder="iqn.2025-01.com.example:initiator"
++                density="compact"
++                hide-details="auto"
++                style="max-width: 600px"
++              ></v-text-field>
++            </helpTip>
+             <v-btn color="primary" variant="tonal" :disabled="!initiatorName" @click="saveInitiator()">{{ $t('save') }}</v-btn>
+           </div>
+ 
+@@ -100,16 +102,24 @@
+   <v-dialog v-model="createDialog.value" max-width="600px">
+     <v-card :title="$t('add initiator target')" prepend-icon="mdi-plus">
+       <v-card-text>
+-        <v-text-field v-model="createDialog.name" :label="$t('target iqn')" placeholder="iqn.2024-01.com.example:storage" density="compact" hide-details="auto" class="mb-3"></v-text-field>
++        <helpTip :text="$t('helpText.iscsiInitiators.target')">
++          <v-text-field v-model="createDialog.name" :label="$t('target iqn')" placeholder="iqn.2024-01.com.example:storage" density="compact" hide-details="auto" class="mb-3"></v-text-field>
++        </helpTip>
+         <v-row>
+           <v-col cols="12" sm="8">
+-            <v-text-field v-model="createDialog.portal.address" :label="$t('address')" placeholder="10.0.0.1" density="compact" hide-details="auto"></v-text-field>
++            <helpTip :text="$t('helpText.iscsiInitiators.address')">
++              <v-text-field v-model="createDialog.portal.address" :label="$t('address')" placeholder="10.0.0.1" density="compact" hide-details="auto"></v-text-field>
++            </helpTip>
+           </v-col>
+           <v-col cols="12" sm="4">
+-            <v-text-field v-model="createDialog.portal.port" :label="$t('portal port')" placeholder="3260" density="compact" hide-details="auto"></v-text-field>
++            <helpTip :text="$t('helpText.iscsiInitiators.port')">
++              <v-text-field v-model="createDialog.portal.port" :label="$t('portal port')" placeholder="3260" density="compact" hide-details="auto"></v-text-field>
++            </helpTip>
+           </v-col>
+         </v-row>
+-        <v-switch v-model="createDialog.connection.automount" :label="$t('automount')" color="green" inset hide-details="auto" density="compact" class="mt-3"></v-switch>
++        <helpTip :text="$t('helpText.iscsiInitiators.automount')" inline>
++          <v-switch v-model="createDialog.connection.automount" :label="$t('automount')" color="green" inset hide-details="auto" density="compact" class="mt-3"></v-switch>
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -134,16 +144,24 @@
+   <v-dialog v-model="editDialog.value" max-width="600px">
+     <v-card :title="$t('edit initiator target')" prepend-icon="mdi-text-box-edit">
+       <v-card-text>
+-        <v-text-field v-model="editDialog.name" :label="$t('target iqn')" placeholder="iqn.2024-01.com.example:storage" density="compact" hide-details="auto" class="mb-3"></v-text-field>
++        <helpTip :text="$t('helpText.iscsiInitiators.target')">
++          <v-text-field v-model="editDialog.name" :label="$t('target iqn')" placeholder="iqn.2024-01.com.example:storage" density="compact" hide-details="auto" class="mb-3"></v-text-field>
++        </helpTip>
+         <v-row>
+           <v-col cols="12" sm="8">
+-            <v-text-field v-model="editDialog.portal.address" :label="$t('address')" placeholder="10.0.0.1" density="compact" hide-details="auto"></v-text-field>
++            <helpTip :text="$t('helpText.iscsiInitiators.address')">
++              <v-text-field v-model="editDialog.portal.address" :label="$t('address')" placeholder="10.0.0.1" density="compact" hide-details="auto"></v-text-field>
++            </helpTip>
+           </v-col>
+           <v-col cols="12" sm="4">
+-            <v-text-field v-model="editDialog.portal.port" :label="$t('portal port')" placeholder="3260" density="compact" hide-details="auto"></v-text-field>
++            <helpTip :text="$t('helpText.iscsiInitiators.port')">
++              <v-text-field v-model="editDialog.portal.port" :label="$t('portal port')" placeholder="3260" density="compact" hide-details="auto"></v-text-field>
++            </helpTip>
+           </v-col>
+         </v-row>
+-        <v-switch v-model="editDialog.connection.automount" :label="$t('automount')" color="green" inset hide-details="auto" density="compact" class="mt-3"></v-switch>
++        <helpTip :text="$t('helpText.iscsiInitiators.automount')" inline>
++          <v-switch v-model="editDialog.connection.automount" :label="$t('automount')" color="green" inset hide-details="auto" density="compact" class="mt-3"></v-switch>
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -188,6 +206,7 @@ import { onMounted, ref, reactive } from 'vue';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const { t } = useI18n();
+ const { overlay } = useOverlay();
+diff --git a/src/views/mosSettings/iscsiTargets.vue b/src/views/mosSettings/iscsiTargets.vue
+index 6c411db..955c3bb 100644
+--- a/src/views/mosSettings/iscsiTargets.vue
++++ b/src/views/mosSettings/iscsiTargets.vue
+@@ -73,26 +73,38 @@
+   <v-dialog v-model="createDialog.value" max-width="700px" scrollable>
+     <v-card :title="$t('add target')" prepend-icon="mdi-plus">
+       <v-card-text style="max-height: 70vh">
+-        <v-text-field v-model="createDialog.name" :label="$t('name')" density="compact" class="mt-2"></v-text-field>
+-        <v-text-field v-model="createDialog.portal" :label="$t('portal')" placeholder="0.0.0.0:3260" density="compact"></v-text-field>
+-        <v-text-field v-model="createDialog.iqn" :label="$t('target iqn')" placeholder="iqn.2024-01.com.example:storage" density="compact"></v-text-field>
++        <helpTip :text="$t('helpText.iscsiTargets.name')">
++          <v-text-field v-model="createDialog.name" :label="$t('name')" density="compact" class="mt-2"></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('helpText.iscsiTargets.portal')">
++          <v-text-field v-model="createDialog.portal" :label="$t('portal')" placeholder="0.0.0.0:3260" density="compact"></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('helpText.iscsiTargets.iqn')">
++          <v-text-field v-model="createDialog.iqn" :label="$t('target iqn')" placeholder="iqn.2024-01.com.example:storage" density="compact"></v-text-field>
++        </helpTip>
+         <v-divider class="my-4"></v-divider>
+         <div class="d-flex align-center mb-3">
+           <span class="font-weight-medium">{{ $t('chap authentication') }}</span>
+         </div>
+-        <v-select
+-          v-model="createDialog.authentication.method"
+-          :label="$t('authentication method')"
+-          :items="authMethods"
+-          item-title="label"
+-          item-value="value"
+-          density="compact"
+-          hide-details="auto"
+-        ></v-select>
++        <helpTip :text="$t('helpText.iscsiTargets.auth')">
++          <v-select
++            v-model="createDialog.authentication.method"
++            :label="$t('authentication method')"
++            :items="authMethods"
++            item-title="label"
++            item-value="value"
++            density="compact"
++            hide-details="auto"
++          ></v-select>
++        </helpTip>
+         <v-expand-transition>
+           <div v-if="createDialog.authentication.method === 'chap'">
+-            <v-text-field v-model="createDialog.authentication.username" :label="$t('chap username')" class="mt-3" density="compact" hide-details="auto"></v-text-field>
+-            <v-text-field v-model="createDialog.authentication.password" :label="$t('chap password')" type="password" class="mt-3" density="compact" hide-details="auto"></v-text-field>
++            <helpTip :text="$t('helpText.iscsiTargets.chap_user')">
++              <v-text-field v-model="createDialog.authentication.username" :label="$t('chap username')" class="mt-3" density="compact" hide-details="auto"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.iscsiTargets.chap_password')">
++              <v-text-field v-model="createDialog.authentication.password" :label="$t('chap password')" type="password" class="mt-3" density="compact" hide-details="auto"></v-text-field>
++            </helpTip>
+           </div>
+         </v-expand-transition>
+ 
+@@ -105,21 +117,21 @@
+           <v-table v-if="createDialog.luns.length > 0" density="compact" class="rounded border dialog-table" style="min-width: 600px">
+             <thead>
+               <tr>
+-                <th style="white-space: nowrap; width: 60px">{{ $t('lun id') }}</th>
+-                <th style="white-space: nowrap">{{ $t('path') }}</th>
+-                <th style="white-space: nowrap; width: 110px">{{ $t('backing store') }}</th>
+-                <th style="white-space: nowrap; width: 110px">{{ $t('mode') }}</th>
+-                <th style="white-space: nowrap; width: 70px">{{ $t('size') }}</th>
++                <th style="white-space: nowrap; width: 60px">{{ $t('lun id') }}<helpTip :text="$t('helpText.iscsiTargets.lun_id')" /></th>
++                <th style="white-space: nowrap">{{ $t('path') }}<helpTip :text="$t('helpText.iscsiTargets.lun_path')" /></th>
++                <th style="white-space: nowrap; width: 110px">{{ $t('backing store') }}<helpTip :text="$t('helpText.iscsiTargets.lun_rw')" /></th>
++                <th style="white-space: nowrap; width: 110px">{{ $t('mode') }}<helpTip :text="$t('helpText.iscsiTargets.lun_mode')" /></th>
++                <th style="white-space: nowrap; width: 70px">{{ $t('size') }}<helpTip :text="$t('helpText.iscsiTargets.lun_size')" /></th>
+                 <th style="width: 48px"></th>
+               </tr>
+             </thead>
+             <tbody>
+               <tr v-for="(lun, li) in createDialog.luns" :key="li">
+-                <td><v-text-field v-model.number="lun.id" density="compact" variant="plain" type="number" hide-details></v-text-field></td>
+-                <td><v-text-field v-model="lun.path" density="compact" variant="plain" placeholder="/dev/sda" hide-details></v-text-field></td>
+-                <td><v-select v-model="lun.backing_store" density="compact" variant="plain" :items="backingStores" hide-details></v-select></td>
+-                <td><v-text-field v-model="lun.mode" density="compact" variant="plain" hide-details></v-text-field></td>
+-                <td><v-text-field v-model="lun.size" density="compact" variant="plain" placeholder="1G" hide-details></v-text-field></td>
++                <td><v-text-field data-help="header" v-model.number="lun.id" density="compact" variant="plain" type="number" hide-details></v-text-field></td>
++                <td><v-text-field data-help="header" v-model="lun.path" density="compact" variant="plain" placeholder="/dev/sda" hide-details></v-text-field></td>
++                <td><v-select data-help="header" v-model="lun.backing_store" density="compact" variant="plain" :items="backingStores" hide-details></v-select></td>
++                <td><v-text-field data-help="header" v-model="lun.mode" density="compact" variant="plain" hide-details></v-text-field></td>
++                <td><v-text-field data-help="header" v-model="lun.size" density="compact" variant="plain" placeholder="1G" hide-details></v-text-field></td>
+                 <td style="width: 48px; text-align: center">
+                   <v-btn icon size="x-small" variant="text" color="red" @click="createDialog.luns.splice(li, 1)">
+                     <v-icon>mdi-delete</v-icon>
+@@ -138,16 +150,16 @@
+         <v-table v-if="createDialog.initiators.length > 0" density="compact" class="rounded border dialog-table">
+           <thead>
+             <tr>
+-              <th>{{ $t('initiator iqn') }}</th>
+-              <th>{{ $t('authentication method') }}</th>
++              <th>{{ $t('initiator iqn') }}<helpTip :text="$t('helpText.iscsiTargets.init_iqn')" /></th>
++              <th>{{ $t('authentication method') }}<helpTip :text="$t('helpText.iscsiTargets.init_auth')" /></th>
+               <th style="width: 48px"></th>
+             </tr>
+           </thead>
+           <tbody>
+             <tr v-for="(initiator, ii) in createDialog.initiators" :key="ii">
+-              <td><v-text-field v-model="initiator.iqn" density="compact" variant="plain" placeholder="iqn.2024-01.com.client:host" hide-details></v-text-field></td>
++              <td><v-text-field data-help="header" v-model="initiator.iqn" density="compact" variant="plain" placeholder="iqn.2024-01.com.client:host" hide-details></v-text-field></td>
+               <td>
+-                <v-select
++                <v-select data-help="header"
+                   v-model="initiator.authentication.method"
+                   density="compact"
+                   variant="plain"
+@@ -180,26 +192,38 @@
+   <v-dialog v-model="editDialog.value" max-width="700px" scrollable>
+     <v-card :title="$t('edit target')" prepend-icon="mdi-text-box-edit">
+       <v-card-text style="max-height: 70vh">
+-        <v-text-field v-model="editDialog.name" :label="$t('name')" density="compact" class="mt-2"></v-text-field>
+-        <v-text-field v-model="editDialog.portal" :label="$t('portal')" placeholder="0.0.0.0:3260" density="compact"></v-text-field>
+-        <v-text-field v-model="editDialog.iqn" :label="$t('target iqn')" placeholder="iqn.2024-01.com.example:storage" density="compact" hide-details="auto"></v-text-field>
++        <helpTip :text="$t('helpText.iscsiTargets.name')">
++          <v-text-field v-model="editDialog.name" :label="$t('name')" density="compact" class="mt-2"></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('helpText.iscsiTargets.portal')">
++          <v-text-field v-model="editDialog.portal" :label="$t('portal')" placeholder="0.0.0.0:3260" density="compact"></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('helpText.iscsiTargets.iqn')">
++          <v-text-field v-model="editDialog.iqn" :label="$t('target iqn')" placeholder="iqn.2024-01.com.example:storage" density="compact" hide-details="auto"></v-text-field>
++        </helpTip>
+         <v-divider class="my-4"></v-divider>
+         <div class="d-flex align-center mb-3">
+           <span class="font-weight-medium">{{ $t('chap authentication') }}</span>
+         </div>
+-        <v-select
+-          v-model="editDialog.authentication.method"
+-          :label="$t('authentication method')"
+-          :items="authMethods"
+-          item-title="label"
+-          item-value="value"
+-          density="compact"
+-          hide-details="auto"
+-        ></v-select>
++        <helpTip :text="$t('helpText.iscsiTargets.auth')">
++          <v-select
++            v-model="editDialog.authentication.method"
++            :label="$t('authentication method')"
++            :items="authMethods"
++            item-title="label"
++            item-value="value"
++            density="compact"
++            hide-details="auto"
++          ></v-select>
++        </helpTip>
+         <v-expand-transition>
+           <div v-if="editDialog.authentication.method === 'chap'">
+-            <v-text-field v-model="editDialog.authentication.username" :label="$t('chap username')" class="mt-3" density="compact" hide-details="auto"></v-text-field>
+-            <v-text-field v-model="editDialog.authentication.password" :label="$t('chap password')" type="password" class="mt-3" density="compact" hide-details="auto"></v-text-field>
++            <helpTip :text="$t('helpText.iscsiTargets.chap_user')">
++              <v-text-field v-model="editDialog.authentication.username" :label="$t('chap username')" class="mt-3" density="compact" hide-details="auto"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.iscsiTargets.chap_password')">
++              <v-text-field v-model="editDialog.authentication.password" :label="$t('chap password')" type="password" class="mt-3" density="compact" hide-details="auto"></v-text-field>
++            </helpTip>
+           </div>
+         </v-expand-transition>
+         <v-divider class="my-4"></v-divider>
+@@ -211,21 +235,21 @@
+           <v-table v-if="editDialog.luns.length > 0" density="compact" class="rounded border dialog-table" style="min-width: 600px">
+             <thead>
+               <tr>
+-                <th style="white-space: nowrap; width: 60px">{{ $t('lun id') }}</th>
+-                <th style="white-space: nowrap">{{ $t('path') }}</th>
+-                <th style="white-space: nowrap; width: 110px">{{ $t('backing store') }}</th>
+-                <th style="white-space: nowrap; width: 110px">{{ $t('mode') }}</th>
+-                <th style="white-space: nowrap; width: 70px">{{ $t('size') }}</th>
++                <th style="white-space: nowrap; width: 60px">{{ $t('lun id') }}<helpTip :text="$t('helpText.iscsiTargets.lun_id')" /></th>
++                <th style="white-space: nowrap">{{ $t('path') }}<helpTip :text="$t('helpText.iscsiTargets.lun_path')" /></th>
++                <th style="white-space: nowrap; width: 110px">{{ $t('backing store') }}<helpTip :text="$t('helpText.iscsiTargets.lun_rw')" /></th>
++                <th style="white-space: nowrap; width: 110px">{{ $t('mode') }}<helpTip :text="$t('helpText.iscsiTargets.lun_mode')" /></th>
++                <th style="white-space: nowrap; width: 70px">{{ $t('size') }}<helpTip :text="$t('helpText.iscsiTargets.lun_size')" /></th>
+                 <th style="width: 48px"></th>
+               </tr>
+             </thead>
+             <tbody>
+               <tr v-for="(lun, li) in editDialog.luns" :key="li">
+-                <td><v-text-field v-model.number="lun.id" density="compact" variant="plain" type="number" hide-details></v-text-field></td>
+-                <td><v-text-field v-model="lun.path" density="compact" variant="plain" placeholder="/dev/sda" hide-details></v-text-field></td>
+-                <td><v-select v-model="lun.backing_store" density="compact" variant="plain" :items="backingStores" hide-details></v-select></td>
+-                <td><v-text-field v-model="lun.mode" density="compact" variant="plain" hide-details></v-text-field></td>
+-                <td><v-text-field v-model="lun.size" density="compact" variant="plain" placeholder="1G" hide-details></v-text-field></td>
++                <td><v-text-field data-help="header" v-model.number="lun.id" density="compact" variant="plain" type="number" hide-details></v-text-field></td>
++                <td><v-text-field data-help="header" v-model="lun.path" density="compact" variant="plain" placeholder="/dev/sda" hide-details></v-text-field></td>
++                <td><v-select data-help="header" v-model="lun.backing_store" density="compact" variant="plain" :items="backingStores" hide-details></v-select></td>
++                <td><v-text-field data-help="header" v-model="lun.mode" density="compact" variant="plain" hide-details></v-text-field></td>
++                <td><v-text-field data-help="header" v-model="lun.size" density="compact" variant="plain" placeholder="1G" hide-details></v-text-field></td>
+                 <td style="width: 48px; text-align: center">
+                   <v-btn icon size="x-small" variant="text" color="red" @click="editDialog.luns.splice(li, 1)">
+                     <v-icon>mdi-delete</v-icon>
+@@ -243,16 +267,16 @@
+         <v-table v-if="editDialog.initiators.length > 0" density="compact" class="rounded border dialog-table">
+           <thead>
+             <tr>
+-              <th>{{ $t('initiator iqn') }}</th>
+-              <th>{{ $t('authentication method') }}</th>
++              <th>{{ $t('initiator iqn') }}<helpTip :text="$t('helpText.iscsiTargets.init_iqn')" /></th>
++              <th>{{ $t('authentication method') }}<helpTip :text="$t('helpText.iscsiTargets.init_auth')" /></th>
+               <th style="width: 48px"></th>
+             </tr>
+           </thead>
+           <tbody>
+             <tr v-for="(initiator, ii) in editDialog.initiators" :key="ii">
+-              <td><v-text-field v-model="initiator.iqn" density="compact" variant="plain" placeholder="iqn.2024-01.com.client:host" hide-details></v-text-field></td>
++              <td><v-text-field data-help="header" v-model="initiator.iqn" density="compact" variant="plain" placeholder="iqn.2024-01.com.client:host" hide-details></v-text-field></td>
+               <td>
+-                <v-select
++                <v-select data-help="header"
+                   v-model="initiator.authentication.method"
+                   density="compact"
+                   variant="plain"
+@@ -305,6 +329,7 @@ import { onMounted, reactive, ref } from 'vue';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const { t } = useI18n();
+diff --git a/src/views/mosSettings/logs.vue b/src/views/mosSettings/logs.vue
+index 17600ce..2a58098 100644
+--- a/src/views/mosSettings/logs.vue
++++ b/src/views/mosSettings/logs.vue
+@@ -17,10 +17,14 @@
+           <v-card-text>
+             <v-row>
+               <v-col cols="12" md="6">
+-                <v-select v-model="selectedLog" :items="logs" :label="$t('select log file')" outlined hide-details="auto" @update:modelValue="getLogFileContent(selectedLog, lines)" />
++                <helpTip :text="$t('helpText.logs.file')">
++                  <v-select v-model="selectedLog" :items="logs" :label="$t('select log file')" outlined hide-details="auto" @update:modelValue="getLogFileContent(selectedLog, lines)" />
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="6">
+-                <v-text-field v-model="lines" :label="$t('lines')" type="number" outlined hide-details="auto" @keyup.enter="getLogFileContent(selectedLog)" />
++                <helpTip :text="$t('helpText.logs.lines')">
++                  <v-text-field v-model="lines" :label="$t('lines')" type="number" outlined hide-details="auto" @keyup.enter="getLogFileContent(selectedLog)" />
++                </helpTip>
+               </v-col>
+             </v-row>
+             <div class="mt-4" style="flex-grow: 1; height: calc(100vh - 340px); overflow: auto; white-space: pre; font-family: monospace; border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 4px">
+@@ -55,6 +59,7 @@ import { onMounted, ref } from 'vue';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const logs = ref([]);
+diff --git a/src/views/mosSettings/sensors.vue b/src/views/mosSettings/sensors.vue
+index 7b041b1..2ff4b23 100644
+--- a/src/views/mosSettings/sensors.vue
++++ b/src/views/mosSettings/sensors.vue
+@@ -17,13 +17,15 @@
+           <v-card v-else class="pa-0" style="margin-bottom: 80px">
+             <v-row class="pa-4 pb-0">
+                 <v-col cols="12">
+-                    <v-text-field v-model="searchQuery"
+-                                :label="$t('search')"
+-                                prepend-inner-icon="mdi-magnify"
+-                                variant="outlined"
+-                                hide-details
+-                                single-line
+-                                clearable />
++                    <helpTip :text="$t('helpText.sensors.search')">
++                      <v-text-field v-model="searchQuery"
++                                  :label="$t('search')"
++                                  prepend-inner-icon="mdi-magnify"
++                                  variant="outlined"
++                                  hide-details
++                                  single-line
++                                  clearable />
++                    </helpTip>
+                 </v-col>
+             </v-row>
+             <v-card-text class="pa-0">
+@@ -103,42 +105,60 @@
+         <v-row>
+           <v-col cols="12" md="6">
+             <v-form>
+-                <v-text-field v-model="createSensorDialog.name" clearable>
+-                    <template #label>
+-                        <span>{{ $t('name') }} <span style="color: red" aria-hidden="true">*</span></span>
+-                    </template>
+-                </v-text-field>
+-                <v-select v-model="createSensorDialog.type" :items="sensorTypes" density="comfortable">
+-                    <template #label>
+-                        <span>{{ $t('type') }} <span style="color: red" aria-hidden="true">*</span></span>
+-                    </template>
+-                </v-select>
+-                <v-select v-model="createSensorDialog.subtype" :items="sensorSubtypes" density="comfortable">
+-                <template #label>
+-                        <span>{{ $t('subtype') }} <span style="color: red" aria-hidden="true">*</span></span>
+-                    </template>
+-                </v-select>
+-                <v-autocomplete v-model="createSensorDialog.source"
+-                                :items="unmappedOptions"
+-                                item-title="title"
+-                                item-value="value"
+-                                density="comfortable"
+-                                hide-details="auto"
+-                                clearable
+-                                :loading="unmappedLoading">
+-                    <template #label>
+-                        <span>{{ $t('source') }} <span style="color: red" aria-hidden="true">*</span></span>
+-                    </template>
+-                </v-autocomplete>
+-                <v-text-field v-model="createSensorDialog.unit" clearable class="mt-4">
+-                    <template #label>
+-                        <span>{{ $t('unit') }} <span style="color: red" aria-hidden="true">*</span></span>
+-                    </template>
+-                </v-text-field>
+-                <v-text-field v-model="createSensorDialog.multiplier" :label="$t('multiplier')" clearable />
+-                <v-text-field v-model="createSensorDialog.divisor" :label="$t('divisor')" clearable />
+-                <v-text-field v-model="createSensorDialog.manufacturer" :label="$t('manufacturer')" clearable />
+-                <v-text-field v-model="createSensorDialog.model" :label="$t('model')" clearable />
++                <helpTip :text="$t('helpText.sensors.name')">
++                  <v-text-field v-model="createSensorDialog.name" clearable>
++                      <template #label>
++                          <span>{{ $t('name') }} <span style="color: red" aria-hidden="true">*</span></span>
++                      </template>
++                  </v-text-field>
++                </helpTip>
++                <helpTip :text="$t('helpText.sensors.type')">
++                  <v-select v-model="createSensorDialog.type" :items="sensorTypes" density="comfortable">
++                      <template #label>
++                          <span>{{ $t('type') }} <span style="color: red" aria-hidden="true">*</span></span>
++                      </template>
++                  </v-select>
++                </helpTip>
++                <helpTip :text="$t('helpText.sensors.subtype')">
++                  <v-select v-model="createSensorDialog.subtype" :items="sensorSubtypes" density="comfortable">
++                  <template #label>
++                          <span>{{ $t('subtype') }} <span style="color: red" aria-hidden="true">*</span></span>
++                      </template>
++                  </v-select>
++                </helpTip>
++                <helpTip :text="$t('helpText.sensors.source')">
++                  <v-autocomplete v-model="createSensorDialog.source"
++                                  :items="unmappedOptions"
++                                  item-title="title"
++                                  item-value="value"
++                                  density="comfortable"
++                                  hide-details="auto"
++                                  clearable
++                                  :loading="unmappedLoading">
++                      <template #label>
++                          <span>{{ $t('source') }} <span style="color: red" aria-hidden="true">*</span></span>
++                      </template>
++                  </v-autocomplete>
++                </helpTip>
++                <helpTip :text="$t('helpText.sensors.unit')">
++                  <v-text-field v-model="createSensorDialog.unit" clearable class="mt-4">
++                      <template #label>
++                          <span>{{ $t('unit') }} <span style="color: red" aria-hidden="true">*</span></span>
++                      </template>
++                  </v-text-field>
++                </helpTip>
++                <helpTip :text="$t('helpText.sensors.multiplier')">
++                  <v-text-field v-model="createSensorDialog.multiplier" :label="$t('multiplier')" clearable />
++                </helpTip>
++                <helpTip :text="$t('helpText.sensors.divisor')">
++                  <v-text-field v-model="createSensorDialog.divisor" :label="$t('divisor')" clearable />
++                </helpTip>
++                <helpTip :text="$t('helpText.sensors.manufacturer')">
++                  <v-text-field v-model="createSensorDialog.manufacturer" :label="$t('manufacturer')" clearable />
++                </helpTip>
++                <helpTip :text="$t('helpText.sensors.model')">
++                  <v-text-field v-model="createSensorDialog.model" :label="$t('model')" clearable />
++                </helpTip>
+                 <div class="text-caption text-medium-emphasis">
+                     <small><span style="color: red" aria-hidden="true">*</span> {{ $t('required') }}</small>
+                 </div>
+@@ -148,14 +168,16 @@
+             <div class="text-caption text-medium-emphasis mb-2">
+               <strong>{{ $t('unmapped sensors') }}</strong>
+             </div>
+-            <v-textarea
+-              :model-value="unmappedRawJSON"
+-              readonly
+-              variant="outlined"
+-              rows="25"
+-              style="font-family: monospace; font-size: 12px;"
+-              no-resize
+-            />
++            <helpTip :text="$t('helpText.sensors.raw')">
++              <v-textarea
++                :model-value="unmappedRawJSON"
++                readonly
++                variant="outlined"
++                rows="25"
++                style="font-family: monospace; font-size: 12px;"
++                no-resize
++              />
++            </helpTip>
+           </v-col>
+         </v-row>
+       </v-card-text>
+@@ -175,42 +197,60 @@
+         <v-row>
+           <v-col cols="12" md="6">
+             <v-form>
+-                <v-text-field v-model="editSensorDialog.name" clearable>
+-                    <template #label>
+-                        <span>{{ $t('name') }} <span style="color: red" aria-hidden="true">*</span></span>
+-                    </template>
+-                </v-text-field>
+-                <v-select v-model="editSensorDialog.type" :items="sensorTypes" density="comfortable">
+-                    <template #label>
+-                        <span>{{ $t('type') }} <span style="color: red" aria-hidden="true">*</span></span>
+-                    </template>
+-                </v-select>
+-                <v-select v-model="editSensorDialog.subtype" :items="sensorSubtypes" density="comfortable">
+-                <template #label>
+-                        <span>{{ $t('subtype') }} <span style="color: red" aria-hidden="true">*</span></span>
+-                    </template>
+-                </v-select>
+-                <v-autocomplete v-model="editSensorDialog.source"
+-                                :items="unmappedOptions"
+-                                item-title="title"
+-                                item-value="value"
+-                                density="comfortable"
+-                                hide-details="auto"
+-                                clearable
+-                                :loading="unmappedLoading">
+-                    <template #label>
+-                        <span>{{ $t('source') }} <span style="color: red" aria-hidden="true">*</span></span>
+-                    </template>
+-                </v-autocomplete>
+-                <v-text-field v-model="editSensorDialog.unit" clearable class="mt-4">
+-                    <template #label>
+-                        <span>{{ $t('unit') }} <span style="color: red" aria-hidden="true">*</span></span>
+-                    </template>
+-                </v-text-field>
+-                <v-text-field v-model="editSensorDialog.multiplier" :label="$t('multiplier')" clearable />
+-                <v-text-field v-model="editSensorDialog.divisor" :label="$t('divisor')" clearable />
+-                <v-text-field v-model="editSensorDialog.manufacturer" :label="$t('manufacturer')" clearable />
+-                <v-text-field v-model="editSensorDialog.model" :label="$t('model')" clearable />
++                <helpTip :text="$t('helpText.sensors.name')">
++                  <v-text-field v-model="editSensorDialog.name" clearable>
++                      <template #label>
++                          <span>{{ $t('name') }} <span style="color: red" aria-hidden="true">*</span></span>
++                      </template>
++                  </v-text-field>
++                </helpTip>
++                <helpTip :text="$t('helpText.sensors.type')">
++                  <v-select v-model="editSensorDialog.type" :items="sensorTypes" density="comfortable">
++                      <template #label>
++                          <span>{{ $t('type') }} <span style="color: red" aria-hidden="true">*</span></span>
++                      </template>
++                  </v-select>
++                </helpTip>
++                <helpTip :text="$t('helpText.sensors.subtype')">
++                  <v-select v-model="editSensorDialog.subtype" :items="sensorSubtypes" density="comfortable">
++                  <template #label>
++                          <span>{{ $t('subtype') }} <span style="color: red" aria-hidden="true">*</span></span>
++                      </template>
++                  </v-select>
++                </helpTip>
++                <helpTip :text="$t('helpText.sensors.source')">
++                  <v-autocomplete v-model="editSensorDialog.source"
++                                  :items="unmappedOptions"
++                                  item-title="title"
++                                  item-value="value"
++                                  density="comfortable"
++                                  hide-details="auto"
++                                  clearable
++                                  :loading="unmappedLoading">
++                      <template #label>
++                          <span>{{ $t('source') }} <span style="color: red" aria-hidden="true">*</span></span>
++                      </template>
++                  </v-autocomplete>
++                </helpTip>
++                <helpTip :text="$t('helpText.sensors.unit')">
++                  <v-text-field v-model="editSensorDialog.unit" clearable class="mt-4">
++                      <template #label>
++                          <span>{{ $t('unit') }} <span style="color: red" aria-hidden="true">*</span></span>
++                      </template>
++                  </v-text-field>
++                </helpTip>
++                <helpTip :text="$t('helpText.sensors.multiplier')">
++                  <v-text-field v-model="editSensorDialog.multiplier" :label="$t('multiplier')" clearable />
++                </helpTip>
++                <helpTip :text="$t('helpText.sensors.divisor')">
++                  <v-text-field v-model="editSensorDialog.divisor" :label="$t('divisor')" clearable />
++                </helpTip>
++                <helpTip :text="$t('helpText.sensors.manufacturer')">
++                  <v-text-field v-model="editSensorDialog.manufacturer" :label="$t('manufacturer')" clearable />
++                </helpTip>
++                <helpTip :text="$t('helpText.sensors.model')">
++                  <v-text-field v-model="editSensorDialog.model" :label="$t('model')" clearable />
++                </helpTip>
+                 <div class="text-caption text-medium-emphasis">
+                     <small><span style="color: red" aria-hidden="true">*</span> {{ $t('required') }}</small>
+                 </div>
+@@ -220,14 +260,16 @@
+             <div class="text-caption text-medium-emphasis mb-2">
+               <strong>{{ $t('unmapped sensors') }}</strong>
+             </div>
+-            <v-textarea
+-              :model-value="unmappedRawJSON"
+-              readonly
+-              variant="outlined"
+-              rows="20"
+-              style="font-family: monospace; font-size: 12px;"
+-              no-resize
+-            />
++            <helpTip :text="$t('helpText.sensors.raw')">
++              <v-textarea
++                :model-value="unmappedRawJSON"
++                readonly
++                variant="outlined"
++                rows="20"
++                style="font-family: monospace; font-size: 12px;"
++                no-resize
++              />
++            </helpTip>
+           </v-col>
+         </v-row>
+       </v-card-text>
+@@ -245,15 +287,16 @@
+       <v-card-title>{{ $t('edit view') }}</v-card-title>
+       <v-card-text>
+         <v-form>
+-            <v-checkbox v-model="viewSettings.index" :label="$t('index')" hide-details />
+-            <v-checkbox v-model="viewSettings.name" :label="$t('name')" disabled hide-details />
+-            <v-checkbox v-model="viewSettings.type" :label="$t('type')" hide-details />
+-            <v-checkbox v-model="viewSettings.subtype" :label="$t('subtype')" hide-details />
+-            <v-checkbox v-model="viewSettings.manufacturer" :label="$t('manufacturer')" hide-details />
+-            <v-checkbox v-model="viewSettings.model" :label="$t('model')" hide-details />
+-            <v-checkbox v-model="viewSettings.value" :label="$t('value')" hide-details />
+-            <v-checkbox v-model="viewSettings.unit" :label="$t('unit')" hide-details />
+-            <v-checkbox v-model="viewSettings.actions" :label="$t('actions')" disabled hide-details />
++            <p class="text-medium-emphasis">{{ $t('helpText.sensors.columns') }}</p>
++            <v-checkbox data-help="header" v-model="viewSettings.index" :label="$t('index')" hide-details />
++            <v-checkbox data-help="header" v-model="viewSettings.name" :label="$t('name')" disabled hide-details />
++            <v-checkbox data-help="header" v-model="viewSettings.type" :label="$t('type')" hide-details />
++            <v-checkbox data-help="header" v-model="viewSettings.subtype" :label="$t('subtype')" hide-details />
++            <v-checkbox data-help="header" v-model="viewSettings.manufacturer" :label="$t('manufacturer')" hide-details />
++            <v-checkbox data-help="header" v-model="viewSettings.model" :label="$t('model')" hide-details />
++            <v-checkbox data-help="header" v-model="viewSettings.value" :label="$t('value')" hide-details />
++            <v-checkbox data-help="header" v-model="viewSettings.unit" :label="$t('unit')" hide-details />
++            <v-checkbox data-help="header" v-model="viewSettings.actions" :label="$t('actions')" disabled hide-details />
+         </v-form>
+       </v-card-text>
+       <v-divider />
+@@ -271,6 +314,7 @@ import { onMounted, ref, computed } from 'vue';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const { overlay } = useOverlay();

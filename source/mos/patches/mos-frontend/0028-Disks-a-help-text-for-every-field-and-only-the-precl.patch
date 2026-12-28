@@ -1,0 +1,171 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:37:04 +0200
+Subject: [PATCH] Disks: a help text for every field, and only the preclear
+ algorithms the API accepts
+
+Says what format, wipe and preclear destroy. The algorithm "one" was offered and the API refuses it; ff, which it
+has, is offered. The wipe switch is red as on the pools page.
+---
+ src/locales/en.json | 15 +++++++++
+ src/views/disks.vue | 77 ++++++++++++++++++++++++++++++---------------
+ 2 files changed, 66 insertions(+), 26 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index d0f3515..e9dab9d 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -241,6 +241,21 @@
+       "compression": "How hard the backup is compressed (xz), 0 to 9. Higher gives a smaller file and takes longer; 7 to 9 need 12 GB of RAM or more.",
+       "restore_name": "The container to restore into. A new name makes a new container. An existing name is deleted first, with all its snapshots, and replaced by the backup.",
+       "clone_name": "The name of the new container made from this snapshot. It must not exist yet; the original stays as it is."
++    },
++    "disks": {
++      "filesystem": "The file system written on the disk. Everything on the disk is lost. xfs and ext4 are plain and robust; btrfs adds checksums and snapshots; zfs and bcachefs are for their own kind of pool.",
++      "partition": "Makes a partition table with one partition and formats that. On by default. Off: the file system takes the whole disk, which some systems do not expect.",
++      "wipe": "Erases the signatures of old file systems and partition tables first, so that nothing mistakes the disk for what it was. It does not overwrite the data itself; use preclear for that.",
++      "preclear": "Writes over the whole disk before formatting. All data is destroyed. It takes many hours on a large disk, and is used to test a new disk or erase an old one.",
++      "preclear_algorithm": "What is written. zero: zeros, the usual choice. ff: all bits set. random: random data, slower. one-zero: all bits set and then zeros, needs 2 or 4 passes.",
++      "preclear_wipes": "How many times the whole disk is written, 1 to 4. Each pass takes about as long again. One is enough to test a disk.",
++      "preclear_readcheck": "Reads the whole disk back afterwards and reports bad sectors. Only with zero or one-zero. Takes about as long as one more pass.",
++      "preclear_log": "Writes the progress and result to a file in /var/log/preclear, named after the disk.",
++      "temp_warning": "A notification is sent when this drive reaches this temperature. Usual defaults: 45 for hard disks, 55 for SSDs, 65 for NVMe.",
++      "temp_critical": "An urgent notification is sent at this temperature; check the cooling then. Usual defaults: 55 for hard disks, 70 for SSDs, 80 for NVMe. The drive is not stopped.",
++      "attributes": "SMART counters that send a notification when they rise. 5, 187 and 198 count damaged sectors: copy the data and plan to replace the drive. 199 counts transfer errors, often a bad cable.",
++      "cooldown": "In seconds: how long after a notice about a counter the next one is held back. Drives are read about every 30 minutes, so only more than 1800 changes anything. Default 150; 0 also means 150.",
++      "description": "A note about this disk, for example where it sits in the case. It is shown in the disk list and changes nothing on the disk."
+     }
+   },
+   "mos slogan": "Your private NAS",
+diff --git a/src/views/disks.vue b/src/views/disks.vue
+index 1193e68..8573d08 100644
+--- a/src/views/disks.vue
++++ b/src/views/disks.vue
+@@ -161,15 +161,31 @@
+     <v-card class="pa-0" :title="$t('confirm format')" prepend-icon="mdi-broom">
+       <v-card-text style="overflow: auto">
+         {{ $t('are you sure you want to format this disk?') }}
+-        <v-select v-model="formatDialog.filesystem" :items="filesystems" :label="$t('filesystem')" density="comfortable" :rules="[(v) => !!v || $t('filesystem is required')]" class="pt-4" />
+-        <v-switch v-model="formatDialog.partition" :label="$t('create partition')" inset hide-details density="compact" color="green" />
+-        <v-switch v-model="formatDialog.wipeExisting" :label="$t('wipe existing data')" inset hide-details density="compact" color="green" />
+-        <v-switch v-model="formatDialog.preClearEnabled" :label="$t('preclear')" inset density="compact" color="green" />
++        <helpTip :text="$t('pageHelp.disks.filesystem')">
++          <v-select v-model="formatDialog.filesystem" :items="filesystems" :label="$t('filesystem')" density="comfortable" :rules="[(v) => !!v || $t('filesystem is required')]" class="pt-4" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.disks.partition')" inline>
++          <v-switch v-model="formatDialog.partition" :label="$t('create partition')" inset hide-details density="compact" color="green" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.disks.wipe')" inline>
++          <v-switch v-model="formatDialog.wipeExisting" :label="$t('wipe existing data')" inset hide-details density="compact" color="red" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.disks.preclear')" inline>
++          <v-switch v-model="formatDialog.preClearEnabled" :label="$t('preclear')" inset density="compact" color="green" />
++        </helpTip>
+         <template v-if="formatDialog.preClearEnabled">
+-          <v-select v-model="formatDialog.preClear.algorithm" :items="formatAlgorithms" :label="$t('preclear algorithm')" density="comfortable" />
+-          <v-text-field v-model.number="formatDialog.preClear.wipes" :label="$t('number of wipes')" type="number" min="1" density="comfortable" />
+-          <v-switch v-model="formatDialog.preClear.readCheck" :label="$t('read check after wipe')" inset hide-details density="compact" color="green" />
+-          <v-switch v-model="formatDialog.preClear.log" :label="$t('log preclear output')" inset hide-details density="compact" color="green" />
++          <helpTip :text="$t('pageHelp.disks.preclear_algorithm')">
++            <v-select v-model="formatDialog.preClear.algorithm" :items="formatAlgorithms" :label="$t('preclear algorithm')" density="comfortable" />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.disks.preclear_wipes')">
++            <v-text-field v-model.number="formatDialog.preClear.wipes" :label="$t('number of wipes')" type="number" min="1" density="comfortable" />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.disks.preclear_readcheck')" inline>
++            <v-switch v-model="formatDialog.preClear.readCheck" :label="$t('read check after wipe')" inset hide-details density="compact" color="green" />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.disks.preclear_log')" inline>
++            <v-switch v-model="formatDialog.preClear.log" :label="$t('log preclear output')" inset hide-details density="compact" color="green" />
++          </helpTip>
+         </template>
+       </v-card-text>
+       <v-divider />
+@@ -240,38 +256,44 @@
+             <v-chip color="orange" size="small">{{ $t('warning') }}</v-chip>
+           </div>
+           <v-divider class="my-4" />
+-          <span class="text-title-medium font-weight-medium">{{ $t('monitoring config') }}</span>
++          <span class="text-title-medium font-weight-medium">{{ $t('monitoring config') }}</span> <helpTip :text="$t('pageHelp.disks.attributes')" />
+           <v-row class="pt-4">
+             <v-col cols="12" md="6">
+-              <v-text-field v-model.number="smartDialog.smartDiskConfig.temperatureWarning" :label="$t('temperature warning')" type="number" density="compact" hide-details="auto" suffix="°C" />
++              <helpTip :text="$t('pageHelp.disks.temp_warning')">
++                <v-text-field v-model.number="smartDialog.smartDiskConfig.temperatureWarning" :label="$t('temperature warning')" type="number" density="compact" hide-details="auto" suffix="°C" />
++              </helpTip>
+             </v-col>
+             <v-col cols="12" md="6">
+-              <v-text-field v-model.number="smartDialog.smartDiskConfig.temperatureCritical" :label="$t('temperature critical')" type="number" density="compact" hide-details="auto" suffix="°C" />
++              <helpTip :text="$t('pageHelp.disks.temp_critical')">
++                <v-text-field v-model.number="smartDialog.smartDiskConfig.temperatureCritical" :label="$t('temperature critical')" type="number" density="compact" hide-details="auto" suffix="°C" />
++              </helpTip>
+             </v-col>
+           </v-row>
+           <v-row class="pt-0 mt-4 ga-1">
+             <v-col cols="12" sm="6">
+-              <v-checkbox v-model="smartDialog.smartDiskConfig.monitoredAttributes" :value="5" label="5 - Reallocated Sectors" density="compact" hide-details />
++              <v-checkbox data-help="header" v-model="smartDialog.smartDiskConfig.monitoredAttributes" :value="5" label="5 - Reallocated Sectors" density="compact" hide-details />
+             </v-col>
+             <v-col cols="12" sm="6">
+-              <v-checkbox v-model="smartDialog.smartDiskConfig.monitoredAttributes" :value="187" label="187 - Reported Uncorrectable Errors" density="compact" hide-details />
++              <v-checkbox data-help="header" v-model="smartDialog.smartDiskConfig.monitoredAttributes" :value="187" label="187 - Reported Uncorrectable Errors" density="compact" hide-details />
+             </v-col>
+             <v-col cols="12" sm="6">
+-              <v-checkbox v-model="smartDialog.smartDiskConfig.monitoredAttributes" :value="198" label="198 - Offline Uncorrectable Sectors" density="compact" hide-details />
++              <v-checkbox data-help="header" v-model="smartDialog.smartDiskConfig.monitoredAttributes" :value="198" label="198 - Offline Uncorrectable Sectors" density="compact" hide-details />
+             </v-col>
+             <v-col cols="12" sm="6">
+-              <v-checkbox v-model="smartDialog.smartDiskConfig.monitoredAttributes" :value="199" label="199 - UDMA CRC Errors" density="compact" hide-details />
++              <v-checkbox data-help="header" v-model="smartDialog.smartDiskConfig.monitoredAttributes" :value="199" label="199 - UDMA CRC Errors" density="compact" hide-details />
+             </v-col>
+           </v-row>
+-          <v-text-field
+-            v-model.number="smartDialog.smartDiskConfig.attributeNotificationCooldown"
+-            :label="$t('attribute notification cooldown')"
+-            type="number"
+-            min="0"
+-            density="compact"
+-            hide-details="auto"
+-            class="mt-4"
+-          />
++          <helpTip :text="$t('pageHelp.disks.cooldown')">
++            <v-text-field
++              v-model.number="smartDialog.smartDiskConfig.attributeNotificationCooldown"
++              :label="$t('attribute notification cooldown')"
++              type="number"
++              min="0"
++              density="compact"
++              hide-details="auto"
++              class="mt-4"
++            />
++          </helpTip>
+           <div v-if="smartDialog.smartInfos.attributes?.length" class="mt-4">
+             <strong>{{ $t('attributes') }}:</strong>
+             <v-table density="compact" class="mt-2">
+@@ -332,7 +354,9 @@
+   <v-dialog v-model="descriptionDialog.value" max-width="600" persistent fullscreen-mobile>
+     <v-card :title="t('description') + ' ' + descriptionDialog.disk.device" prepend-icon="mdi-card-text">
+       <v-card-text style="overflow: auto" class="pt-2">
+-        <v-text-field v-model="descriptionDialog.disk.description" :label="t('description')" hide-details="auto"></v-text-field>
++        <helpTip :text="$t('pageHelp.disks.description')">
++          <v-text-field v-model="descriptionDialog.disk.description" :label="t('description')" hide-details="auto"></v-text-field>
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+@@ -376,13 +400,14 @@ import { ref, onMounted, reactive } from 'vue';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const disks = ref([]);
+ const { t } = useI18n();
+ const { overlay } = useOverlay();
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const disksLoaded = ref(false);
+-const formatAlgorithms = ['zero', 'one-zero', 'random', 'one'];
++const formatAlgorithms = ['zero', 'one-zero', 'random', 'ff'];
+ const formatDialog = reactive({
+   value: false,
+   disk: null,

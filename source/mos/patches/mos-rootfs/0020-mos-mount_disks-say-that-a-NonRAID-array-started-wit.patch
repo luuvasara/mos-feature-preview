@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 21:05:39 +0200
+Subject: [PATCH] mos-mount_disks: say that a NonRAID array started without a
+ disk
+
+With enough parity the array starts although a disk is gone, and nothing at boot said so. One notification
+names the slots and ids the superblock has and that were not found.
+---
+ rootfs_files/usr/local/bin/mos-mount_disks | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/rootfs_files/usr/local/bin/mos-mount_disks b/rootfs_files/usr/local/bin/mos-mount_disks
+index 8952b72..81d3b54 100644
+--- a/rootfs_files/usr/local/bin/mos-mount_disks
++++ b/rootfs_files/usr/local/bin/mos-mount_disks
+@@ -434,6 +434,9 @@ do
+     # Imported arrays bring their own disk ids (array_id), the disks are found by device_id
+     NONRAID_IMPORTED=$(echo "$POOL_JSON" | jq -r '[.data_devices[]?, .parity_devices[]?] | any(.array_id)')
+ 
++    # Disks the superblock names and that are not here, to say so once the array runs
++    NOT_FOUND=""
++
+     # Loop through parity disks
+     PARITY_COUNT=0
+     PARITY_DEVS=""
+@@ -445,6 +448,11 @@ do
+       if [ -z "$ID" ] ; then
+         # The superblock of an imported array can list an empty slot as disabled, the driver has to count it
+         [ "$NONRAID_IMPORTED" = "true" ] && echo "import $parity" > /proc/nmdcmd
++        # A start without a disk takes its id out of the superblock, pools.json still has it
++        if [ "$(grep "diskState\.$parity=" <<< "$NONRAID_STAT" | cut -d '=' -f2)" != "0" ] ; then
++          ID=$(echo "$POOL_JSON" | jq -r --arg slot "$(( parity == 0 ? 1 : 2 ))" '.parity_devices[]? | select((.slot | tostring) == $slot) | .device_id // .id // empty')
++          [ -n "$ID" ] && NOT_FOUND="$NOT_FOUND, parity$(( parity == 0 ? 1 : 2 )) ($ID)"
++        fi
+         continue
+       fi
+       ((PARITY_COUNT++))
+@@ -464,6 +472,7 @@ do
+         echo "import $parity $DEV_PATH 0 $SIZE 0 $ID" > /proc/nmdcmd
+       else
+         echo "import $parity '' 0 0 0 ''" > /proc/nmdcmd
++        NOT_FOUND="$NOT_FOUND, parity$(( parity == 0 ? 1 : 2 )) ($ID)"
+       fi
+     done
+ 
+@@ -481,6 +490,10 @@ do
+         elif [ "${STATE:-0}" != "0" ] ; then
+           echo "import $disk '' 0 0 0 ''" > /proc/nmdcmd
+         fi
++        if [ "${STATE:-0}" != "0" ] ; then
++          ID=$(echo "$POOL_JSON" | jq -r --arg slot "$disk" '.data_devices[]? | select((.slot | tostring) == $slot) | .device_id // .id // empty')
++          [ -n "$ID" ] && NOT_FOUND="$NOT_FOUND, disk$disk ($ID)"
++        fi
+         continue
+       fi
+       # Members of an imported array have another id in the superblock than on the disk
+@@ -525,6 +538,7 @@ do
+         echo "import $disk $DEV_PATH 0 $SIZE 0 $UUID" > /proc/nmdcmd
+       else
+         echo "import $disk '' 0 0 0 ''" > /proc/nmdcmd
++        NOT_FOUND="$NOT_FOUND, disk$disk (${DEVICE_ID:-$UUID})"
+       fi
+     done
+ 
+@@ -602,6 +616,10 @@ do
+         fi
+       done
+     fi
++    # A start without a disk succeeds and looks like any other: say it
++    if [ -n "$NOT_FOUND" ] ; then
++      notify -t "nonraid" -m "Pool $POOL started without: ${NOT_FOUND#, }. Its files are there, but one failed disk less is covered now. To rebuild: connect the disk (or replace it on the Pools page), unmount the pool, mount it, then run a parity check with correction under NonRAID Operation." -p "alert"
++    fi
+     # Start parity check if enabled
+     if [ "$UNCLEAN_SHUTDOWN" == "true" ] ; then
+       UNCLEAN_CHECK=$(echo "$POOL_JSON" | jq -r '.config.unclean_check')

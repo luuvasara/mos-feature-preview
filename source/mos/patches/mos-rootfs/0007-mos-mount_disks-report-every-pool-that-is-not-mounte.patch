@@ -1,0 +1,85 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Sun, 27 Dec 2026 13:24:17 +0200
+Subject: [PATCH] mos-mount_disks: report every pool that is not mounted after
+ boot
+
+Several ways to skip a pool sent no notification, and those that did gave the pool name only. After the mount loop each pool with automount that is not mounted is reported once, with the devices that were not found. Mounting a single pool later works as before.
+---
+ rootfs_files/usr/local/bin/mos-mount_disks | 40 ++++++++++++++++++++++
+ 1 file changed, 40 insertions(+)
+
+diff --git a/rootfs_files/usr/local/bin/mos-mount_disks b/rootfs_files/usr/local/bin/mos-mount_disks
+index cd0800c..6458306 100644
+--- a/rootfs_files/usr/local/bin/mos-mount_disks
++++ b/rootfs_files/usr/local/bin/mos-mount_disks
+@@ -24,8 +24,15 @@ if [ "$ZRAM_RAMDISKS" == "true" ] ; then
+   ZRAM_RAMDISKS=$(echo "$ZRAM_JSON" | jq -r '.devices[] | select(.type == "ramdisk")')
+ fi
+ 
++# At boot every pool that is not mounted is reported once, after the loop
++AT_BOOT=false
++[ -z "$1" ] && AT_BOOT=true
++# NonRAID pools left stopped because a disk is missing, for the report at the end
++HELD_BACK=""
++
+ # Define Notification Automount failure
+ mount_failure_notify() {
++  [ "$AT_BOOT" == "true" ] && return
+   notify -t "Pools" -m "Automount from Pool $1 failed!" -p "alert"
+ }
+ 
+@@ -46,6 +53,19 @@ uuid_check() {
+   fi
+ }
+ 
++# List the devices of a pool that are not there
++missing_devices() {
++  echo "$1" | jq -r '(.data_devices[]? | . + {kind: "disk"}), (.parity_devices[]? | . + {kind: "parity"}) | [.kind + (.slot | tostring), .id // "", .device_id // "", .partuuid // ""] | join("|")' |
++  while IFS='|' read -r MEMBER_NAME MEMBER_ID MEMBER_DEVICE_ID MEMBER_PARTUUID
++  do
++    [ -n "$MEMBER_ID" ] && [ -n "$(uuid_check "$MEMBER_ID")" ] && continue
++    [ -n "$MEMBER_ID" ] && [ -e "/dev/disk/by-id/$MEMBER_ID" ] && continue
++    [ -n "$MEMBER_DEVICE_ID" ] && [ -e "/dev/disk/by-id/$MEMBER_DEVICE_ID" ] && continue
++    [ -n "$MEMBER_PARTUUID" ] && [ -e "/dev/disk/by-partuuid/$MEMBER_PARTUUID" ] && continue
++    echo "$MEMBER_NAME ($MEMBER_ID)"
++  done | paste -sd, - | sed 's/,/, /g'
++}
++
+ # Create pool directory and mergerfs mount when pool is mergerfs
+ create_pool_directory() {
+   if mountpoint -q "/mnt/$1" ; then
+@@ -520,6 +540,8 @@ do
+       fi
+     else
+       logger "Can't mount nonraid disks, nonraid status: $NONRAID_STATUS"
++      # A disk the superblock names is not there. A start would write it off, the user decides that
++      [ "$NONRAID_STATUS" = "DISABLE_DISK" ] && HELD_BACK="$HELD_BACK|$POOL|"
+       continue
+     fi
+ 
+@@ -730,6 +752,24 @@ do
+   unset POOL_JSON DISK_COUNT DISK_NO MOUNTS MERGERFS_OPTIONS MEMBERS MEMBER PARITY_COUNT POOL_ENCRYPTED ENCRYPTED_TEXT KEY EXIT_STATUS UNCLEAN_CHECK
+ done
+ 
++# Report every pool that had to be mounted at boot and is not
++if [ "$AT_BOOT" == "true" ] ; then
++  for POOL in $POOLS
++  do
++    POOL=$(echo "$POOL" | xargs)
++    POOL_JSON=$(echo "$POOLS_JSON" | jq --arg pool_name "$POOL" '. | select(.name == $pool_name)')
++    [ "$(echo "$POOL_JSON" | jq -r '.automount')" != "true" ] && continue
++    mountpoint -q "/mnt/$POOL" && continue
++    MISSING=$(missing_devices "$POOL_JSON")
++    if [ -n "$MISSING" ] && [[ "$HELD_BACK" == *"|$POOL|"* ]] ; then
++      # notify builds JSON without escaping: no double quotes or backslashes
++      notify -t "Pools" -m "Pool $POOL was not started. Missing: $MISSING. The files are intact. First choice: shut down, check cable and power, start again. Second: 'Mount' on the Pools page starts it without what is missing, which then has to be rebuilt, even if it comes back." -p "alert"
++      continue
++    fi
++    notify -t "Pools" -m "Automount from Pool $POOL failed!${MISSING:+ Not found: $MISSING}" -p "alert"
++  done
++fi
++
+ # Make sure to remove temporary LUKS files
+ if [ -d /tmp/luks ] ; then
+   rm -rf /tmp/luks

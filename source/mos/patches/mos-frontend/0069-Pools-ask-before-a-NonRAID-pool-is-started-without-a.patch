@@ -1,0 +1,208 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 22:16:16 +0200
+Subject: [PATCH] Pools: ask before a NonRAID pool is started without a disk
+
+Mount started the array with mount_missing without a word, which writes the missing disk off: a loose
+cable then cost a rebuild. The dialog names the disks and both choices; an encrypted pool sends
+mount_missing too, after the same yes.
+---
+ src/locales/de.json    |  4 ++++
+ src/locales/en.json    |  4 ++++
+ src/locales/es.json    |  4 ++++
+ src/locales/fr.json    |  4 ++++
+ src/locales/vi.json    |  4 ++++
+ src/locales/zh-TW.json |  4 ++++
+ src/locales/zh.json    |  4 ++++
+ src/views/pools.vue    | 44 +++++++++++++++++++++++++++++++++++++-----
+ 8 files changed, 67 insertions(+), 5 deletions(-)
+
+diff --git a/src/locales/de.json b/src/locales/de.json
+index 2937071..674e9e6 100644
+--- a/src/locales/de.json
++++ b/src/locales/de.json
+@@ -453,6 +453,10 @@
+   "encrypt": "Verschlüsseln",
+   "passphrase": "Passphrase",
+   "unmount pool": "Pool aushängen",
++  "mount without disk title": "Ohne Platte starten?",
++  "mount without disk text": "Nicht vorhanden: {disks}. Ihre Dateien sind unversehrt. Liegt es an einem Kabel oder am Strom, dann abbrechen, herunterfahren, prüfen und neu starten: dann muss nichts wiederhergestellt werden.",
++  "mount without disk rebuild": "Wird jetzt eingehängt, startet der Pool ohne sie. Sie muss dann wiederhergestellt werden, auch wenn sie zurückkommt: den Pool einhängen und unter „NonRAID Operation“ eine Paritätsprüfung mit Korrektur starten.",
++  "mount without disk": "ohne sie einhängen",
+   "mount pool": "Pool einhängen",
+   "pool could not be unmounted": "Pool konnte nicht aushängt werden",
+   "pool unmounted successfully": "Pool erfolgreich ausgehängt",
+diff --git a/src/locales/en.json b/src/locales/en.json
+index d179cd5..d12193c 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -757,6 +757,10 @@
+   "encrypt": "Encrypt",
+   "passphrase": "Passphrase",
+   "unmount pool": "Unmount Pool",
++  "mount without disk title": "Start without a disk?",
++  "mount without disk text": "Not there: {disks}. Your files are intact. If a cable or the power is the cause, cancel, shut down, check it and start again: then nothing has to be rebuilt.",
++  "mount without disk rebuild": "Mounting now starts the pool without it. It then has to be rebuilt, even if it comes back: mount the pool and run a parity check with correction under NonRAID Operation.",
++  "mount without disk": "mount without it",
+   "mount pool": "Mount Pool",
+   "pool could not be unmounted": "Pool could not be unmounted",
+   "pool unmounted successfully": "Pool unmounted successfully",
+diff --git a/src/locales/es.json b/src/locales/es.json
+index c2055da..5b7051e 100644
+--- a/src/locales/es.json
++++ b/src/locales/es.json
+@@ -504,6 +504,10 @@
+   "encrypt": "Cifrar",
+   "passphrase": "Frase de contraseña",
+   "unmount pool": "Desmontar pool",
++  "mount without disk title": "¿Iniciar sin un disco?",
++  "mount without disk text": "No está: {disks}. Tus archivos están intactos. Si la causa es un cable o la alimentación, cancela, apaga, compruébalo y vuelve a arrancar: así no hay que reconstruir nada.",
++  "mount without disk rebuild": "Si montas ahora, el grupo se inicia sin él. Después hay que reconstruirlo, aunque vuelva: monta el grupo y ejecuta una comprobación de paridad con corrección en «Operación NonRAID».",
++  "mount without disk": "montar sin él",
+   "mount pool": "Montar pool",
+   "pool could not be unmounted": "No se pudo desmontar el pool",
+   "pool unmounted successfully": "Pool desmontado correctamente",
+diff --git a/src/locales/fr.json b/src/locales/fr.json
+index ab1d9dc..c5dbf9a 100644
+--- a/src/locales/fr.json
++++ b/src/locales/fr.json
+@@ -488,6 +488,10 @@
+   "encrypt": "Chiffrer",
+   "passphrase": "Phrase de passe",
+   "unmount pool": "Démonter le pool",
++  "mount without disk title": "Démarrer sans disque ?",
++  "mount without disk text": "Absent : {disks}. Vos fichiers sont intacts. Si un câble ou l'alimentation est en cause, annulez, éteignez, vérifiez et redémarrez : rien ne sera alors à reconstruire.",
++  "mount without disk rebuild": "Monter maintenant démarre le pool sans lui. Il faudra ensuite le reconstruire, même s'il revient : montez le pool et lancez une vérification de parité avec correction dans « Opération NonRAID ».",
++  "mount without disk": "monter sans lui",
+   "mount pool": "Monter le pool",
+   "pool could not be unmounted": "Impossible de démonter le pool",
+   "pool unmounted successfully": "Pool démonté avec succès",
+diff --git a/src/locales/vi.json b/src/locales/vi.json
+index 1498fd9..1c8e722 100644
+--- a/src/locales/vi.json
++++ b/src/locales/vi.json
+@@ -453,6 +453,10 @@
+   "encrypt": "Mã hoá",
+   "passphrase": "Passphrase",
+   "unmount pool": "Ngắt kết nối pool",
++  "mount without disk title": "Khởi động thiếu đĩa?",
++  "mount without disk text": "Không có: {disks}. Tệp của bạn vẫn nguyên vẹn. Nếu nguyên nhân là cáp hoặc nguồn điện, hãy hủy, tắt máy, kiểm tra rồi khởi động lại: khi đó không phải dựng lại gì.",
++  "mount without disk rebuild": "Gắn kết ngay sẽ khởi động pool không có đĩa này. Sau đó phải dựng lại đĩa, kể cả khi nó xuất hiện lại: gắn kết pool rồi chạy kiểm tra parity có sửa lỗi trong thao tác NonRAID.",
++  "mount without disk": "gắn kết không có đĩa này",
+   "mount pool": "Gắn kết pool",
+   "pool could not be unmounted": "Không thể ngắt kết nối pool",
+   "pool unmounted successfully": "Ngắt kết nối pool thành công",
+diff --git a/src/locales/zh-TW.json b/src/locales/zh-TW.json
+index b273517..3013282 100644
+--- a/src/locales/zh-TW.json
++++ b/src/locales/zh-TW.json
+@@ -509,6 +509,10 @@
+   "encrypt": "加密",
+   "passphrase": "加密密碼（Passphrase）",
+   "unmount pool": "卸載儲存池",
++  "mount without disk title": "缺少磁碟仍啟動？",
++  "mount without disk text": "找不到：{disks}。您的檔案完好無損。如果原因是線材或電源，請取消，關機檢查後重新啟動：這樣不需要重建任何內容。",
++  "mount without disk rebuild": "現在掛載會在缺少該磁碟的情況下啟動儲存池。之後即使它重新出現，也必須重建：掛載儲存池，然後在 NonRAID 操作中執行含修正的同位檢查。",
++  "mount without disk": "缺少它仍掛載",
+   "mount pool": "掛載儲存池",
+   "pool could not be unmounted": "無法卸載儲存池",
+   "pool unmounted successfully": "儲存池已卸載",
+diff --git a/src/locales/zh.json b/src/locales/zh.json
+index bd97111..45b8473 100644
+--- a/src/locales/zh.json
++++ b/src/locales/zh.json
+@@ -509,6 +509,10 @@
+   "encrypt": "加密",
+   "passphrase": "口令",
+   "unmount pool": "卸载存储池",
++  "mount without disk title": "缺盘启动？",
++  "mount without disk text": "未找到：{disks}。您的文件完好无损。如果原因是线缆或供电，请取消，关机检查后重新启动：这样无需重建任何内容。",
++  "mount without disk rebuild": "现在挂载会在缺少该磁盘的情况下启动存储池。之后即使它重新出现，也必须重建：挂载存储池，然后在 NonRAID 操作中运行带修正的奇偶校验。",
++  "mount without disk": "缺少它仍挂载",
+   "mount pool": "挂载存储池",
+   "pool could not be unmounted": "无法卸载存储池",
+   "pool unmounted successfully": "存储池已卸载",
+diff --git a/src/views/pools.vue b/src/views/pools.vue
+index ae245ef..969b627 100644
+--- a/src/views/pools.vue
++++ b/src/views/pools.vue
+@@ -64,7 +64,7 @@
+                     </v-btn>
+                   </template>
+                   <v-list density="compact">
+-                    <v-list-item v-if="!pool.status.mounted" @click="pool.config && pool.config.encrypted ? openPassphraseDialog(pool) : mountPool(pool)">
++                    <v-list-item v-if="!pool.status.mounted" @click="askMount(pool)">
+                       <template #prepend>
+                         <v-icon size="18">mdi-power-plug</v-icon>
+                       </template>
+@@ -703,6 +703,21 @@
+     </v-card>
+   </v-dialog>
+ 
++  <!-- A NonRAID pool with a disk that is not there: starting it writes the disk off, so that is asked first -->
++  <v-dialog v-model="missingMountDialog.value" max-width="600">
++    <v-card class="pa-0" :title="t('mount without disk title')" prepend-icon="mdi-harddisk-remove" style="max-height: 80vh; display: flex; flex-direction: column">
++      <v-card-text style="overflow: auto">
++        <p class="mb-3" style="overflow-wrap: anywhere">{{ $t('mount without disk text', { disks: missingMountDialog.disks }) }}</p>
++        <v-alert type="warning" variant="tonal" density="compact" :text="$t('mount without disk rebuild')" />
++      </v-card-text>
++      <v-divider />
++      <v-card-actions style="flex-shrink: 0">
++        <v-btn @click="missingMountDialog.value = false" color="onPrimary">{{ $t('cancel') }}</v-btn>
++        <v-btn @click="mountWithoutDisk()" color="red">{{ $t('mount without disk') }}</v-btn>
++      </v-card-actions>
++    </v-card>
++  </v-dialog>
++
+   <!-- Passphrase Dialog -->
+   <v-dialog v-model="passphraseDialog.value" max-width="600" persistent>
+     <v-card class="pa-0" :title="t('enter passphrase')" prepend-icon="mdi-key" style="max-height: 60vh; display: flex; flex-direction: column">
+@@ -2653,8 +2668,26 @@ const startRemoveMergerfsParityDevice = (device) => {
+     removeMergerfsParityDevicesDialog.unmount = true;
+   });
+ };
+-const openPassphraseDialog = (pool) => {
++// The list names no device for a member that is not there
++const missingMembers = (pool) => {
++  if (pool.type !== 'nonraid') return [];
++  const gone = (devices, kind) => (devices || []).filter((d) => !d.device).map((d) => `${kind}${d.slot} (${d.id})`);
++  return [...gone(pool.data_devices, 'disk'), ...gone(pool.parity_devices, 'parity')];
++};
++const missingMountDialog = reactive({ value: false, pool: null, disks: '' });
++const askMount = (pool) => {
++  const missing = missingMembers(pool);
++  if (missing.length) return Object.assign(missingMountDialog, { value: true, pool, disks: missing.join(', ') });
++  return startMount(pool, false);
++};
++const mountWithoutDisk = () => {
++  missingMountDialog.value = false;
++  return startMount(missingMountDialog.pool, true);
++};
++const startMount = (pool, withoutDisk) => (pool.config && pool.config.encrypted ? openPassphraseDialog(pool, withoutDisk) : mountPool(pool, withoutDisk));
++const openPassphraseDialog = (pool, withoutDisk) => {
+   passphraseDialog.value = true;
++  passphraseDialog.withoutDisk = withoutDisk;
+   passphraseDialog.pool = pool;
+   passphraseDialog.passphrase = '';
+ };
+@@ -3293,8 +3326,9 @@ const unmountPool = async (pool) => {
+   } catch {}
+ };
+ 
+-const mountPool = async (pool) => {
+-  const payload = pool.type === 'nonraid' ? { mount_missing: true } : {};
++const mountPool = async (pool, withoutDisk) => {
++  // Without the yes the API refuses a pool whose data disk went away since the list was read
++  const payload = withoutDisk ? { mount_missing: true } : {};
+   try {
+     await call(`/api/v1/pools/${pool.id}/mount`, {
+       method: 'POST',
+@@ -3311,7 +3345,7 @@ const mountPoolWithPassphrase = async (pool, passphrase) => {
+   try {
+     await call(`/api/v1/pools/${pool.id}/mount`, {
+       method: 'POST',
+-      body: { passphrase },
++      body: { passphrase, ...(passphraseDialog.withoutDisk && { mount_missing: true }) },
+       errorLabel: t('pool could not be mounted'),
+       successLabel: t('pool mounted successfully'),
+     });

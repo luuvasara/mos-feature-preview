@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 02:28:52 +0200
+Subject: [PATCH] Pools: replace pools.json in one step
+
+It was emptied and then written, so a reader (the boot scripts, a plugin,
+the API itself) could find an empty file, and a power cut could leave one.
+---
+ src/services/pools.service.js | 17 ++++++++++++++++-
+ 1 file changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/src/services/pools.service.js b/src/services/pools.service.js
+index 616c34c..7d61d2a 100755
+--- a/src/services/pools.service.js
++++ b/src/services/pools.service.js
+@@ -24,6 +24,7 @@ const DF_EXCLUDE_REMOTE = ['nfs', 'nfs3', 'nfs4', 'cifs', 'smb3', 'smbfs',
+ class PoolsService {
+   constructor(eventEmitter = null) {
+     this.poolsFile = '/boot/config/pools.json';
++    this._poolsWrites = 0;
+     this.mountBasePath = '/mnt';
+     this.mergerfsBasePath = '/var/mergerfs';
+     this.snapraidBasePath = '/var/snapraid';
+@@ -879,7 +880,21 @@ class PoolsService {
+       return this._normalizeDeviceFields(cleanPool);
+     });
+ 
+-    await fs.writeFile(this.poolsFile, JSON.stringify(cleanedPools, null, 2));
++    // Replaced in one step: a reader, or a power cut, never meets half a list
++    const tmpPath = `${this.poolsFile}.${process.pid}.${++this._poolsWrites}.tmp`;
++    try {
++      const file = await fs.open(tmpPath, 'w');
++      try {
++        await file.writeFile(JSON.stringify(cleanedPools, null, 2));
++        await file.sync();
++      } finally {
++        await file.close();
++      }
++      await fs.rename(tmpPath, this.poolsFile);
++    } catch (error) {
++      await fs.rm(tmpPath, { force: true });
++      throw error;
++    }
+ 
+     // Emit event for pool data changes
+     this._emitEvent('pools:updated', { pools: poolsData });

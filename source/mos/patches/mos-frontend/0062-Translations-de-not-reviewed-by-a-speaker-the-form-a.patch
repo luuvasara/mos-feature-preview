@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 13:11:35 +0200
+Subject: [PATCH] Translations (de, not reviewed by a speaker): the form and
+ apply bar strings
+
+---
+ src/locales/de.json | 63 ++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 62 insertions(+), 1 deletion(-)
+
+diff --git a/src/locales/de.json b/src/locales/de.json
+index 83a05b1..cc8c04e 100644
+--- a/src/locales/de.json
++++ b/src/locales/de.json
+@@ -1968,5 +1968,66 @@
+   "connection error": "Verbindungsfehler",
+   "items selected": "Elemente ausgewählt",
+   "frozen": "Eingefroren",
+-  "no vms found": "Keine VMs gefunden"
++  "no vms found": "Keine VMs gefunden",
++  "form": {
++    "back": "Zurück",
++    "sections": "Abschnitte",
++    "changed": "geändert",
++    "apply": "Anwenden",
++    "discard": "Verwerfen",
++    "apply_region": "Nicht angewendete Änderungen",
++    "one_change": "1 Änderung nicht angewendet:",
++    "changes": "{count} Änderungen nicht angewendet:",
++    "leave_title": "Ohne Anwenden verlassen?",
++    "stay": "Auf dieser Seite bleiben",
++    "leave": "Verlassen und verwerfen",
++    "ntp_servers": "NTP-Server",
++    "preset_kernel": "Kernel bei manuellen Updates",
++    "auto_kernel": "Kernel bei automatischen Updates",
++    "intro": {
++      "system": "Name, Tastatur und Uhr dieses Servers und was einen Neustart übersteht.",
++      "webui": "Wie du diese Seiten erreichst: Verschlüsselung, Ports und über welche Netzwerkverbindungen.",
++      "time": "Die Uhr des Servers, von Hand oder durch Zeitserver (NTP) gestellt.",
++      "updates": "Nach neuen Versionen suchen und was ein von dir gestartetes Update umfasst.",
++      "auto": "Updates nach Zeitplan installieren, ohne dein Zutun.",
++      "swap": "Eine Datei auf einem Pool, die einspringt, wenn der Arbeitsspeicher voll ist.",
++      "logs": "Protokolle liegen im Arbeitsspeicher und gehen bei einem Neustart verloren.",
++      "display": "Der am Server angeschlossene Bildschirm.",
++      "sounds": "Pieptöne aus dem Lautsprecher des Servers.",
++      "binfmt": "Programme ausführen, die für einen anderen Prozessor gebaut sind.",
++      "proxy": "Für Netze, die das Internet nur über einen Proxy erreichen. Sonst leer lassen.",
++      "checks": "Wann Laufwerke geprüft werden und wie oft du benachrichtigt wirst."
++    },
++    "effect": {
++      "webui": "Startet den Webserver neu: Diese Seite ist eventuell kurz nicht erreichbar oder zieht auf eine neue Adresse um.",
++      "certificates": "Erstellt neue Zertifikate: Browser fragen erneut, ob sie ihnen vertrauen sollen.",
++      "ntp": "Startet den Zeitdienst neu oder hält ihn an.",
++      "logs": "Ändert die Größe des Protokollordners im Arbeitsspeicher.",
++      "swap": "Richtet die Swap-Datei neu ein.",
++      "binfmt_off": "Das Abschalten von Binfmt wirkt erst nach einem Neustart.",
++      "smart": "Die Laufwerksüberwachung (smartd) liest ihre Einstellungen neu ein.",
++      "docker": "Beim Speichern wird Docker angehalten und neu gestartet: Laufende Container werden unterbrochen.",
++      "lxc": "Startet den LXC-Dienst neu: Laufende Container werden angehalten.",
++      "vm": "Startet den VM-Dienst neu: Laufende virtuelle Maschinen sind betroffen.",
++      "hub": "Schreibt die Update-Zeitpläne (Cron) neu.",
++      "rsync": "Startet den rsync-Dienst neu, falls er läuft.",
++      "network": "Startet, stoppt oder startet die geänderten Dienste neu; Verbindungen darüber werden unterbrochen.",
++      "nut": "Startet die USV-Dienste (NUT) neu: Die USV wird einen Moment lang nicht überwacht.",
++      "interfaces": "Anwenden startet das Netzwerk neu. Du musst innerhalb kurzer Zeit bestätigen, sonst kommen die alten Einstellungen zurück."
++    },
++    "checks": "Prüfungen und Meldungen",
++    "add_network": "Netzwerk hinzufügen",
++    "refresh_log": "Neu einlesen",
++    "general": "Allgemein",
++    "add_provider": "Anbieter hinzufügen",
++    "add_cron": "Cronjob hinzufügen",
++    "add_user": "Benutzer anlegen",
++    "add_zram": "ZRAM-Gerät hinzufügen",
++    "add_driver": "Treiber installieren",
++    "add_initiator": "Ziel hinzufügen",
++    "add_target": "Ziel hinzufügen",
++    "edit_view": "Ansicht bearbeiten",
++    "create_sensor": "Sensor erstellen",
++    "security": "Sicherheit"
++  }
+ }

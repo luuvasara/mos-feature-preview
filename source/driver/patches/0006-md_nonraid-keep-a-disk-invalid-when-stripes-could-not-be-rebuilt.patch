@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Sun, 27 Dec 2026 10:32:29 +0200
+Subject: [PATCH] md_nonraid: do not mark a disk valid when stripes could not
+ be rebuilt
+
+With more failed columns than parity covers (one parity: a read error on a
+second disk during a rebuild) handle_stripe() records a sync error and moves
+on, md_do_sync() still returns 0, and md_do_recovery() marks every invalid
+disk valid.  Keep such disks invalid and end the run with -EIO.  The mark is
+kept across a pause and resume of the same run.
+---
+ md_nonraid/6.18/md_unraid.c | 16 ++++++++++++++++
+ md_nonraid/6.18/md_unraid.h |  1 +
+ md_nonraid/6.18/unraid.c    |  1 +
+ 3 files changed, 18 insertions(+)
+
+diff --git a/md_nonraid/6.18/md_unraid.c b/md_nonraid/6.18/md_unraid.c
+index 173f6ed..40b77bc 100644
+--- a/md_nonraid/6.18/md_unraid.c
++++ b/md_nonraid/6.18/md_unraid.c
+@@ -1238,6 +1238,20 @@ static void md_do_recovery(mddev_t *mddev, unsigned long unused)
+ 	sb->sync_exit = md_do_sync(mddev);
+         sb->stime2 = get_seconds();
+ 
++	/* A stripe with more failed columns than parity can cover was skipped.  If a disk is
++	 * being rebuilt, it now holds wrong data there: leave it invalid and fail the run.
++	 */
++	if (sb->sync_exit == 0 && mddev->recovery_lost) {
++		int i;
++
++		for (i = 0; i < MD_SB_DISKS; i++) {
++			if (disk_enabled(&sb->disks[i]) && !disk_valid(&sb->disks[i])) {
++				printk("nmd: recovery thread: unreadable stripes, disk%d stays invalid\n", i);
++				sb->sync_exit = -EIO;
++			}
++		}
++	}
++
+ 	if (sb->sync_exit == 0) {
+                 int i;
+                         
+@@ -1631,6 +1645,8 @@ static int check_array(dev_t array_dev, char *option, unsigned long long offset)
+         }
+         else {
+ 		mddev->recovery_option = recovery_option;
++		/* kept across pause and resume: what one part of a run lost stays lost */
++		mddev->recovery_lost = 0;
+                 mddev->curr_resync = offset;
+                 mddev->sb.sync_errs = 0;
+         }
+diff --git a/md_nonraid/6.18/md_unraid.h b/md_nonraid/6.18/md_unraid.h
+index 508231e..6a1a6ff 100644
+--- a/md_nonraid/6.18/md_unraid.h
++++ b/md_nonraid/6.18/md_unraid.h
+@@ -246,6 +246,7 @@ typedef struct mddev_s {
+ 	struct mutex       	recovery_sem;
+ 	wait_queue_head_t	recovery_wait;
+ 	int                     recovery_option;
++	int                     recovery_lost;            /* this run met stripes it could not compute */
+ 	unsigned long long	recovery_running;         /* total sectors, or 0 if no recovery */
+ 	atomic_t		recovery_active;          /* sectors scheduled, but not written */
+         char                    recovery_action[128];
+diff --git a/md_nonraid/6.18/unraid.c b/md_nonraid/6.18/unraid.c
+index 6320d86..c232041 100644
+--- a/md_nonraid/6.18/unraid.c
++++ b/md_nonraid/6.18/unraid.c
+@@ -1470,6 +1470,7 @@ static void handle_stripe(struct stripe_head *sh)
+ 	if (test_bit(STRIPE_SYNCING, &sh->state) && !test_bit(STRIPE_CLEARING, &sh->state) && failed > 2) {
+                 /* fail sync */
+                 md_sync_error(conf->mddev, sh->sector, "multiple disk errors");
++                conf->mddev->recovery_lost = 1;
+                 set_bit(STRIPE_INSYNC, &sh->state);
+         }
+         else

@@ -1,0 +1,258 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 12:56:40 +0200
+Subject: [PATCH] Pools: what SnapRAID leaves out is a setting of the pool
+
+The list was fixed, written by two places, and left *.log and *.bak out of the
+parity, so a deleted file of that kind could not be restored. New pools protect
+them. The list is pool.config.snapraid_exclude: GET /pools/{id}/config shows it,
+PATCH changes it and writes the SnapRAID configuration, where one function
+writes it now. Line breaks and patterns that leave everything out are refused.
+Pools that exist keep the old list until it is changed, and the answer says so.
+---
+ src/services/pools.service.js          | 118 ++++++-------------------
+ src/services/pools/snapraid-exclude.js |  50 +++++++++++
+ 2 files changed, 78 insertions(+), 90 deletions(-)
+ create mode 100644 src/services/pools/snapraid-exclude.js
+
+diff --git a/src/services/pools.service.js b/src/services/pools.service.js
+index f68353d..d265c13 100755
+--- a/src/services/pools.service.js
++++ b/src/services/pools.service.js
+@@ -9,6 +9,7 @@ const os = require('os');
+ const crypto = require('crypto');
+ const { DeviceStrategyFactory } = require('./pools/device-strategy');
+ const PoolHelpers = require('./pools/pool-helpers');
++const snapraidExclude = require('./pools/snapraid-exclude');
+ const BcachefsHelpers = require('./pools/bcachefs-helpers');
+ const disksService = require('./disks.service');
+ const { sendNotification } = require('./plugins.service');
+@@ -3283,27 +3284,9 @@ class PoolsService {
+ 
+     snapraidConfig += '\n';
+ 
+-    // Add standard exclusion patterns
+-    snapraidConfig += `exclude *.tmp\n`;
+-    snapraidConfig += `exclude *.temp\n`;
+-    snapraidConfig += `exclude *.log\n`;
+-    snapraidConfig += `exclude *.bak\n`;
+-    snapraidConfig += `exclude Thumbs.db\n`;
+-    snapraidConfig += `exclude .DS_Store\n`;
+-    snapraidConfig += `exclude .AppleDouble\n`;
+-    snapraidConfig += `exclude ._*\n`;
+-    snapraidConfig += `exclude .Spotlight-V100\n`;
+-    snapraidConfig += `exclude .Trashes\n`;
+-    snapraidConfig += `exclude .fseventsd\n`;
+-    snapraidConfig += `exclude .DocumentRevisions-V100\n`;
+-    snapraidConfig += `exclude .TemporaryItems\n`;
+-    snapraidConfig += `exclude lost+found/\n`;
+-    snapraidConfig += `exclude .recycle/\n`;
+-    snapraidConfig += `exclude $RECYCLE.BIN/\n`;
+-    snapraidConfig += `exclude System Volume Information/\n`;
+-    snapraidConfig += `exclude pagefile.sys\n`;
+-    snapraidConfig += `exclude hiberfil.sys\n`;
+-    snapraidConfig += `exclude swapfile.sys\n`;
++    for (const pattern of snapraidExclude.listOf(pool)) {
++      snapraidConfig += `exclude ${pattern}\n`;
++    }
+ 
+     // Write the updated config file
+     await writeFileAtomic(snapraidConfigPath, snapraidConfig);
+@@ -7809,6 +7792,11 @@ class PoolsService {
+ 
+       const config = { ...(pool.config || {}) };
+ 
++      if (pool.type === 'mergerfs' && pool.parity_devices?.length > 0) {
++        config.snapraid_exclude = snapraidExclude.listOf(pool);
++        if (!pool.config?.snapraid_exclude) config.snapraid_exclude_note = snapraidExclude.OLD_LIST_NOTE;
++      }
++
+       // Inject device paths so we can display them
+       await this._injectRealDevicePaths(pool);
+ 
+@@ -7854,6 +7842,16 @@ class PoolsService {
+         pool.config = {};
+       }
+ 
++      // Checked before anything is changed; the note of getPoolConfig is not a setting
++      delete configUpdates.snapraid_exclude_note;
++      if (Object.keys(configUpdates).some(key => key.startsWith('snapraid_exclude.'))) {
++        throw new Error('snapraid_exclude is set as a whole list');
++      }
++      if (configUpdates.snapraid_exclude !== undefined) {
++        if (pool.type !== 'mergerfs') throw new Error('snapraid_exclude is a setting of MergerFS pools with SnapRAID parity');
++        configUpdates.snapraid_exclude = snapraidExclude.check(configUpdates.snapraid_exclude);
++      }
++
+       // Capture whether usage monitoring was active before this update, so we
+       // can notify once when it gets disabled (both thresholds set to 0).
+       const prevUsageAlert = pool.config.usage_alert;
+@@ -7899,6 +7897,9 @@ class PoolsService {
+ 
+       await this._writePools(pools);
+ 
++      // The next sync reads the list from the SnapRAID configuration
++      if (configUpdates.snapraid_exclude !== undefined) await this.updateSnapRAIDConfig(pool);
++
+       // Notify once when usage monitoring was just turned off (both thresholds
+       // set to 0). Otherwise a pool that was at warning/alert level would stay
+       // silent with no closing message.
+@@ -8936,6 +8937,9 @@ class PoolsService {
+       if (!Array.isArray(devices) || devices.length === 0) {
+         throw new Error('At least one data device is required for a MergerFS pool');
+       }
++      if (options.config?.snapraid_exclude !== undefined) {
++        options.config.snapraid_exclude = snapraidExclude.check(options.config.snapraid_exclude);
++      }
+ 
+       // Parallel requests (e.g. double submit) would race on the same disks
+       PoolsService._mergerfsCreationsInProgress ??= new Set();
+@@ -9296,6 +9300,7 @@ class PoolsService {
+ 
+         config: {
+           ...mergerfsConfig,
++          ...(parityDevices.length > 0 ? { snapraid_exclude: [...snapraidExclude.FOR_NEW_POOLS] } : {}),
+           encrypted: options.config?.encrypted || false,
+           unclean_check: true,
+           usage_alert: { warning: 70, alert: 90 },
+@@ -9318,75 +9323,7 @@ class PoolsService {
+       }
+ 
+       // Add snapraid info if applicable
+-      if (preparedSnapraidDevices.length > 0) {
+-        // Create snapraid config directory if it doesn't exist
+-        const snapraidConfigDir = '/boot/config/snapraid';
+-        await fs.mkdir(snapraidConfigDir, { recursive: true });
+-
+-        // Generate snapraid configuration file
+-        const snapraidConfigPath = path.join(snapraidConfigDir, `${name}.conf`);
+-
+-        // Build the configuration content
+-        let snapraidConfig = `# SnapRAID configuration for ${name} pool\n`;
+-        snapraidConfig += `# Generated by MOS API on ${new Date().toISOString()}\n\n`;
+-
+-        // Add parity file locations
+-        const snapraidPoolPath = path.join(this.snapraidBasePath, name);
+-        for (let i = 0; i < preparedSnapraidDevices.length; i++) {
+-          const parityIndex = i + 1;
+-          const snapraidMountPoint = path.join(snapraidPoolPath, `parity${parityIndex}`);
+-          if (i === 0) {
+-            snapraidConfig += `parity ${snapraidMountPoint}/.snapraid.parity\n`;
+-          } else {
+-            snapraidConfig += `${parityIndex}-parity ${snapraidMountPoint}/.snapraid.${parityIndex}-parity\n`;
+-          }
+-        }
+-
+-        // Add content file locations - one for each data disk and one for each parity
+-        dataDevices.forEach((device, index) => {
+-          const diskMountPoint = path.join(mergerfsBasePath, `disk${index + 1}`);
+-          snapraidConfig += `content ${diskMountPoint}/.snapraid\n`;
+-        });
+-        for (let i = 0; i < preparedSnapraidDevices.length; i++) {
+-          const parityIndex = i + 1;
+-          const snapraidMountPoint = path.join(snapraidPoolPath, `parity${parityIndex}`);
+-          snapraidConfig += `content ${snapraidMountPoint}/.snapraid.content\n`;
+-        }
+-        snapraidConfig += '\n';
+-
+-        // Add data disks with unique IDs
+-        dataDevices.forEach((device, index) => {
+-          const diskId = `d${index + 1}`;
+-          const diskMountPoint = path.join(mergerfsBasePath, `disk${index + 1}`);
+-          snapraidConfig += `data ${diskId} ${diskMountPoint}\n`;
+-        });
+-        snapraidConfig += '\n';
+-
+-        // Add standard exclusion patterns
+-        snapraidConfig += `exclude *.tmp\n`;
+-        snapraidConfig += `exclude *.temp\n`;
+-        snapraidConfig += `exclude *.log\n`;
+-        snapraidConfig += `exclude *.bak\n`;
+-        snapraidConfig += `exclude Thumbs.db\n`;
+-        snapraidConfig += `exclude .DS_Store\n`;
+-        snapraidConfig += `exclude .AppleDouble\n`;
+-        snapraidConfig += `exclude ._*\n`;
+-        snapraidConfig += `exclude .Spotlight-V100\n`;
+-        snapraidConfig += `exclude .Trashes\n`;
+-        snapraidConfig += `exclude .fseventsd\n`;
+-        snapraidConfig += `exclude .DocumentRevisions-V100\n`;
+-        snapraidConfig += `exclude .TemporaryItems\n`;
+-        snapraidConfig += `exclude lost+found/\n`;
+-        snapraidConfig += `exclude .recycle/\n`;
+-        snapraidConfig += `exclude $RECYCLE.BIN/\n`;
+-        snapraidConfig += `exclude System Volume Information/\n`;
+-        snapraidConfig += `exclude pagefile.sys\n`;
+-        snapraidConfig += `exclude hiberfil.sys\n`;
+-        snapraidConfig += `exclude swapfile.sys\n`;
+-
+-        // Write the configuration file
+-        await writeFileAtomic(snapraidConfigPath, snapraidConfig);
+-      }
++      await this.updateSnapRAIDConfig(pool);
+ 
+       // Don't persist dynamic status info to pools.json
+       // Status will be calculated dynamically when pools are retrieved
+@@ -11984,6 +11921,7 @@ class PoolsService {
+ 
+       // Add SnapRAID sync config if this is the first parity device
+       if (pool.parity_devices.length === newParityDevices.length) {
++        pool.config.snapraid_exclude ??= [...snapraidExclude.FOR_NEW_POOLS];
+         pool.config.sync = {
+           enabled: false,
+           schedule: "30 0 * * *",
+diff --git a/src/services/pools/snapraid-exclude.js b/src/services/pools/snapraid-exclude.js
+new file mode 100644
+index 0000000..52ae29f
+--- /dev/null
++++ b/src/services/pools/snapraid-exclude.js
+@@ -0,0 +1,50 @@
++// What SnapRAID leaves out of the parity of a MergerFS pool: pool.config.snapraid_exclude, one pattern
++// each, written as "exclude <pattern>". Rules of a pattern: https://www.snapraid.it/manual, section Pattern
++
++const SYSTEM_FILES = [
++  'Thumbs.db', '.DS_Store', '.AppleDouble', '._*', '.Spotlight-V100', '.Trashes', '.fseventsd',
++  '.DocumentRevisions-V100', '.TemporaryItems', 'lost+found/', '.recycle/', '$RECYCLE.BIN/',
++  'System Volume Information/', 'pagefile.sys', 'hiberfil.sys', 'swapfile.sys'
++];
++
++const FOR_NEW_POOLS = ['*.tmp', '*.temp', ...SYSTEM_FILES];
++
++// What was fixed before the list was a setting, pools without a list keep it
++const OLD_LIST = ['*.tmp', '*.temp', '*.log', '*.bak', ...SYSTEM_FILES];
++
++const OLD_LIST_NOTE = 'This pool was made before the list could be changed: it also leaves out *.log and *.bak, ' +
++  'so such files cannot be restored. It keeps this list until you change it.';
++
++const listOf = pool => (Array.isArray(pool.config?.snapraid_exclude) ? pool.config.snapraid_exclude : [...OLD_LIST]);
++
++// A pattern that names nothing but wildcards, slashes and the dot of *.* leaves (nearly) everything out
++const matchesEverything = pattern => {
++  const named = pattern.replace(/\[[^\]]*\]|[*?/]/g, '');
++  return named === '' || (named === '.' && !pattern.split('/').pop().startsWith('.'));
++};
++
++// The list as it is stored; throws for a pattern that must not reach the configuration file
++function check(list) {
++  if (!Array.isArray(list)) throw new Error('snapraid_exclude must be a list of patterns');
++  if (list.length > 200) throw new Error('snapraid_exclude takes at most 200 patterns');
++  for (const pattern of list) {
++    if (typeof pattern !== 'string') throw new Error('Every SnapRAID exclusion must be a text');
++    // a line break would add a line of its own to the configuration file
++    if (/[\x00-\x1f\x7f\u0085\u2028\u2029]/.test(pattern)) {
++      throw new Error('A SnapRAID exclusion cannot hold line breaks or other control characters');
++    }
++    const shown = JSON.stringify(pattern);
++    if (pattern.length === 0 || pattern.length > 500 || pattern !== pattern.trim()) {
++      throw new Error(`SnapRAID exclusion ${shown}: empty, too long, or with a space at the start or end`);
++    }
++    if (matchesEverything(pattern)) {
++      throw new Error(`SnapRAID exclusion ${shown} would leave everything out of the parity. Name a file or folder, e.g. *.tmp or /downloads/`);
++    }
++    if (pattern.slice(0, -1).includes('/') && !pattern.startsWith('/') && !pattern.startsWith('**/')) {
++      throw new Error(`SnapRAID exclusion ${shown}: a path starts with /, which stands for the top folder of each disk, e.g. /${pattern}`);
++    }
++  }
++  return [...new Set(list)];
++}
++
++module.exports = { FOR_NEW_POOLS, OLD_LIST, OLD_LIST_NOTE, listOf, check };

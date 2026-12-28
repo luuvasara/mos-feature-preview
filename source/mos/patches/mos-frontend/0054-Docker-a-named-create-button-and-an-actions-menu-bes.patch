@@ -1,0 +1,129 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 12:10:44 +0200
+Subject: [PATCH] Docker: a named create button and an actions menu beside the
+ title instead of the floating button
+
+---
+ src/views/docker.vue | 99 ++++++++++++++++++++------------------------
+ 1 file changed, 45 insertions(+), 54 deletions(-)
+
+diff --git a/src/views/docker.vue b/src/views/docker.vue
+index f8a3bd1..58bedbf 100644
+--- a/src/views/docker.vue
++++ b/src/views/docker.vue
+@@ -3,9 +3,53 @@
+     <pull-to-refresh :on-refresh="getAll" class="w-100">
+       <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+         <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-          <div class="d-flex align-center ga-3 mb-4">
++          <div class="d-flex align-center flex-wrap ga-3 mb-4">
+             <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+             <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ t('docker containers') }}</h2>
++            <v-btn color="primary" variant="tonal" prepend-icon="mdi-docker" to="/docker/create">{{ $t('create docker container') }}</v-btn>
++            <v-menu>
++              <template #activator="{ props }">
++                <v-btn v-bind="props" variant="tonal" append-icon="mdi-menu-down">{{ $t('actions') }}</v-btn>
++              </template>
++              <v-list>
++                <v-list-item to="/docker/compose">
++                  <template v-slot:prepend>
++                    <v-icon>mdi-toy-brick-plus</v-icon>
++                  </template>
++                  <v-list-item-title>{{ $t('create compose stack') }}</v-list-item-title>
++                </v-list-item>
++                <v-list-item @click="openCreateGroupDialog()">
++                  <template v-slot:prepend>
++                    <v-icon>mdi-folder-plus</v-icon>
++                  </template>
++                  <v-list-item-title>{{ $t('create docker group') }}</v-list-item-title>
++                </v-list-item>
++                <v-list-item @click="dockerWaitTimesDialog.value = true">
++                  <template v-slot:prepend>
++                    <v-icon>mdi-timer-sand</v-icon>
++                  </template>
++                  <v-list-item-title>{{ $t('sort / wait times') }}</v-list-item-title>
++                </v-list-item>
++                <v-list-item @click="openUnusedImagesDialog()">
++                  <template v-slot:prepend>
++                    <v-icon>mdi-image-off</v-icon>
++                  </template>
++                  <v-list-item-title>{{ $t('unused docker images') }}</v-list-item-title>
++                </v-list-item>
++                <v-list-item @click="checkForUpdates()">
++                  <template v-slot:prepend>
++                    <v-icon>mdi-update</v-icon>
++                  </template>
++                  <v-list-item-title>{{ $t('check for updates') }}</v-list-item-title>
++                </v-list-item>
++                <v-list-item @click="updateAll()">
++                  <template v-slot:prepend>
++                    <v-icon>mdi-refresh</v-icon>
++                  </template>
++                  <v-list-item-title>{{ $t('update all') }}</v-list-item-title>
++                </v-list-item>
++              </v-list>
++            </v-menu>
+             <v-spacer />
+             <helpTip class="flex-grow-1" :text="$t('pageHelp.docker.search')">
+               <v-text-field v-model="searchTerm" :aria-label="t('search')" :placeholder="t('search')" density="compact" hide-details clearable class="search-field" prepend-inner-icon="mdi-magnify" />
+@@ -968,59 +1012,6 @@
+     </v-card>
+   </v-dialog>
+ 
+-  <!-- Floating Action Button with Menu -->
+-  <v-menu location="top">
+-    <template v-slot:activator="{ props }">
+-      <v-fab :aria-label="$t('actions')" :title="$t('actions')" v-bind="props" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+-        <v-icon color="onPrimary">mdi-dots-vertical</v-icon>
+-      </v-fab>
+-    </template>
+-    <v-list>
+-      <v-list-item to="/docker/create">
+-        <template v-slot:prepend>
+-          <v-icon>mdi-docker</v-icon>
+-        </template>
+-        <v-list-item-title>{{ $t('create docker container') }}</v-list-item-title>
+-      </v-list-item>
+-      <v-list-item to="/docker/compose">
+-        <template v-slot:prepend>
+-          <v-icon>mdi-toy-brick-plus</v-icon>
+-        </template>
+-        <v-list-item-title>{{ $t('create compose stack') }}</v-list-item-title>
+-      </v-list-item>
+-      <v-list-item @click="openCreateGroupDialog()">
+-        <template v-slot:prepend>
+-          <v-icon>mdi-folder-plus</v-icon>
+-        </template>
+-        <v-list-item-title>{{ $t('create docker group') }}</v-list-item-title>
+-      </v-list-item>
+-      <v-list-item @click="dockerWaitTimesDialog.value = true">
+-        <template v-slot:prepend>
+-          <v-icon>mdi-timer-sand</v-icon>
+-        </template>
+-        <v-list-item-title>{{ $t('sort / wait times') }}</v-list-item-title>
+-      </v-list-item>
+-      <v-list-item @click="openUnusedImagesDialog()">
+-        <template v-slot:prepend>
+-          <v-icon>mdi-image-off</v-icon>
+-        </template>
+-        <v-list-item-title>{{ $t('unused docker images') }}</v-list-item-title>
+-      </v-list-item>
+-      <v-list-item @click="checkForUpdates()">
+-        <template v-slot:prepend>
+-          <v-icon>mdi-update</v-icon>
+-        </template>
+-        <v-list-item-title>{{ $t('check for updates') }}</v-list-item-title>
+-      </v-list-item>
+-      <v-list-item @click="updateAll()">
+-        <template v-slot:prepend>
+-          <v-icon>mdi-refresh</v-icon>
+-        </template>
+-        <v-list-item-title>{{ $t('update all') }}</v-list-item-title>
+-      </v-list-item>
+-    </v-list>
+-  </v-menu>
+-
+   <DockerInfoDialog v-model="infoDialog.value" :docker="infoDialog.docker" />
+ </template>
+ 

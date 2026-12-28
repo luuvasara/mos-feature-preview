@@ -1,0 +1,35 @@
+#!/bin/bash
+# Functions MOS calls for the feature-preview plugin. MOS starts plugins at boot with a short PATH; the
+# programs are named in full. A failure here never stops MOS from starting: stock stays.
+P=/usr/bin/plugins/mos-feature-preview
+
+# Before the pools are mounted and the API starts.
+mos_start() {
+	# MOS throws the output of dpkg away: say here when the package did not install
+	if [ ! -x "$P" ]; then
+		/usr/local/bin/notify -t "Feature Preview" -m "Feature Preview did not install, MOS is plain" -p alert
+		return 0
+	fi
+	timeout -s KILL 60 "$P" boot || { timeout -s KILL 30 "$P" set 0 confirm || true; }
+	return 0
+}
+
+# After the services: does the API answer? If not, stock files and the API again.
+mos_start_after_services() {
+	[ -x "$P" ] || return 0
+	timeout -s KILL 280 "$P" verify || echo "feature-preview: the check after the start failed; 'mos-feature-preview report' says what is changed"
+	return 0
+}
+
+# Installing changes nothing: the switch stays as it was, off at first.
+install() { return 0; }
+
+# A new version of the package: put its files on the system, when switched on, at the next start.
+plugin_update() {
+	echo "feature-preview: the new version takes effect after a restart"
+	return 0
+}
+
+uninstall() {
+	"$P" uninstall
+}

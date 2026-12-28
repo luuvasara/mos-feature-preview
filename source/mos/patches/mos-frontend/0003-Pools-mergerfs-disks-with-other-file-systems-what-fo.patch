@@ -1,0 +1,132 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 02:21:40 +0200
+Subject: [PATCH] Pools: mergerfs disks with other file systems; what format,
+ remove and replace do to the files
+
+---
+ src/locales/en.json |  3 +++
+ src/views/pools.vue | 24 ++++++++++++++++--------
+ 2 files changed, 19 insertions(+), 8 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index a0810eb..c22d3c6 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -1920,6 +1920,9 @@
+   "nonraid remove files": "The files on this disk leave the pool. The disk itself is not erased. To keep its files in the pool, move them to the other disks first.",
+   "nonraid remove parity": "The parity is calculated again without this disk. Until that is done, a disk that fails cannot be rebuilt.",
+   "missing": "missing",
++  "mergerfs add format": "Everything on the disk is erased and it gets a new file system. Off: the disk joins with the files that are already on it; it may be xfs, ext4 or btrfs, also when the other disks use another one.",
++  "mergerfs new filesystem": "Default: the same as the first disk of the pool. The disks of a pool may differ.",
++  "mergerfs replace without parity": "This pool has no parity: the files on the old disk are not copied to the new one. They stay on the old disk and are no longer in the pool. To keep them in the pool, add the new disk, move the files over, then remove the old disk.",
+   "nonraid add format": "Everything on the disk is erased and it gets the chosen file system. Off: the file system and the files already on it are kept.",
+   "nonraid add parity valid": "Only for a disk that holds nothing but zeros: it is then not cleared and the parity is not calculated again. If anything else is on it, the parity is wrong and a failed disk cannot be rebuilt."
+ }
+diff --git a/src/views/pools.vue b/src/views/pools.vue
+index 8b7b0a4..ab1265d 100644
+--- a/src/views/pools.vue
++++ b/src/views/pools.vue
+@@ -702,13 +702,14 @@
+             density="comfortable"
+           />
+           <v-text-field v-model="addMergerfsDevicesDialog.passphrase" :label="$t('passphrase (if encrypted)')" type="password" />
+-          <v-switch v-model="addMergerfsDevicesDialog.format" :label="$t('format')" hide-details density="compact" color="red" inset />
++          <v-switch v-model="addMergerfsDevicesDialog.format" :label="$t('format')" :hint="$t('mergerfs add format')" persistent-hint density="compact" color="red" inset />
++          <v-select v-if="addMergerfsDevicesDialog.format" v-model="addMergerfsDevicesDialog.filesystem" :items="['xfs', 'ext4', 'btrfs']" :label="$t('filesystem')" :hint="$t('mergerfs new filesystem')" persistent-hint density="comfortable" class="mt-2" />
+         </v-form>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+         <v-btn @click="addMergerfsDevicesDialog.value = false" color="onPrimary">{{ $t('cancel') }}</v-btn>
+-        <v-btn @click="addMergerfsDevices(addMergerfsDevicesDialog.pool.id, addMergerfsDevicesDialog.devices, addMergerfsDevicesDialog.format, addMergerfsDevicesDialog.passphrase)" color="onPrimary">
++        <v-btn @click="addMergerfsDevices(addMergerfsDevicesDialog.pool.id, addMergerfsDevicesDialog.devices, addMergerfsDevicesDialog.format, addMergerfsDevicesDialog.filesystem, addMergerfsDevicesDialog.passphrase)" color="onPrimary">
+           {{ $t('add') }}
+         </v-btn>
+       </v-card-actions>
+@@ -738,6 +739,7 @@
+             density="comfortable"
+           />
+           <v-switch v-model="removeMergerfsDevicesDialog.unmount" :label="$t('unmount')" hide-details density="compact" color="red" inset />
++          <v-alert type="warning" variant="tonal" density="compact" class="mt-2" :text="$t('nonraid remove files')" />
+         </v-form>
+       </v-card-text>
+       <v-divider />
+@@ -777,13 +779,15 @@
+           :label="$t('new device')"
+           density="comfortable"
+         />
+-        <v-switch v-model="replaceMergerfsDeviceDialog.format" :label="$t('format')" hide-details density="compact" color="red" inset />
++        <v-switch v-model="replaceMergerfsDeviceDialog.format" :label="$t('format')" :hint="$t('mergerfs add format')" persistent-hint density="compact" color="red" inset />
++        <v-select v-if="replaceMergerfsDeviceDialog.format" v-model="replaceMergerfsDeviceDialog.filesystem" :items="['xfs', 'ext4', 'btrfs']" :label="$t('filesystem')" :hint="$t('mergerfs new filesystem')" persistent-hint density="comfortable" class="mt-2" />
++        <v-alert v-if="!replaceMergerfsDeviceDialog.pool?.parity_devices?.length" type="warning" variant="tonal" density="compact" class="mt-4" :text="$t('mergerfs replace without parity')" />
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+         <v-btn @click="replaceMergerfsDeviceDialog.value = false" color="onPrimary">{{ $t('cancel') }}</v-btn>
+         <v-btn
+-          @click="replaceMergerfsDevice(replaceMergerfsDeviceDialog.pool.id, replaceMergerfsDeviceDialog.oldDevice, replaceMergerfsDeviceDialog.newDevice, replaceMergerfsDeviceDialog.format)"
++          @click="replaceMergerfsDevice(replaceMergerfsDeviceDialog.pool.id, replaceMergerfsDeviceDialog.oldDevice, replaceMergerfsDeviceDialog.newDevice, replaceMergerfsDeviceDialog.format, replaceMergerfsDeviceDialog.filesystem)"
+           color="red"
+         >
+           {{ $t('replace') }}
+@@ -2008,6 +2012,7 @@ const addMergerfsDevicesDialog = reactive({
+   pool: null,
+   devices: [],
+   format: false,
++  filesystem: 'xfs',
+   passphrase: '',
+ });
+ const removeMergerfsDevicesDialog = reactive({
+@@ -2022,6 +2027,7 @@ const replaceMergerfsDeviceDialog = reactive({
+   oldDevice: null,
+   newDevice: null,
+   format: false,
++  filesystem: 'xfs',
+ });
+ const manageMergerfsDevicesDialog = reactive({
+   value: false,
+@@ -2308,6 +2314,7 @@ const openAddMergerfsDevicesDialog = (pool) => {
+   addMergerfsDevicesDialog.pool = pool;
+   addMergerfsDevicesDialog.devices = [];
+   addMergerfsDevicesDialog.format = false;
++  addMergerfsDevicesDialog.filesystem = pool.data_devices?.[0]?.filesystem || 'xfs';
+   addMergerfsDevicesDialog.passphrase = '';
+   addMergerfsDevicesDialog.skip_size_check = false;
+ };
+@@ -2323,6 +2330,7 @@ const openReplaceMergerfsDeviceDialog = (pool, oldDevice = null) => {
+   replaceMergerfsDeviceDialog.oldDevice = oldDevice;
+   replaceMergerfsDeviceDialog.newDevice = null;
+   replaceMergerfsDeviceDialog.format = false;
++  replaceMergerfsDeviceDialog.filesystem = pool.data_devices?.[0]?.filesystem || 'xfs';
+ };
+ const openRemoveNonRaidDeviceDialog = (pool, device) => {
+   Object.assign(removeNonRaidDeviceDialog, { value: true, pool, device, passphrase: '' });
+@@ -3330,11 +3338,11 @@ const saveSingleSettings = async () => {
+   } catch {}
+ };
+ 
+-const addMergerfsDevices = async (poolId, devices, format, passphrase, skipSizeCheck) => {
++const addMergerfsDevices = async (poolId, devices, format, filesystem, passphrase, skipSizeCheck) => {
+   try {
+     await call(`/api/v1/pools/${poolId}/devices/add`, {
+       method: 'POST',
+-      body: { devices, format, passphrase, skip_size_check: skipSizeCheck },
++      body: { devices, format, filesystem: format ? filesystem : undefined, passphrase, skip_size_check: skipSizeCheck },
+       errorLabel: t('device could not be added'),
+       successLabel: t('device added successfully'),
+     });
+@@ -3360,11 +3368,11 @@ const removeMergerfsDevice = async (poolId, devices, unmount) => {
+   } catch {}
+ };
+ 
+-const replaceMergerfsDevice = async (poolId, oldDevice, newDevice, format) => {
++const replaceMergerfsDevice = async (poolId, oldDevice, newDevice, format, filesystem) => {
+   try {
+     await call(`/api/v1/pools/${poolId}/devices/replace`, {
+       method: 'POST',
+-      body: { oldDevice, newDevice, format },
++      body: { oldDevice, newDevice, format, filesystem: format ? filesystem : undefined },
+       errorLabel: t('device could not be replaced'),
+       successLabel: t('device replaced successfully'),
+     });

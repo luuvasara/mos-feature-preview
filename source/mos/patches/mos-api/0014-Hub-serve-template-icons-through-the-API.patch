@@ -1,0 +1,371 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:07:18 +0200
+Subject: [PATCH] Hub: serve template icons through the API
+
+The hub page loaded every icon from the host named in the template, which
+told each of these hosts the address of the viewer and, as Referer, the
+address of the web interface, at every visit.
+
+/mos/hub/index now returns icon_path next to icon. The API fetches the
+image when it is first shown and keeps it in memory (32 MiB at most,
+nothing on the boot device). Only icons of the index can be asked for,
+under keys that cannot be guessed. Since the addresses come from third
+parties: http and https only, public addresses only (checked after name
+resolution and again after each redirect, the connection goes to the
+checked address), 1 MiB and 10 seconds at most, images only by content,
+and a Content-Security-Policy that keeps an SVG from running scripts.
+---
+ src/index.js                    |   4 +
+ src/routes/hub.routes.js        |   3 +
+ src/routes/hubicon.routes.js    |  45 +++++++
+ src/services/hub.service.js     |   5 +
+ src/services/hubicon.service.js | 228 ++++++++++++++++++++++++++++++++
+ 5 files changed, 285 insertions(+)
+ create mode 100644 src/routes/hubicon.routes.js
+ create mode 100644 src/services/hubicon.service.js
+
+diff --git a/src/index.js b/src/index.js
+index 84a87ac..da66836 100755
+--- a/src/index.js
++++ b/src/index.js
+@@ -105,6 +105,7 @@ const cronRoutes = require('./routes/cron.routes');
+ const terminalRoutes = require('./routes/terminal.routes');
+ const notificationsRoutes = require('./routes/notifications.routes');
+ const hubRoutes = require('./routes/hub.routes');
++const hubIconRoutes = require('./routes/hubicon.routes');
+ const pluginsRoutes = require('./routes/plugins.routes');
+ const smartRoutes = require('./routes/smart.routes');
+ const diagnosticsRoutes = require('./routes/diagnostics.routes');
+@@ -137,6 +138,9 @@ async function startServer() {
+   app.use(cors());
+   app.use(express.json());
+ 
++  // Before the rate limit (a hub page loads dozens at once) and before the token checks (see the route)
++  app.use('/api/v1/mos/hub/icons', hubIconRoutes);
++
+   // Rate Limiting
+   const limiter = rateLimit({
+     windowMs: (process.env.RATE_LIMIT_WINDOW || 1) * 1000,
+diff --git a/src/routes/hub.routes.js b/src/routes/hub.routes.js
+index a913e63..6ba6e8a 100755
+--- a/src/routes/hub.routes.js
++++ b/src/routes/hub.routes.js
+@@ -381,6 +381,9 @@ router.post('/update', async (req, res) => {
+  *                         type: string
+  *                       icon:
+  *                         type: string
++ *                       icon_path:
++ *                         type: string
++ *                         description: Path on this server that serves the icon, empty without one
+  *                       repository:
+  *                         type: string
+  *                       installed:
+diff --git a/src/routes/hubicon.routes.js b/src/routes/hubicon.routes.js
+new file mode 100644
+index 0000000..c26f469
+--- /dev/null
++++ b/src/routes/hubicon.routes.js
+@@ -0,0 +1,45 @@
++const express = require('express');
++const router = express.Router();
++const hubIconService = require('../services/hubicon.service');
++
++/**
++ * @swagger
++ * /mos/hub/icons/{key}:
++ *   get:
++ *     summary: Icon of a hub template
++ *     description: >
++ *       MOS fetches the icon and serves it itself, so the browser does not contact the host named by the template.
++ *       The path comes from `icon_path` of /mos/hub/index. No token is needed, because an image tag cannot send one;
++ *       the key cannot be guessed and changes when the API restarts.
++ *     tags: [MOS Hub]
++ *     security: []
++ *     parameters:
++ *       - in: path
++ *         name: key
++ *         required: true
++ *         schema:
++ *           type: string
++ *     responses:
++ *       200:
++ *         description: The image
++ *       404:
++ *         description: Unknown key, or the icon could not be fetched
++ */
++router.get('/:key', async (req, res) => {
++  const icon = await hubIconService.get(req.params.key);
++  if (!icon) {
++    return res.status(404).end();
++  }
++
++  res.set({
++    'Content-Type': icon.type,
++    'Cache-Control': 'private, max-age=86400',
++    'X-Content-Type-Options': 'nosniff',
++    'Referrer-Policy': 'no-referrer',
++    // An SVG opened on its own must not run scripts with the rights of this page
++    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
++  });
++  res.send(icon.body);
++});
++
++module.exports = router;
+diff --git a/src/services/hub.service.js b/src/services/hub.service.js
+index c93e8ee..8677a73 100755
+--- a/src/services/hub.service.js
++++ b/src/services/hub.service.js
+@@ -6,6 +6,7 @@ const util = require('util');
+ const { writeFileAtomic, serialize } = require('../utils/settings-file');
+ const execPromise = util.promisify(exec);
+ const axios = require('axios');
++const hubIconService = require('./hubicon.service');
+ 
+ class HubService {
+   constructor() {
+@@ -760,6 +761,10 @@ class HubService {
+ 
+     // Annotate only the returned page with installed status (cheap)
+     await this._annotateInstalled(filtered);
++    // For display: the icon through this server, never straight from the template's host
++    for (const template of filtered) {
++      template.icon_path = hubIconService.pathFor(template.icon);
++    }
+ 
+     const config = await this._readConfig();
+     return {
+diff --git a/src/services/hubicon.service.js b/src/services/hubicon.service.js
+new file mode 100644
+index 0000000..7b12355
+--- /dev/null
++++ b/src/services/hubicon.service.js
+@@ -0,0 +1,228 @@
++const crypto = require('crypto');
++const dns = require('dns');
++const http = require('http');
++const https = require('https');
++const net = require('net');
++const os = require('os');
++
++// Icons of hub templates are fetched by MOS and served from here, so that the browser of whoever looks at the
++// hub never contacts the hosts the templates name. Kept in memory only: nothing is written to the boot device.
++const ROUTE = '/api/v1/mos/hub/icons/';
++const MAX_ICON_BYTES = 2 * 1024 * 1024; // a few icons of the hub are over 1 MiB
++const MAX_CACHE_BYTES = 32 * 1024 * 1024;
++const MAX_KNOWN = 5000;
++const MAX_REDIRECTS = 3;
++const TIMEOUT_MS = 10000;
++const RETRY_AFTER_MS = 10 * 60 * 1000;
++const PARALLEL = 6;
++
++// Everything that is not a public unicast address. A template comes from somebody else and must not make
++// the server talk to itself, the local network or a link-local service.
++const notPublic = new net.BlockList();
++for (const [address, bits] of [
++  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12],
++  ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15],
++  ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4]
++]) {
++  notPublic.addSubnet(address, bits, 'ipv4');
++}
++// IPv6 the other way round: only global unicast, without the ranges that carry an IPv4 address inside
++const globalV6 = new net.BlockList();
++globalV6.addSubnet('2000::', 3, 'ipv6');
++const specialV6 = new net.BlockList();
++specialV6.addSubnet('2001::', 23, 'ipv6');
++specialV6.addSubnet('2001:db8::', 32, 'ipv6');
++specialV6.addSubnet('2002::', 16, 'ipv6');
++
++// A network this server is in can carry public addresses too (IPv6, usually): its neighbours and itself
++const ownNetworks = () => {
++  const list = new net.BlockList();
++  for (const { cidr, family } of Object.values(os.networkInterfaces()).flat()) {
++    if (!cidr) continue;
++    const [address, bits] = cidr.split('/');
++    if (Number(bits) > 0) list.addSubnet(address, Number(bits), family === 'IPv6' || family === 6 ? 'ipv6' : 'ipv4');
++  }
++  return list;
++};
++
++/**
++ * Content type by the first bytes; what the other host claims is not used
++ * @param {Buffer} body - Response body
++ * @returns {string|null} Image content type or null
++ */
++const imageType = (body) => {
++  const hex = body.subarray(0, 4).toString('hex');
++  if (hex === '89504e47') return 'image/png';
++  if (hex.startsWith('ffd8ff')) return 'image/jpeg';
++  if (hex === '47494638') return 'image/gif';
++  if (hex === '00000100') return 'image/x-icon';
++  if (body.subarray(0, 4).toString() === 'RIFF' && body.subarray(8, 12).toString() === 'WEBP') return 'image/webp';
++
++  let text = body.subarray(0, 65536).toString('utf8').trimStart(); // trimStart() drops a BOM too
++  // XML declaration, comments and DOCTYPE may stand before the <svg> element
++  const prolog = /^(<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!DOCTYPE[^>[]*(\[[^\]]*\])?\s*>)\s*/i;
++  for (let found = prolog.exec(text); found; found = prolog.exec(text)) {
++    text = text.slice(found[0].length);
++  }
++  return /^<svg[\s/>]/.test(text) ? 'image/svg+xml' : null;
++};
++
++class HubIconService {
++  constructor() {
++    // Addresses of icons cannot be guessed without having seen the hub index, which needs a login.
++    // An <img> tag cannot send one.
++    this.secret = crypto.randomBytes(32);
++    this.known = new Map();
++    this.cache = new Map();
++    this.cacheBytes = 0;
++    this.inFlight = new Map();
++    this.active = 0;
++    this.waiting = [];
++    this.lookup = (host) => dns.promises.lookup(host, { all: true });
++    this.timeoutMs = TIMEOUT_MS;
++  }
++
++  isPublic(address) {
++    const family = net.isIP(address);
++    if (family === 4) return !notPublic.check(address, 'ipv4') && !ownNetworks().check(address, 'ipv4');
++    if (family === 6) {
++      return globalV6.check(address, 'ipv6') && !specialV6.check(address, 'ipv6') && !ownNetworks().check(address, 'ipv6');
++    }
++    return false;
++  }
++
++  /**
++   * Local address for the icon of an index entry
++   * @param {string} url - Icon URL of the template
++   * @returns {string} Path on this server, '' when there is no usable icon
++   */
++  pathFor(url) {
++    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return '';
++    const key = crypto.createHmac('sha256', this.secret).update(url).digest('hex');
++    this.known.delete(key);
++    this.known.set(key, url);
++    if (this.known.size > MAX_KNOWN) this.known.delete(this.known.keys().next().value);
++    return ROUTE + key;
++  }
++
++  /**
++   * The icon behind a key from pathFor()
++   * @param {string} key - Last part of the path
++   * @returns {Promise<{type: string, body: Buffer}|null>}
++   */
++  async get(key) {
++    const url = this.known.get(key);
++    if (!url) return null;
++
++    const cached = this.cache.get(url);
++    if (cached && (cached.body || Date.now() - cached.failedAt < RETRY_AFTER_MS)) {
++      this.cache.delete(url);
++      this.cache.set(url, cached);
++      return cached.body ? cached : null;
++    }
++
++    if (!this.inFlight.has(url)) {
++      this.inFlight.set(url, this._queued(url).finally(() => this.inFlight.delete(url)));
++    }
++    return this.inFlight.get(url);
++  }
++
++  async _queued(url) {
++    if (this.active >= PARALLEL) {
++      await new Promise(resolve => this.waiting.push(resolve));
++    } else {
++      this.active++;
++    }
++
++    try {
++      const body = await this._download(url, MAX_REDIRECTS, Date.now() + this.timeoutMs);
++      const type = imageType(body);
++      if (!type) throw new Error('not an image');
++      this._remember(url, { type, body });
++      return { type, body };
++    } catch (error) {
++      console.warn(`Hub: icon ${url} not shown: ${error.message}`);
++      this._remember(url, { failedAt: Date.now() });
++      return null;
++    } finally {
++      // The free place goes to the next one in the queue
++      const next = this.waiting.shift();
++      if (next) next();
++      else this.active--;
++    }
++  }
++
++  _remember(url, entry) {
++    const old = this.cache.get(url);
++    if (old) this.cacheBytes -= old.body ? old.body.length : 0;
++    this.cache.delete(url);
++    this.cache.set(url, entry);
++    this.cacheBytes += entry.body ? entry.body.length : 0;
++
++    while (this.cacheBytes > MAX_CACHE_BYTES || this.cache.size > MAX_KNOWN) {
++      const [oldest, value] = this.cache.entries().next().value;
++      this.cacheBytes -= value.body ? value.body.length : 0;
++      this.cache.delete(oldest);
++    }
++  }
++
++  async _resolve(host, deadline) {
++    if (net.isIP(host)) return [{ address: host, family: net.isIP(host) }];
++    let timer;
++    try {
++      return await Promise.race([
++        this.lookup(host),
++        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), deadline - Date.now()); })
++      ]);
++    } finally {
++      clearTimeout(timer);
++    }
++  }
++
++  async _download(url, redirects, deadline) {
++    const target = new URL(url);
++    if (target.protocol !== 'http:' && target.protocol !== 'https:') throw new Error('not http or https');
++    if (target.username || target.password) throw new Error('URL with a password');
++
++    const addresses = await this._resolve(target.hostname.replace(/^\[|\]$/g, ''), deadline);
++    if (!addresses.length || !addresses.every(a => this.isPublic(a.address))) {
++      throw new Error('not a public address');
++    }
++    // The connection goes to the address that was checked, a second DNS answer cannot change it
++    const pinned = addresses.find(a => a.family === 4) || addresses[0];
++
++    const response = await new Promise((resolve, reject) => {
++      const request = (target.protocol === 'https:' ? https : http).get(target, {
++        agent: false,
++        headers: { accept: 'image/*', 'accept-encoding': 'identity' },
++        lookup: (host, options, callback) => options.all ?
++          callback(null, [pinned]) : callback(null, pinned.address, pinned.family),
++        signal: AbortSignal.timeout(Math.max(1, deadline - Date.now()))
++      }, resolve);
++      request.on('error', reject);
++    });
++
++    const { statusCode, headers } = response;
++    if ([301, 302, 303, 307, 308].includes(statusCode) && headers.location) {
++      response.destroy();
++      if (!redirects) throw new Error('too many redirects');
++      return this._download(new URL(headers.location, target).href, redirects - 1, deadline);
++    }
++
++    try {
++      if (statusCode !== 200) throw new Error(`HTTP ${statusCode}`);
++      const chunks = [];
++      let size = 0;
++      for await (const chunk of response) {
++        size += chunk.length;
++        if (size > MAX_ICON_BYTES) throw new Error(`larger than ${MAX_ICON_BYTES} bytes`);
++        chunks.push(chunk);
++      }
++      return Buffer.concat(chunks);
++    } finally {
++      response.destroy();
++    }
++  }
++}
++
++module.exports = new HubIconService();

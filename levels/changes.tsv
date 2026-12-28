@@ -1,0 +1,117 @@
+# Every change of the set, one per patch in source/mos/patches. group: the list build.txt names, for
+# later levels. saves: what it stores that plain MOS cannot read or ignores, "-" for nothing. Columns are
+# separated by a tab.
+# group	id	saves	what
+1	mos-api/0001	-	Pools: encrypt a device only when format: true is given
+1	mos-api/0002	-	Pools: accept NonRAID parity as a partition
+1	mos-api/0003	-	Pools: NonRAID create without format keeps the filesystem of each disk
+1	mos-api/0004	ids of imported disks in pools.json and nonraid.dat	Pools: NonRAID members can have array_id and device_id
+1	mos-api/0005	config.readonly in pools.json, which plain MOS ignores	Pools: read-only NonRAID pools with config.readonly
+1	mos-api/0006	-	Pools: register an existing pool
+1	mos-api/0007	mount: false in pools.json, which plain MOS ignores	Pools: NonRAID data disks with mount: false are in the array but not mounted
+1	mos-api/0008	-	Pools: keep a copy of nonraid.dat when a NonRAID pool is removed
+1	mos-api/0009	-	Pools: take a data disk out of a NonRAID pool
+1	mos-api/0010	-	Pools: scripts before a pool is unmounted and after it is mounted
+1	mos-api/0011	-	Pools: MergerFS members may have different file systems
+1	mos-api/0012	-	Pools: replace pools.json in one step
+1	mos-api/0013	-	Settings files: replace them in one step, one change at a time
+1	mos-api/0014	-	Hub: serve template icons through the API
+1	mos-api/0015	the list of what a power failure stopped, which plain MOS does not read	UPS: what was stopped for a power failure is started again, also after a setting or a restart
+1	mos-api/0016	-	MOS: say what a rollback goes back to, refuse when there is nothing
+1	mos-api/0017	-	Disks: the temperature status says ok when a disk was read and is below its limits
+1	mos-api/0018	-	Disks: the list carries the temperature, its limits and where it comes from
+1	mos-api/0019	-	Pools: adopting a filled disk rebuilds the parity, unfit disks are refused, format asks before it erases
+1	mos-api/0020	-	Pools: serve a missing NonRAID data disk from the parity
+1	mos-api/0021	the SnapRAID exclude list of a pool, which plain MOS does not read	Pools: what SnapRAID leaves out is a setting of the pool
+1	mos-api/0022	-	Pools: do not start a NonRAID array that cannot serve its missing data disk
+1	mos-api/0023	-	Auto update: keep an image that is not a MOS release
+1	mos-rootfs/0001	-	mos-mount_disks: a missing parity disk no longer ends the mounting of all pools
+1	mos-rootfs/0002	-	mos-mount_disks: NonRAID members with array_id and device_id
+1	mos-rootfs/0003	-	Read-only NonRAID pools with config.readonly
+1	mos-rootfs/0004	-	mos-mount_disks: NonRAID members with mount false are not mounted
+1	mos-rootfs/0005	-	mos-cron_update: keep the SnapRAID schedules of every pool
+1	mos-rootfs/0006	-	mos-mount_disks: a failed pool does not hand its disks to the next one
+1	mos-rootfs/0007	-	mos-mount_disks: report every pool that is not mounted after boot
+1	mos-rootfs/0008	-	mos-snapraid: run operations that carry options
+1	mos-rootfs/0009	-	mos-snapraid: do not report a run that failed as completed
+1	mos-rootfs/0010	-	mos-snapraid: count the errors a check reports
+1	mos-rootfs/0011	-	Do not start Docker, LXC or VMs when their pool is not mounted
+1	mos-rootfs/0012	-	mos-mount_disks: close the folder of a pool that is not mounted
+1	mos-rootfs/0013	-	mos-docker_autostart: start Compose stacks with their mos.override.yaml
+1	mos-rootfs/0014	-	stop-mos: ask running VMs to shut down before libvirtd stops
+1	mos-rootfs/0015	-	nut-server: the shutdown timer starts, the UPS is seen after a start, stopped containers return
+1	mos-rootfs/0016	-	nut-server: the low limits of the settings take effect
+1	mos-rootfs/0017	-	mos-mount_disks: hand the NonRAID driver whole 4 KiB blocks, unless the superblock records otherwise
+1	mos-rootfs/0018	-	mos-mount_disks: import the slot of a NonRAID disk that was started as missing
+1	mos-rootfs/0019	-	mos-update_check: for an image that is not a release, say it is kept instead of "scheduled"
+1	mos-rootfs/0020	-	mos-mount_disks: say that a NonRAID array started without a disk
+1	mos-rootfs/0021	-	mos-mount_disks: unload the NonRAID driver when the array is not started
+1	mos-frontend/0001	-	Pools: take a disk out of a NonRAID pool, replace its parity
+1	mos-frontend/0002	-	Pools: say what the switches of the add dialog do
+1	mos-frontend/0003	-	Pools: mergerfs disks with other file systems; what format, remove and replace do to the files
+1	mos-frontend/0004	-	Hub: show icons from this server, not from their hosts
+1	mos-frontend/0005	-	Help texts: a component for one field and a Help button for the whole page
+1	mos-frontend/0006	-	Settings, S.M.A.R.T.: a help text for every setting
+1	mos-frontend/0007	-	Settings menu: Diagnostics, Help and the update entries open a dialog first
+1	mos-frontend/0008	-	Settings, system: a help text for every field, clearer names for history, notifications, binfmt and zswap
+1	mos-frontend/0009	-	Settings: add buttons with a text instead of a plus between two lines (NTP, UPS)
+1	mos-frontend/0010	-	Settings, network services: a help text for every field
+1	mos-frontend/0011	-	Settings, Docker service: a help text for every field
+1	mos-frontend/0012	-	Settings, network interfaces: a help text for every field
+1	mos-frontend/0013	-	Settings, MOS Hub: a help text for every field
+1	mos-frontend/0014	-	Settings, cron: a help text for every field
+1	mos-frontend/0015	-	Settings, notifications: a help text for every field
+1	mos-frontend/0016	-	Settings, UPS (NUT): a help text for every field
+1	mos-frontend/0017	-	Settings, users and API tokens: a help text for every field
+1	mos-frontend/0018	-	Settings, ZRAM and boot: a help text for every field
+1	mos-frontend/0019	-	Settings, VM and LXC service: a help text for every field
+1	mos-frontend/0020	-	Settings, sensors, drivers, logs and iSCSI: a help text for every field
+1	mos-frontend/0021	-	Profile, first setup and update dialogs: a help text for every field
+1	mos-frontend/0022	-	Settings: the rollback dialogs say from which version to which
+1	mos-frontend/0023	-	Pools: a help text for every field, and only the choices the API accepts
+1	mos-frontend/0024	-	Shares: a help text for every field
+1	mos-frontend/0025	-	Docker: a help text for every field of containers, stacks and groups
+1	mos-frontend/0026	-	Virtual machines: a help text for every field
+1	mos-frontend/0027	-	LXC: a help text for every field of containers, mounts and backups
+1	mos-frontend/0028	-	Disks: a help text for every field, and only the preclear algorithms the API accepts
+1	mos-frontend/0029	-	Remote mounting: a help text for every field, and only the SMB versions the API accepts
+1	mos-frontend/0030	-	MOS Hub: a help text for every field
+1	mos-frontend/0031	-	File editor: say what the backup box does
+1	mos-frontend/0032	-	File browser: a help text for every field
+1	mos-frontend/0033	-	Dashboard and two-factor login: help for their fields
+1	mos-frontend/0034	-	Pools, Docker, VMs and others: a name for every icon-only button
+1	mos-frontend/0035	-	Disks: show a critical temperature as critical, and no reading as no reading
+1	mos-frontend/0036	-	Disks: the temperature column shows the number and explains it
+1	mos-frontend/0037	-	Settings, system: send the web interface ports as numbers, so that a changed port can be saved
+1	mos-frontend/0038	-	Forms as a table: shared form row, section, page head and apply bar
+1	mos-frontend/0039	-	Docker, LXC, VM, hub, network service and rsync settings: forms as a table
+1	mos-frontend/0040	-	UPS, notification, boot and log settings: forms as a table
+1	mos-frontend/0041	-	Cron, users, ZRAM, drivers and iSCSI pages: add button with words at the title, forms as a table
+1	mos-frontend/0042	-	Network interfaces, sensors and device lists: forms as a table
+1	mos-frontend/0043	-	Shares: create and edit dialogs as a table, two named add buttons instead of the floating menu
+1	mos-frontend/0044	-	Version and updates in the bottom left corner instead of the (i) button
+1	mos-frontend/0045	-	Pools: a second yes to erase a disk when adding it to an array
+1	mos-frontend/0046	-	System and SMART settings: forms as a table, apply bar at the form
+1	mos-frontend/0047	-	User profile and the system update dialog: forms as a table
+1	mos-frontend/0048	-	Pools: create and settings dialogs as a table, two named add buttons instead of the floating menu
+1	mos-frontend/0049	-	Docker create and change pages as a table: names beside fields, one section a list, the button at the end of the form
+1	mos-frontend/0050	-	LXC: create and mounts dialogs as a table, a named create button beside the title instead of the floating one
+1	mos-frontend/0051	-	VM: create and edit dialogs as a table, a named create button beside the title instead of the floating menu
+1	mos-frontend/0052	-	Lists: the button that adds an entry says what it adds
+1	mos-frontend/0053	-	The larger dialogs and the compose page as a table; the compose create button at the end of the form
+1	mos-frontend/0054	-	Docker: a named create button and an actions menu beside the title instead of the floating button
+1	mos-frontend/0055	-	Disks and remote mounting: named buttons beside the title instead of the floating one
+1	mos-frontend/0056	-	Plugins and Hub: named buttons beside the title instead of the floating one
+1	mos-frontend/0057	-	LXC backups: named buttons beside the title instead of the floating one
+1	mos-frontend/0058	-	Dashboard and notifications: a named button beside the title instead of the floating one
+1	mos-frontend/0059	-	Pools: a field for what SnapRAID leaves out of the parity
+1	mos-frontend/0060	-	Named buttons: flat, the variant that reaches 4.5:1 on light and dark
+1	mos-frontend/0061	-	A tooltip on each named button that changes something: what it does and what it leaves alone
+1	mos-frontend/0062	-	Translations (de, not reviewed by a speaker): the form and apply bar strings
+1	mos-frontend/0063	-	Translations (es, not reviewed by a speaker): the form and apply bar strings
+1	mos-frontend/0064	-	Translations (fr, not reviewed by a speaker): the form and apply bar strings
+1	mos-frontend/0065	-	Translations (vi, not reviewed by a speaker): the form and apply bar strings
+1	mos-frontend/0066	-	Translations (zh, not reviewed by a speaker): the form and apply bar strings
+1	mos-frontend/0067	-	Translations (zh-TW, not reviewed by a speaker): the form and apply bar strings
+1	mos-frontend/0068	-	An image that is not a MOS release: name and build in the version corner, and said before Update system
+1	mos-frontend/0069	-	Pools: ask before a NonRAID pool is started without a disk

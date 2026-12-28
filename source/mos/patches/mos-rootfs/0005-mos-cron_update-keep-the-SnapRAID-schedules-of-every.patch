@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Sun, 27 Dec 2026 13:23:55 +0200
+Subject: [PATCH] mos-cron_update: keep the SnapRAID schedules of every pool
+
+Each mergerfs pool with sync enabled replaced the list built so far, so only the last pool got its sync, scrub and check lines.
+---
+ rootfs_files/usr/local/bin/mos-cron_update | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/rootfs_files/usr/local/bin/mos-cron_update b/rootfs_files/usr/local/bin/mos-cron_update
+index e8b8850..07ad9ef 100644
+--- a/rootfs_files/usr/local/bin/mos-cron_update
++++ b/rootfs_files/usr/local/bin/mos-cron_update
+@@ -51,7 +51,7 @@ if [ "$POOLS_MERGERFS" != "" ] && [ "$POOLS_MERGERFS" != "null" ]; then
+       POOL_NAME=$(echo "$POOLS_JSON" | jq -r ".[] | select(.id == \"$pool\") | .name")
+       SYNC_SCHEDULE=$(echo "$POOLS_JSON" | jq -r ".[] | select(.id == \"$pool\") | .config.sync.schedule")
+       SYNC_SCHEDULE=$(convert_schedule "$SYNC_SCHEDULE")
+-      pools_cron="# MOS $POOL_NAME Parity Sync:"'\n'"$SYNC_SCHEDULE /usr/local/bin/mos-snapraid $POOL_NAME sync > /dev/null 2>&1"'\n'
++      pools_cron="$pools_cron# MOS $POOL_NAME Parity Sync:"'\n'"$SYNC_SCHEDULE /usr/local/bin/mos-snapraid $POOL_NAME sync > /dev/null 2>&1"'\n'
+       SCRUB_ENABLED=$(echo "$POOLS_JSON" | jq -r ".[] | select(.id == \"$pool\") | .config.sync.scrub.enabled")
+       if [ "$SCRUB_ENABLED" != "" ] && [ "$SCRUB_ENABLED" != "null" ] && [ "$SCRUB_ENABLED" == "true" ]; then
+         SCRUB_SCHEDULE=$(echo "$POOLS_JSON" | jq -r ".[] | select(.id == \"$pool\") | .config.sync.scrub.schedule")

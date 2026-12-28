@@ -1,0 +1,112 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:28:52 +0200
+Subject: [PATCH] Settings, cron: a help text for every field
+
+---
+ src/locales/en.json            | 10 +++++++
+ src/views/mosSettings/cron.vue | 49 +++++++++++++++++++++++++---------
+ 2 files changed, 47 insertions(+), 12 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 18409d6..f86fbcf 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -2093,6 +2093,16 @@
+       "check_schedule": "When to look, in cron form. Default: 10 1 * * *, every night at 01:10.",
+       "auto_update": "Installs newer plugin versions without asking. Services that a plugin provides may restart. Default: off.",
+       "auto_schedule": "When to install them, in cron form. Default: 10 2 * * SAT, Saturdays at 02:10."
++    },
++    "cron": {
++      "enabled": "Off: the job is kept but does not run.",
++      "name": "What you call the job. Example: nightly copy.",
++      "schedule": "When it runs: minute hour day month weekday, or a shortcut such as {'@'}daily or {'@'}reboot. Example: 30 2 * * *, every day at 02:30.",
++      "command": "A command that runs as root on this schedule. Not needed if you write a script below. Example: /mnt/main/scripts/copy.sh.",
++      "script": "Lines of a shell script. MOS saves it as a file and runs that with bash, in place of the command; its output is thrown away, so write to a log file if you need it.",
++      "script_path": "Where the script file is stored. It cannot be changed here.",
++      "script_size": "Size of the script file in bytes.",
++      "script_content": "The script as it runs, with bash and as root. Saving replaces the file."
+     }
+   }
+ }
+diff --git a/src/views/mosSettings/cron.vue b/src/views/mosSettings/cron.vue
+index 459d2c2..573e53d 100644
+--- a/src/views/mosSettings/cron.vue
++++ b/src/views/mosSettings/cron.vue
+@@ -113,11 +113,21 @@
+       <v-card-title>{{ $t('create cron job') }}</v-card-title>
+       <v-card-text class="pa-4 pt-2 pb-2 overflow-y-auto" style="max-height: 60vh">
+         <v-form>
+-          <v-switch v-model="createCronJobDialog.enabled" :label="$t('enabled')" inset color="green" density="compact"></v-switch>
+-          <v-text-field v-model="createCronJobDialog.name" :label="$t('name')" required></v-text-field>
+-          <v-text-field v-model="createCronJobDialog.schedule" :label="$t('schedule')" required append-inner-icon="mdi-calendar-clock" @click:append-inner="openCronDialog('create')"></v-text-field>
+-          <v-text-field v-model="createCronJobDialog.command" :label="$t('command')" required></v-text-field>
+-          <v-textarea v-model="createCronJobDialog.script" :label="$t('script')" rows="5" required></v-textarea>
++          <helpTip :text="$t('helpText.cron.enabled')" inline>
++            <v-switch v-model="createCronJobDialog.enabled" :label="$t('enabled')" inset color="green" density="compact"></v-switch>
++          </helpTip>
++          <helpTip :text="$t('helpText.cron.name')">
++            <v-text-field v-model="createCronJobDialog.name" :label="$t('name')" required></v-text-field>
++          </helpTip>
++          <helpTip :text="$t('helpText.cron.schedule')">
++            <v-text-field v-model="createCronJobDialog.schedule" :label="$t('schedule')" required append-inner-icon="mdi-calendar-clock" @click:append-inner="openCronDialog('create')"></v-text-field>
++          </helpTip>
++          <helpTip :text="$t('helpText.cron.command')">
++            <v-text-field v-model="createCronJobDialog.command" :label="$t('command')" required></v-text-field>
++          </helpTip>
++          <helpTip :text="$t('helpText.cron.script')">
++            <v-textarea v-model="createCronJobDialog.script" :label="$t('script')" rows="5" required></v-textarea>
++          </helpTip>
+         </v-form>
+       </v-card-text>
+       <v-divider />
+@@ -135,10 +145,18 @@
+       <v-card-title>{{ $t('change cron job') }}</v-card-title>
+       <v-card-text class="pa-4 pt-2 pb-2 overflow-y-auto" style="max-height: 60vh">
+         <v-form>
+-          <v-switch v-model="changeCronJobDialog.enabled" :label="$t('enabled')" inset color="green" density="compact"></v-switch>
+-          <v-text-field v-model="changeCronJobDialog.name" :label="$t('name')" required></v-text-field>
+-          <v-text-field v-model="changeCronJobDialog.schedule" :label="$t('schedule')" required append-inner-icon="mdi-calendar-clock" @click:append-inner="openCronDialog('change')"></v-text-field>
+-          <v-text-field v-model="changeCronJobDialog.command" :label="$t('command')" required></v-text-field>
++          <helpTip :text="$t('helpText.cron.enabled')" inline>
++            <v-switch v-model="changeCronJobDialog.enabled" :label="$t('enabled')" inset color="green" density="compact"></v-switch>
++          </helpTip>
++          <helpTip :text="$t('helpText.cron.name')">
++            <v-text-field v-model="changeCronJobDialog.name" :label="$t('name')" required></v-text-field>
++          </helpTip>
++          <helpTip :text="$t('helpText.cron.schedule')">
++            <v-text-field v-model="changeCronJobDialog.schedule" :label="$t('schedule')" required append-inner-icon="mdi-calendar-clock" @click:append-inner="openCronDialog('change')"></v-text-field>
++          </helpTip>
++          <helpTip :text="$t('helpText.cron.command')">
++            <v-text-field v-model="changeCronJobDialog.command" :label="$t('command')" required></v-text-field>
++          </helpTip>
+         </v-form>
+       </v-card-text>
+       <v-divider />
+@@ -173,9 +191,15 @@
+     <v-card class="pa-0">
+       <v-card-title>{{ $t('change script') }} - {{ changeScriptDialog.name }}</v-card-title>
+       <v-card-text>
+-        <v-text-field v-model="changeScriptDialog.path" :label="$t('path')" readonly></v-text-field>
+-        <v-text-field v-model="changeScriptDialog.size" :label="$t('size')" readonly></v-text-field>
+-        <v-textarea v-model="changeScriptDialog.content" :label="$t('script')" rows="10"></v-textarea>
++        <helpTip :text="$t('helpText.cron.script_path')">
++          <v-text-field v-model="changeScriptDialog.path" :label="$t('path')" readonly></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('helpText.cron.script_size')">
++          <v-text-field v-model="changeScriptDialog.size" :label="$t('size')" readonly></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('helpText.cron.script_content')">
++          <v-textarea v-model="changeScriptDialog.content" :label="$t('script')" rows="10"></v-textarea>
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -200,6 +224,7 @@ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
+ import CronScheduleDialog from '@/components/cronScheduleDialog.vue';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const cronJobs = ref([]);

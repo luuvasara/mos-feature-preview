@@ -1,0 +1,264 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 11:00:15 +0200
+Subject: [PATCH] LXC: create and mounts dialogs as a table, a named create
+ button beside the title instead of the floating one
+
+---
+ src/views/lxc.vue | 197 ++++++++++++++++++++--------------------------
+ 1 file changed, 86 insertions(+), 111 deletions(-)
+
+diff --git a/src/views/lxc.vue b/src/views/lxc.vue
+index b890463..99c6dae 100644
+--- a/src/views/lxc.vue
++++ b/src/views/lxc.vue
+@@ -6,6 +6,7 @@
+           <div class="d-flex align-center flex-wrap ga-3 mb-4">
+             <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+             <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ t('lxc containers') }}</h2>
++            <v-btn color="primary" variant="tonal" prepend-icon="mdi-plus" @click="openCreateDialog()">{{ $t('create lxc container') }}</v-btn>
+             <v-spacer />
+             <helpTip class="flex-grow-1" :text="$t('pageHelp.lxc.search')">
+               <v-text-field v-model="searchTerm" :aria-label="t('search')" :placeholder="t('search')" density="compact" hide-details clearable class="search-field" prepend-inner-icon="mdi-magnify" />
+@@ -166,28 +167,28 @@
+   <!-- Create LXC Dialog -->
+   <v-dialog v-model="createDialog.value" max-width="700">
+     <v-card class="pa-0" :title="$t('create lxc container')" prepend-icon="mdi-plus">
+-      <v-card-text>
+-        <helpTip :text="$t('pageHelp.lxc.name')">
+-          <v-text-field v-model="createDialog.name" :label="$t('name')" required />
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.lxc.distribution')">
+-          <v-select v-model="createDialog.distribution" :items="images.map((image) => image.name)" :label="$t('distribution')" :loading="lxcImagesLoading" required />
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.lxc.release')">
+-          <v-select v-model="createDialog.release" :items="getReleasesfromDistribution(createDialog.distribution)" :label="$t('release')" :loading="lxcImagesLoading" required />
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.lxc.arch')">
++      <v-card-text class="f-dialog">
++        <formRow :label="$t('name')" :help="$t('pageHelp.lxc.name')" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="createDialog.name" required />
++        </formRow>
++        <formRow :label="$t('distribution')" :help="$t('pageHelp.lxc.distribution')" v-slot="{ id }">
++          <v-select :id="id" hide-details="auto" v-model="createDialog.distribution" :items="images.map((image) => image.name)" :loading="lxcImagesLoading" required />
++        </formRow>
++        <formRow :label="$t('release')" :help="$t('pageHelp.lxc.release')" v-slot="{ id }">
++          <v-select :id="id" hide-details="auto" v-model="createDialog.release" :items="getReleasesfromDistribution(createDialog.distribution)" :loading="lxcImagesLoading" required />
++        </formRow>
++        <formRow :label="$t('architecture')" :help="$t('pageHelp.lxc.arch')" v-slot="{ id }">
+           <v-select
++            :id="id" hide-details="auto"
+             v-model="createDialog.arch"
+             :items="getArchitectuesfromDistribution(createDialog.distribution, createDialog.release)"
+-            :label="$t('architecture')"
+             :loading="lxcImagesLoading"
+             required
+           />
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.lxc.description')">
+-          <v-textarea v-model="createDialog.description" :label="$t('description')" rows="2" />
+-        </helpTip>
++        </formRow>
++        <formRow :label="$t('description')" :help="$t('pageHelp.lxc.description')" v-slot="{ id }">
++          <v-textarea :id="id" hide-details="auto" v-model="createDialog.description" rows="2" />
++        </formRow>
+         <v-divider class="my-3"></v-divider>
+ 
+         <div class="d-flex align-center justify-space-between mb-2">
+@@ -201,57 +202,46 @@
+           {{ $t('no mounts defined') }}
+         </v-sheet>
+ 
+-        <v-sheet v-for="(mount, i) in createDialog.mounts" :key="i" border rounded class="pa-3 mb-2">
+-          <v-row align="center">
+-            <v-col cols="12" sm="3">
+-              <helpTip :text="$t('pageHelp.lxc.mount_source')">
+-                <v-text-field
+-                  v-model="mount.source"
+-                  :label="$t('source')"
+-                  density="compact"
+-                  variant="outlined"
+-                  hide-details
+-                  append-inner-icon="mdi-folder-open"
+-                  @click:append-inner="
+-                    () => {
+-                      currentCreateMountIndex = i;
+-                      fsDialogVisibleCreate = true;
+-                    }
+-                  "
+-                />
+-              </helpTip>
+-            </v-col>
+-            <v-col cols="12" sm="3">
+-              <helpTip :text="$t('pageHelp.lxc.mount_destination')">
+-                <v-text-field v-model="mount.destination" :label="$t('destination')" density="compact" variant="outlined" hide-details />
+-              </helpTip>
+-            </v-col>
+-            <v-col cols="6" sm="2">
+-              <helpTip :text="$t('pageHelp.lxc.mount_type')">
+-                <v-select v-model="mount.type" :items="['file', 'directory']" :label="$t('type')" density="compact" variant="outlined" hide-details />
+-              </helpTip>
+-            </v-col>
+-            <v-col cols="4" sm="3" class="d-flex justify-center">
+-              <helpTip :text="$t('pageHelp.lxc.mount_readonly')" inline>
+-                <v-checkbox v-model="mount.readonly" :label="$t('readonly')" density="compact" hide-details class="flex-grow-0" style="white-space: nowrap" />
+-              </helpTip>
+-            </v-col>
+-            <v-col cols="2" sm="1" class="d-flex justify-end">
+-              <v-btn icon="mdi-delete-outline" :aria-label="$t('remove')" :title="$t('remove')" variant="text" color="error" size="small" @click="createDialog.mounts.splice(i, 1)" />
+-            </v-col>
+-          </v-row>
+-        </v-sheet>
++        <div v-for="(mount, i) in createDialog.mounts" :key="i" class="f-item">
++          <formRow :label="$t('source')" :help="$t('pageHelp.lxc.mount_source')" v-slot="{ id }">
++            <v-text-field
++              :id="id"
++              v-model="mount.source"
++              variant="outlined"
++              hide-details
++              append-inner-icon="mdi-folder-open"
++              @click:append-inner="
++                () => {
++                  currentCreateMountIndex = i;
++                  fsDialogVisibleCreate = true;
++                }
++              "
++            />
++          </formRow>
++          <formRow :label="$t('destination')" :help="$t('pageHelp.lxc.mount_destination')" v-slot="{ id }">
++            <v-text-field :id="id" v-model="mount.destination" variant="outlined" hide-details />
++          </formRow>
++          <formRow :label="$t('type')" :help="$t('pageHelp.lxc.mount_type')" v-slot="{ id }">
++            <v-select :id="id" v-model="mount.type" :items="['file', 'directory']" variant="outlined" hide-details />
++          </formRow>
++          <formRow :label="$t('readonly')" :help="$t('pageHelp.lxc.mount_readonly')" toggle v-slot="{ id }">
++            <v-checkbox :id="id" v-model="mount.readonly" hide-details class="flex-grow-0" style="white-space: nowrap" />
++          </formRow>
++          <div class="f-item__remove">
++            <v-btn icon="mdi-delete-outline" :aria-label="$t('remove')" :title="$t('remove')" variant="text" color="error" size="small" @click="createDialog.mounts.splice(i, 1)" />
++          </div>
++        </div>
+ 
+         <v-divider class="my-3"></v-divider>
+-        <helpTip :text="$t('pageHelp.lxc.unprivileged')" inline>
+-          <v-switch v-model="createDialog.unprivileged" :label="$t('unprivileged')" class="mt-2" inset density="compact" hide-details="auto" color="green" />
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.lxc.autostart_new')" inline>
+-          <v-switch v-model="createDialog.autostart" :label="$t('autostart')" class="mt-2" inset density="compact" hide-details="auto" color="green" />
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.lxc.start_after')" inline>
+-          <v-switch v-model="createDialog.start_after_creation" :label="$t('start after creation')" class="mt-2" inset density="compact" hide-details="auto" color="green" />
+-        </helpTip>
++        <formRow :label="$t('unprivileged')" :help="$t('pageHelp.lxc.unprivileged')" toggle v-slot="{ id }">
++          <v-switch :id="id" v-model="createDialog.unprivileged" class="mt-2" inset hide-details="auto" color="green" />
++        </formRow>
++        <formRow :label="$t('autostart')" :help="$t('pageHelp.lxc.autostart_new')" toggle v-slot="{ id }">
++          <v-switch :id="id" v-model="createDialog.autostart" class="mt-2" inset hide-details="auto" color="green" />
++        </formRow>
++        <formRow :label="$t('start after creation')" :help="$t('pageHelp.lxc.start_after')" toggle v-slot="{ id }">
++          <v-switch :id="id" v-model="createDialog.start_after_creation" class="mt-2" inset hide-details="auto" color="green" />
++        </formRow>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -284,7 +274,7 @@
+   <!-- Mounts Dialog -->
+   <v-dialog v-model="mountsDialog.value" max-width="700">
+     <v-card class="pa-0" :title="$t('mounts')" prepend-icon="mdi-database">
+-      <v-card-text>
++      <v-card-text class="f-dialog">
+         <div class="d-flex align-center justify-space-between mb-2">
+           <span class="text-subtitle-2"></span>
+           <v-btn variant="text" color="success" size="small" prepend-icon="mdi-plus" @click="mountsDialog.lxc?.mounts?.push({ source: '', destination: '', readonly: false, type: 'file' })">
+@@ -296,46 +286,35 @@
+           {{ $t('no mounts defined') }}
+         </v-sheet>
+ 
+-        <v-sheet v-for="(mount, i) in mountsDialog.lxc ? mountsDialog.lxc.mounts : []" :key="i" border rounded class="pa-3 mb-2">
+-          <v-row align="center">
+-            <v-col cols="12" sm="3">
+-              <helpTip :text="$t('pageHelp.lxc.mount_source')">
+-                <v-text-field
+-                  v-model="mount.source"
+-                  :label="$t('source')"
+-                  density="compact"
+-                  variant="outlined"
+-                  hide-details
+-                  append-inner-icon="mdi-folder-open"
+-                  @click:append-inner="
+-                    () => {
+-                      currentMountIndex = i;
+-                      fsDialogVisible = true;
+-                    }
+-                  "
+-                />
+-              </helpTip>
+-            </v-col>
+-            <v-col cols="12" sm="3">
+-              <helpTip :text="$t('pageHelp.lxc.mount_destination')">
+-                <v-text-field v-model="mount.destination" :label="$t('destination')" density="compact" variant="outlined" hide-details />
+-              </helpTip>
+-            </v-col>
+-            <v-col cols="6" sm="2">
+-              <helpTip :text="$t('pageHelp.lxc.mount_type')">
+-                <v-select v-model="mount.type" :items="['file', 'directory']" :label="$t('type')" density="compact" variant="outlined" hide-details />
+-              </helpTip>
+-            </v-col>
+-            <v-col cols="4" sm="3" class="d-flex justify-center">
+-              <helpTip :text="$t('pageHelp.lxc.mount_readonly')" inline>
+-                <v-checkbox v-model="mount.readonly" :label="$t('readonly')" density="compact" hide-details class="flex-grow-0" style="white-space: nowrap" />
+-              </helpTip>
+-            </v-col>
+-            <v-col cols="2" sm="1" class="d-flex justify-end">
+-              <v-btn icon="mdi-delete-outline" :aria-label="$t('remove')" :title="$t('remove')" variant="text" color="error" size="small" @click="mountsDialog.lxc?.mounts?.splice(i, 1)" />
+-            </v-col>
+-          </v-row>
+-        </v-sheet>
++        <div v-for="(mount, i) in mountsDialog.lxc ? mountsDialog.lxc.mounts : []" :key="i" class="f-item">
++          <formRow :label="$t('source')" :help="$t('pageHelp.lxc.mount_source')" v-slot="{ id }">
++            <v-text-field
++              :id="id"
++              v-model="mount.source"
++              variant="outlined"
++              hide-details
++              append-inner-icon="mdi-folder-open"
++              @click:append-inner="
++                () => {
++                  currentMountIndex = i;
++                  fsDialogVisible = true;
++                }
++              "
++            />
++          </formRow>
++          <formRow :label="$t('destination')" :help="$t('pageHelp.lxc.mount_destination')" v-slot="{ id }">
++            <v-text-field :id="id" v-model="mount.destination" variant="outlined" hide-details />
++          </formRow>
++          <formRow :label="$t('type')" :help="$t('pageHelp.lxc.mount_type')" v-slot="{ id }">
++            <v-select :id="id" v-model="mount.type" :items="['file', 'directory']" variant="outlined" hide-details />
++          </formRow>
++          <formRow :label="$t('readonly')" :help="$t('pageHelp.lxc.mount_readonly')" toggle v-slot="{ id }">
++            <v-checkbox :id="id" v-model="mount.readonly" hide-details class="flex-grow-0" style="white-space: nowrap" />
++          </formRow>
++          <div class="f-item__remove">
++            <v-btn icon="mdi-delete-outline" :aria-label="$t('remove')" :title="$t('remove')" variant="text" color="error" size="small" @click="mountsDialog.lxc?.mounts?.splice(i, 1)" />
++          </div>
++        </div>
+       </v-card-text>
+       <v-card-actions>
+         <v-spacer />
+@@ -381,14 +360,10 @@
+       }
+     "
+   />
+-
+-  <!-- Floating Action Button -->
+-  <v-fab :aria-label="$t('create')" :title="$t('create')" @click="openCreateDialog()" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+-    <v-icon>mdi-plus</v-icon>
+-  </v-fab>
+ </template>
+ 
+ <script setup>
++import formRow from '@/components/form/formRow.vue';
+ import { ref, onMounted, reactive, onUnmounted, computed } from 'vue';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { copyToClipboard } from '@/composables/clipboard';

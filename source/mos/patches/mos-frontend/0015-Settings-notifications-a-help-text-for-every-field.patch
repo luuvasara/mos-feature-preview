@@ -1,0 +1,263 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:29:36 +0200
+Subject: [PATCH] Settings, notifications: a help text for every field
+
+---
+ src/locales/en.json                     |  22 +++
+ src/views/mosSettings/notifications.vue | 193 +++++++++++++++---------
+ 2 files changed, 142 insertions(+), 73 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index f86fbcf..197bc0b 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -2103,6 +2103,28 @@
+       "script_path": "Where the script file is stored. It cannot be changed here.",
+       "script_size": "Size of the script file in bytes.",
+       "script_content": "The script as it runs, with bash and as root. Saving replaces the file."
++    },
++    "notifications": {
++      "enabled": "Off: nothing is sent this way. Notifications still show in MOS.",
++      "smtp_host": "The outgoing mail server of your mail provider. Example: smtp.example.com.",
++      "smtp_port": "Port of that server. Your mail provider names it: usually 587, or 465. Default: 587.",
++      "smtp_tls": "Encrypts the connection to the mail server, so the password and the message cannot be read on the way. Default: on.",
++      "smtp_user": "Login name at the mail server, often your whole mail address.",
++      "smtp_password": "Password for that login. Many providers want a separate app password here rather than your normal one.",
++      "from": "Address the mail comes from. Most providers require it to be your own account.",
++      "to": "Addresses that get the notifications, separated by commas.",
++      "subject": "Subject line of the mail. {'{{.Title}}'} is replaced by the title of the notification, which starts with the server's name.",
++      "levels": "Which notifications are sent this way, by urgency. Keep warning and alert at least, or you miss problems.",
++      "body": "Text of the mail. {'{{.Message}}'} is replaced by the notification's message.",
++      "alert_mapping": "Gives each level the value your service expects where the text uses {'{{.Priority}}'}. Example: {'{\"warning\": 5, \"alert\": 8}'}. Empty {'{}'}: the level name is used.",
++      "user": "Name the service asks for, if it does; for Discord the name shown on messages.",
++      "token": "Secret key the service gave you for sending. Treat it like a password.",
++      "url": "Web address the notification is sent to, as the service's own instructions give it.",
++      "method": "How the web request is made. POST is what notification services normally expect.",
++      "headers": "Extra lines sent with the request, as JSON. Example: {'{\"Content-Type\": \"application/json\"}'}.",
++      "request_body": "What is sent, as JSON in the service's format. {'{{.Title}}'}, {'{{.Message}}'}, {'{{.Priority}}'} and {'{{.Color}}'} are filled in for each notification.",
++      "color_prio": "A colour per level, used where the text has {'{{.Color}}'}, for services that show coloured messages.",
++      "provider_name": "Name of the new service on this page. Example: ntfy-phone."
+     }
+   }
+ }
+diff --git a/src/views/mosSettings/notifications.vue b/src/views/mosSettings/notifications.vue
+index 3bb3471..52028c2 100644
+--- a/src/views/mosSettings/notifications.vue
++++ b/src/views/mosSettings/notifications.vue
+@@ -33,80 +33,124 @@
+             <v-window v-if="providerNames.length > 0" v-model="selectedProvider">
+               <v-window-item v-for="provider in providerNames" :key="`window-${provider}`" :value="provider">
+                 <template v-if="provider === EMAIL_PROVIDER">
+-                  <v-switch v-model="providers[provider].enabled" :label="$t('enabled')" color="green" density="compact" inset hide-details="auto"></v-switch>
+-                  <v-text-field v-model="providers[provider].smtp_host" :label="$t('smtp host')" class="mt-4" hide-details="auto"></v-text-field>
+-                  <v-text-field v-model.number="providers[provider].smtp_port" :label="$t('smtp port')" type="number" class="mt-4" hide-details="auto"></v-text-field>
+-                  <v-switch v-model="providers[provider].smtp_tls" :label="$t('smtp tls')" color="green" density="compact" inset class="mt-2" hide-details="auto"></v-switch>
+-                  <v-text-field v-model="providers[provider].smtp_user" :label="$t('smtp user')" class="mt-4" hide-details="auto"></v-text-field>
+-                  <v-text-field v-model="providers[provider].smtp_password" :label="$t('smtp password')" :type="showSmtpPassword ? 'text' : 'password'" :append-inner-icon="showSmtpPassword ? 'mdi-eye-off' : 'mdi-eye'" @click:append-inner="showSmtpPassword = !showSmtpPassword" class="mt-4" hide-details="auto"></v-text-field>
+-                  <v-text-field v-model="providers[provider].from" :label="$t('sender')" type="email" class="mt-4" hide-details="auto"></v-text-field>
+-                  <v-text-field :model-value="getEmailToValue()" @update:model-value="setEmailToValue" :label="$t('receiver')" class="mt-4" hide-details="auto"></v-text-field>
+-                  <v-text-field v-model="providers[provider].subject" :label="$t('subject')" class="mt-4" hide-details="auto"></v-text-field>
+-                  <v-select v-model="providers[provider].levels" :items="notificationLevels" :label="$t('notification levels')" multiple chips class="mt-4" hide-details="auto"></v-select>
+-                  <v-textarea v-model="providers[provider].body" :label="$t('body')" class="mt-4" rows="6" auto-grow hide-details="auto"></v-textarea>
+-                  <v-textarea
+-                    v-model="jsonEditors[provider].alert_mapping"
+-                    :label="$t('alert mapping (json)')"
+-                    class="mt-4"
+-                    rows="4"
+-                    auto-grow
+-                    density="compact"
+-                    hide-details="auto"
+-                    :error="!isJsonValid(provider, 'alert_mapping')"
+-                    :error-messages="!isJsonValid(provider, 'alert_mapping') ? $t('invalid json') : ''"
+-                  ></v-textarea>
++                  <helpTip :text="$t('helpText.notifications.enabled')" inline>
++                    <v-switch v-model="providers[provider].enabled" :label="$t('enabled')" color="green" density="compact" inset hide-details="auto"></v-switch>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.notifications.smtp_host')">
++                    <v-text-field v-model="providers[provider].smtp_host" :label="$t('smtp host')" class="mt-4" hide-details="auto"></v-text-field>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.notifications.smtp_port')">
++                    <v-text-field v-model.number="providers[provider].smtp_port" :label="$t('smtp port')" type="number" class="mt-4" hide-details="auto"></v-text-field>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.notifications.smtp_tls')" inline>
++                    <v-switch v-model="providers[provider].smtp_tls" :label="$t('smtp tls')" color="green" density="compact" inset class="mt-2" hide-details="auto"></v-switch>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.notifications.smtp_user')">
++                    <v-text-field v-model="providers[provider].smtp_user" :label="$t('smtp user')" class="mt-4" hide-details="auto"></v-text-field>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.notifications.smtp_password')">
++                    <v-text-field v-model="providers[provider].smtp_password" :label="$t('smtp password')" :type="showSmtpPassword ? 'text' : 'password'" :append-inner-icon="showSmtpPassword ? 'mdi-eye-off' : 'mdi-eye'" @click:append-inner="showSmtpPassword = !showSmtpPassword" class="mt-4" hide-details="auto"></v-text-field>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.notifications.from')">
++                    <v-text-field v-model="providers[provider].from" :label="$t('sender')" type="email" class="mt-4" hide-details="auto"></v-text-field>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.notifications.to')">
++                    <v-text-field :model-value="getEmailToValue()" @update:model-value="setEmailToValue" :label="$t('receiver')" class="mt-4" hide-details="auto"></v-text-field>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.notifications.subject')">
++                    <v-text-field v-model="providers[provider].subject" :label="$t('subject')" class="mt-4" hide-details="auto"></v-text-field>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.notifications.levels')">
++                    <v-select v-model="providers[provider].levels" :items="notificationLevels" :label="$t('notification levels')" multiple chips class="mt-4" hide-details="auto"></v-select>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.notifications.body')">
++                    <v-textarea v-model="providers[provider].body" :label="$t('body')" class="mt-4" rows="6" auto-grow hide-details="auto"></v-textarea>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.notifications.alert_mapping')">
++                    <v-textarea
++                      v-model="jsonEditors[provider].alert_mapping"
++                      :label="$t('alert mapping (json)')"
++                      class="mt-4"
++                      rows="4"
++                      auto-grow
++                      density="compact"
++                      hide-details="auto"
++                      :error="!isJsonValid(provider, 'alert_mapping')"
++                      :error-messages="!isJsonValid(provider, 'alert_mapping') ? $t('invalid json') : ''"
++                    ></v-textarea>
++                  </helpTip>
+                 </template>
+                 <template v-else>
+-                  <v-switch v-model="providers[provider].enabled" :label="$t('enabled')" color="green" density="compact" inset hide-details="auto"></v-switch>
+-                  <v-text-field v-model="providers[provider].user" :label="$t('user')" class="mt-4" hide-details="auto"></v-text-field>
+-                  <v-text-field v-model="providers[provider].token" :label="$t('token')" class="mt-4" hide-details="auto"></v-text-field>
+-                  <v-text-field v-model="providers[provider].url" :label="$t('url')" class="mt-4" hide-details="auto"></v-text-field>
+-                  <v-select v-model="providers[provider].method" :items="getMethodOptions(provider)" :label="$t('method')" class="mt-4" hide-details="auto"></v-select>
+-                  <v-select v-model="providers[provider].levels" :items="notificationLevels" :label="$t('notification levels')" multiple chips class="mt-4" hide-details="auto"></v-select>
+-                  <v-textarea
+-                    v-model="jsonEditors[provider].headers"
+-                    :label="$t('headers (json)')"
+-                    class="mt-4"
+-                    rows="4"
+-                    auto-grow
+-                    density="compact"
+-                    hide-details="auto"
+-                    :error="!isJsonValid(provider, 'headers')"
+-                    :error-messages="!isJsonValid(provider, 'headers') ? $t('invalid json') : ''"
+-                  ></v-textarea>
+-                  <v-textarea
+-                    v-model="jsonEditors[provider].body"
+-                    :label="$t('body (json)')"
+-                    class="mt-4"
+-                    rows="7"
+-                    auto-grow
+-                    density="compact"
+-                    hide-details="auto"
+-                    :error="!isJsonValid(provider, 'body')"
+-                    :error-messages="!isJsonValid(provider, 'body') ? $t('invalid json') : ''"
+-                  ></v-textarea>
+-                  <v-textarea
+-                    v-model="jsonEditors[provider].alert_mapping"
+-                    :label="$t('alert mapping (json)')"
+-                    class="mt-4"
+-                    rows="4"
+-                    auto-grow
+-                    density="compact"
+-                    hide-details="auto"
+-                    :error="!isJsonValid(provider, 'alert_mapping')"
+-                    :error-messages="!isJsonValid(provider, 'alert_mapping') ? $t('invalid json') : ''"
+-                  ></v-textarea>
+-                  <v-textarea
+-                    v-model="jsonEditors[provider].color_prio"
+-                    :label="$t('color priority (json)')"
+-                    class="mt-4"
+-                    rows="4"
+-                    auto-grow
+-                    density="compact"
+-                    hide-details="auto"
+-                    :error="!isJsonValid(provider, 'color_prio')"
+-                    :error-messages="!isJsonValid(provider, 'color_prio') ? $t('invalid json') : ''"
+-                  ></v-textarea>
++                  <helpTip :text="$t('helpText.notifications.enabled')" inline>
++                    <v-switch v-model="providers[provider].enabled" :label="$t('enabled')" color="green" density="compact" inset hide-details="auto"></v-switch>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.notifications.user')">
++                    <v-text-field v-model="providers[provider].user" :label="$t('user')" class="mt-4" hide-details="auto"></v-text-field>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.notifications.token')">
++                    <v-text-field v-model="providers[provider].token" :label="$t('token')" class="mt-4" hide-details="auto"></v-text-field>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.notifications.url')">
++                    <v-text-field v-model="providers[provider].url" :label="$t('url')" class="mt-4" hide-details="auto"></v-text-field>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.notifications.method')">
++                    <v-select v-model="providers[provider].method" :items="getMethodOptions(provider)" :label="$t('method')" class="mt-4" hide-details="auto"></v-select>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.notifications.levels')">
++                    <v-select v-model="providers[provider].levels" :items="notificationLevels" :label="$t('notification levels')" multiple chips class="mt-4" hide-details="auto"></v-select>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.notifications.headers')">
++                    <v-textarea
++                      v-model="jsonEditors[provider].headers"
++                      :label="$t('headers (json)')"
++                      class="mt-4"
++                      rows="4"
++                      auto-grow
++                      density="compact"
++                      hide-details="auto"
++                      :error="!isJsonValid(provider, 'headers')"
++                      :error-messages="!isJsonValid(provider, 'headers') ? $t('invalid json') : ''"
++                    ></v-textarea>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.notifications.request_body')">
++                    <v-textarea
++                      v-model="jsonEditors[provider].body"
++                      :label="$t('body (json)')"
++                      class="mt-4"
++                      rows="7"
++                      auto-grow
++                      density="compact"
++                      hide-details="auto"
++                      :error="!isJsonValid(provider, 'body')"
++                      :error-messages="!isJsonValid(provider, 'body') ? $t('invalid json') : ''"
++                    ></v-textarea>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.notifications.alert_mapping')">
++                    <v-textarea
++                      v-model="jsonEditors[provider].alert_mapping"
++                      :label="$t('alert mapping (json)')"
++                      class="mt-4"
++                      rows="4"
++                      auto-grow
++                      density="compact"
++                      hide-details="auto"
++                      :error="!isJsonValid(provider, 'alert_mapping')"
++                      :error-messages="!isJsonValid(provider, 'alert_mapping') ? $t('invalid json') : ''"
++                    ></v-textarea>
++                  </helpTip>
++                  <helpTip :text="$t('helpText.notifications.color_prio')">
++                    <v-textarea
++                      v-model="jsonEditors[provider].color_prio"
++                      :label="$t('color priority (json)')"
++                      class="mt-4"
++                      rows="4"
++                      auto-grow
++                      density="compact"
++                      hide-details="auto"
++                      :error="!isJsonValid(provider, 'color_prio')"
++                      :error-messages="!isJsonValid(provider, 'color_prio') ? $t('invalid json') : ''"
++                    ></v-textarea>
++                  </helpTip>
+ 
+                   <div class="mt-6">
+                     <v-btn color="red" variant="text" size="small" @click="confirmDeleteProvider(provider)" prepend-icon="mdi-delete">
+@@ -129,7 +173,9 @@
+   <v-dialog v-model="showAddProviderDialog" max-width="500">
+     <v-card :title="$t('create new provider')" prepend-icon="mdi-plus">
+       <v-card-text>
+-        <v-text-field v-model="newProviderName" :label="$t('provider name')" outlined hide-details="auto" @keyup.enter="createNewProvider()"></v-text-field>
++        <helpTip :text="$t('helpText.notifications.provider_name')">
++          <v-text-field v-model="newProviderName" :label="$t('provider name')" outlined hide-details="auto" @keyup.enter="createNewProvider()"></v-text-field>
++        </helpTip>
+       </v-card-text>
+       <v-divider></v-divider>
+       <v-card-actions>
+@@ -175,6 +221,7 @@ import { computed, onMounted, ref, watch } from 'vue';
+ import { useI18n } from 'vue-i18n';
+ import { useApi } from '@/composables/useApi';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const { t } = useI18n();

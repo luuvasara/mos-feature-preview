@@ -1,0 +1,97 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:27:38 +0200
+Subject: [PATCH] Disks: the list carries the temperature, its limits and where
+ it comes from
+
+temperatureInfo per disk, from what the API knows already: no smartctl call
+more than before, no sleeping disk woken. Unknown stays null.
+---
+ src/routes/disks.routes.js    |  1 +
+ src/services/smart.service.js | 58 +++++++++++++++++++++++++++++++++--
+ 2 files changed, 56 insertions(+), 3 deletions(-)
+
+diff --git a/src/routes/disks.routes.js b/src/routes/disks.routes.js
+index 35b049d..f15b781 100755
+--- a/src/routes/disks.routes.js
++++ b/src/routes/disks.routes.js
+@@ -535,6 +535,7 @@ router.get('/', authenticateToken, async (req, res) => {
+       disk.smartWarning = disk.serial ? smartService.hasDiskWarning(disk.serial) : false;
+       disk.temperatureStatus = disk.serial ? smartService.getDiskTemperatureStatus(disk.serial, disk.powerStatus) : null;
+       disk.description = disk.serial ? disksService.getDescription(disk.serial) : null;
++      disk.temperatureInfo = await smartService.getDiskTemperatureInfo(disk, disksService.temperatureCache.get(disk.name));
+     }
+ 
+     // Inject live temperature only when metrics are requested, and never wake
+diff --git a/src/services/smart.service.js b/src/services/smart.service.js
+index 5f8e96f..69fef6d 100755
+--- a/src/services/smart.service.js
++++ b/src/services/smart.service.js
+@@ -1608,12 +1608,64 @@ class SmartService {
+     if (!diskConf) return null;
+     const state = this.diskState.get(serial);
+     if (!state || state.temperatureCurrent === null || state.temperatureCurrent === undefined) return null;
+-    const temp = state.temperatureCurrent;
+-    if (diskConf.temperatureCritical && temp >= diskConf.temperatureCritical) return 'critical';
+-    if (diskConf.temperatureWarning && temp >= diskConf.temperatureWarning) return 'warning';
++    return this._judgeTemperature(state.temperatureCurrent, diskConf);
++  }
++
++  _judgeTemperature(temp, limits) {
++    if (limits.temperatureCritical && temp >= limits.temperatureCritical) return 'critical';
++    if (limits.temperatureWarning && temp >= limits.temperatureWarning) return 'warning';
+     return 'ok';
+   }
+ 
++  /**
++   * What the disks page shows about one disk, from what is known already: no smartctl call, no disk woken.
++   * The value is, in this order: a live reading the API took in the last 5 minutes (the cache is per device name), the SMART
++   * monitor's last one (ATA attribute 194/190; up to 30 minutes old, older after standby), or the sensor the kernel
++   * offers for NVMe. The state file's highest temperature is never shown as the current one.
++   * @param {Object} disk - Disk as listed: name, serial, type, powerStatus
++   * @param {Object} [live] - Entry of the temperature cache of the disks service: { data, timestamp }
++   * @returns {Promise<Object>} current, status, reason (standby|none), source, readAt, warning, critical, min, max
++   */
++  async getDiskTemperatureInfo(disk, live) {
++    const limits = this._getDiskMonitoringConfig(disk.serial, disk.type);
++    const state = disk.serial ? this.diskState.get(disk.serial) : null;
++    const info = {
++      current: null, status: null, reason: 'none', source: null, readAt: null,
++      warning: limits.temperatureWarning || null, critical: limits.temperatureCritical || null,
++      min: state?.temperatureMin ?? null, max: state?.temperatureMax ?? null
++    };
++    if (disk.powerStatus === 'standby') return { ...info, reason: 'standby' };
++
++    const read = (current, source, time) => ({
++      ...info, current, source, reason: null,
++      status: this._judgeTemperature(current, limits),
++      readAt: time ? new Date(time).toISOString() : null
++    });
++    if (live?.data?.temperature > 0 && Date.now() - live.timestamp < 5 * 60 * 1000) {
++      return read(live.data.temperature, 'live', live.timestamp);
++    }
++    if ((state?.attributes?.[194] || state?.attributes?.[190]) && state.temperatureCurrent > 0) {
++      const stat = await fs.stat(path.join(SMARTD_STATE_DIR, state.filename || '')).catch(() => null);
++      return read(state.temperatureCurrent, 'smart_monitor', stat?.mtimeMs);
++    }
++    const sensor = await this._readNvmeSensor(disk.name);
++    return sensor ? read(sensor, 'sensor', Date.now()) : info;
++  }
++
++  async _readNvmeSensor(name) {
++    const controller = /^(nvme\d+)n\d+$/.exec(name || '')?.[1];
++    if (!controller) return null;
++    try {
++      const dir = `/sys/class/nvme/${controller}`;
++      const hwmon = (await fs.readdir(dir)).find(entry => /^hwmon\d+$/.test(entry));
++      if (!hwmon) return null;
++      const celsius = Math.round(parseInt(await fs.readFile(`${dir}/${hwmon}/temp1_input`, 'utf8'), 10) / 1000);
++      return celsius > 0 ? celsius : null;
++    } catch {
++      return null;
++    }
++  }
++
+   /**
+    * Get effective monitored attributes for a disk (disk-specific override or global defaults)
+    * @param {Object} diskConf - Disk configuration

@@ -1,0 +1,534 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:25:23 +0200
+Subject: [PATCH] Settings, system: a help text for every field, clearer names
+ for history, notifications, binfmt and zswap
+
+---
+ src/locales/en.json              |  70 ++++++-
+ src/views/mosSettings/system.vue | 345 ++++++++++++++++++++-----------
+ 2 files changed, 280 insertions(+), 135 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 71214ec..e011d30 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -638,7 +638,7 @@
+   "operation": "Operation",
+   "perform": "Perform",
+   "operation running": "Operation running",
+-  "persist history": "Persist history",
++  "persist history": "Keep root's command history after a restart",
+   "display": "Display",
+   "display settings": "Display settings",
+   "powersave": "Powersave",
+@@ -1002,11 +1002,11 @@
+   "swapfile path": "Swapfile Path",
+   "swapfile size": "Swapfile Size",
+   "swapfile priority": "Swapfile Priority",
+-  "zswap enabled": "Zswap Enabled",
+-  "shrinker enabled": "Shrinker Enabled",
+-  "zswap max pool percent": "Zswap Max Pool Percent",
+-  "zswap compressor": "Zswap Compressor",
+-  "zswap accept threshold percent": "Zswap Accept Threshold Percent",
++  "zswap enabled": "Compress swap in memory (zswap)",
++  "shrinker enabled": "zswap: move unused pages to the swapfile (shrinker)",
++  "zswap max pool percent": "zswap: most memory used (%)",
++  "zswap compressor": "zswap: compression method",
++  "zswap accept threshold percent": "zswap: take pages again below (%)",
+   "available virtio iso versions": "Available VirtIO ISO Versions",
+   "installed virtio isos": "Installed VirtIO ISOs",
+   "cleanup virtio isos": "Cleanup VirtIO ISOs",
+@@ -1315,9 +1315,9 @@
+   "compression": "Compression",
+   "threads": "Threads",
+   "use snapshot for backups": "Use Snapshots for Backups",
+-  "binfmt": "Binfmt",
+-  "enable binfmt": "Enable Binfmt",
+-  "binfmt architectures": "Binfmt Architectures",
++  "binfmt": "Programs for other processors (binfmt)",
++  "enable binfmt": "Run programs built for another processor",
++  "binfmt architectures": "Processor types to run",
+   "lxc backups could not be loaded": "LXC backups could not be loaded",
+   "allow running container during backup": "Allow running container during backup",
+   "backups": "Backups",
+@@ -1595,7 +1595,7 @@
+   "create compose stack": "Create Compose Stack",
+   "create docker container": "Create Docker Container",
+   "system sounds": "System Sounds",
+-  "persist notifications": "Persist Notifications",
++  "persist notifications": "Keep notifications after a restart",
+   "localmaster": "Localmaster",
+   "receiver": "Receiver",
+   "sender": "Sender",
+@@ -1967,6 +1967,56 @@
+       "diag_where": "The file is downloaded to this browser and is not sent anywhere. A copy also stays in the folder diagnostics on the boot drive until you delete it. A notice that it was made appears in the notifications. Making it usually takes less than a minute.",
+       "diag_busy": "Collecting. This can take a moment.",
+       "download": "Download"
++    },
++    "system": {
++      "hostname": "Name of this server on the network. Default: MOS. It is also in the name of the HTTPS certificate: after renaming, recreate the certificates.",
++      "keymap": "Layout of a keyboard plugged into the server, for its own screen. It does not change typing in your browser. Default: us.",
++      "timezone": "Used for schedules, logs and times shown by the server. Example: Europe/Helsinki. Default: America/New_York.",
++      "governor": "The rule by which the kernel picks the processor speed. performance stays fast and uses more power; ondemand and schedutil follow the load. Default: ondemand. If the chosen one is missing at start, MOS switches to performance.",
++      "spindown": "Minutes without access after which a hard drive stops spinning, to save power and noise. 0: never. Exact up to 20; above that use 30, 60 and so on up to 330, any other number acts as 30. A spindown set for a disk goes first.",
++      "persist_history": "Keeps the commands typed by root in the terminal after a restart, in a file on the boot drive. Off: they are lost at restart. Typed passwords stay in the file too. Switching on deletes the present history; switching off takes effect after a restart and leaves the file there. Default: off.",
++      "persist_notifications": "Keeps the list of notifications after a restart. It is copied to the boot drive at a clean shutdown and back at start, so a power cut loses the newest. Off: the list is empty after a restart. Default: off.",
++      "https": "Serves this web interface encrypted. MOS makes its own certificate authority, so browsers warn until you install the root certificate (button below). Default: on.",
++      "http_port": "Port of the web interface without encryption. Default: 80. Example: with 8080 you open http://server:8080. The web server restarts when saved.",
++      "https_port": "Port of the encrypted web interface. Default: 443. Used only with HTTPS on.",
++      "searchname": "The domain of your home network. MOS uses it to complete short host names and in the certificate name, for example MOS.local. Default: local. Saving a change makes new certificates.",
++      "listen": "Network interfaces on whose IPv4 address the web interface answers. None chosen: all. If no chosen one has an address when the web server starts, it listens on all. Choose one you can reach, or you lock yourself out.",
++      "logsize": "Logs are kept in memory (/var/log), not on a disk, and are lost at restart. This is the most they may take. Raise it if the space fills up. Default: 200 MB.",
++      "update_check": "Looks for a newer MOS on the schedule next to it and sends a notification. The check installs nothing. Default: off.",
++      "update_schedule": "When to look, as a cron line: minute, hour, day, month, weekday. Example and default: 15 9 * * * is every day at 09:15.",
++      "update_webui": "Also shows a found update here, as a dot on the information button of the top bar. Default: on.",
++      "preset_kernel": "Only sets how the switch Update kernel stands when you open Settings, Update system. Default: on.",
++      "preset_plugins": "Only sets how the switch Update plugins stands when you open Settings, Update system. Default: on.",
++      "auto_update": "Installs a newer MOS by itself at the time next to it, plugins too, and restarts the server 5 minutes later. You get a notification before. Needs update checks. Default: off.",
++      "auto_schedule": "Daily or weekly only: minute, hour, *, *, day. Example and default: 0 5 * * SAT is Saturdays at 05:00.",
++      "auto_kernel": "The automatic update also installs the new kernel. Default: on.",
++      "powersave": "Lets a monitor on the server's own screen go into power saving. Default: on.",
++      "powerdown": "Minutes without keyboard input after which the server's monitor is switched off, 0 to 60. 0: never. Default: 60.",
++      "blank": "Minutes without keyboard input after which the server's own screen goes black, 0 to 60. 0: never. Default: 30.",
++      "sound_reboot": "A short beep from the mainboard speaker when the server restarts. Needs a speaker. Default: on.",
++      "sound_shutdown": "A short beep from the mainboard speaker when the server shuts down. Needs a speaker. Default: on.",
++      "sound_startup": "Short beeps from the mainboard speaker while the server starts. Needs a speaker. Default: on.",
++      "swap": "A file on a pool that the server uses as extra memory when RAM runs full. Much slower than RAM. Default: off.",
++      "swap_path": "Folder for the swapfile, on a pool under /mnt or a disk under /var/mergerfs, not on Btrfs RAID. It needs the size below plus 1 GB free. Example: /mnt/cache/system.",
++      "swap_size": "Size with a unit K, M, G or T. Example: 8G. Default: 10G. A change makes the file again; a notification says when it is ready.",
++      "swap_priority": "With several swap areas the higher number is used first. Default: -2.",
++      "zswap": "Compresses pages on their way to the swapfile and keeps them in RAM, so the drive is read and written less. It costs processor time. Works only with the swapfile. Default: off.",
++      "shrinker": "Writes compressed pages that have not been used for a while to the swapfile, to free RAM early. Default: on.",
++      "max_pool": "The most RAM the compressed pages may take, in percent. When that is full, the oldest go to the swapfile. Default: 20.",
++      "compressor": "How the pages are compressed. zstd saves more memory; lz4 and lzo are faster and save less. Default: zstd.",
++      "accept_threshold": "After the compressed store was full, new pages are taken again only when it is below this share of its maximum, so pages do not move in and out all the time. 100: at once. Default: 90.",
++      "binfmt": "Runs programs and containers built for another processor type by emulating it with QEMU, much slower. Example: an arm64 container on an x86 server. Default: off. Switching off takes effect after a restart.",
++      "architectures": "Processor types to set up. The list shows the static QEMU programs found on the server and is empty when there are none; MOS 0.6.4 brings none. Only aarch64 and x86_64 are set up, others have no effect.",
++      "current_time": "With NTP on this is the clock of your browser, otherwise the clock of the server.",
++      "set_date": "Sets the server's date by hand, only with NTP off. Format YYYY-MM-DD. Empty: the date stays.",
++      "set_time": "Sets the server's time by hand, only with NTP off. Format HH:mm:ss. Empty: the time stays.",
++      "ntp": "The server sets its clock from time servers. Schedules, logs and certificates depend on a right time. Default: on.",
++      "ntp_mode": "A word added to every server line. iburst (usual): several quick requests while a server has not answered yet, so the clock is right sooner. burst: several requests every time, a heavy load for public servers. Empty: neither.",
++      "ntp_server": "Name or address of a time server. A pool name such as 0.pool.ntp.org stands for several servers.",
++      "http_proxy": "A web proxy the server uses for plain HTTP, only if your network requires one. Example: http://192.168.1.10:3128. Empty: none. Takes effect after a restart.",
++      "https_proxy": "The proxy for HTTPS, often the same address as above. Empty: none. Takes effect after a restart.",
++      "ftp_proxy": "The proxy for FTP. Empty: none. Takes effect after a restart.",
++      "no_proxy": "Hosts reached without the proxy, separated by commas. Example: localhost,127.0.0.1,.local. Takes effect after a restart."
+     }
+   }
+ }
+diff --git a/src/views/mosSettings/system.vue b/src/views/mosSettings/system.vue
+index a7bf085..68e8551 100644
+--- a/src/views/mosSettings/system.vue
++++ b/src/views/mosSettings/system.vue
+@@ -15,22 +15,38 @@
+       <v-container fluid class="pa-0">
+         <v-card fluid style="margin-bottom: 80px" class="pa-0">
+           <v-card-text>
+-            <v-text-field :label="$t('hostname')" v-model="settingsSystem.hostname"></v-text-field>
+-            <v-select :items="keymaps" :label="$t('keymap')" v-model="settingsSystem.keymap" item-title="keymap" item-value="keymap"></v-select>
+-            <v-select :items="timezones" :label="$t('timezone')" v-model="settingsSystem.timezone" item-title="timezone" item-value="timezone"></v-select>
+-            <v-select :items="governors" :label="$t('cpu governor')" v-model="settingsSystem.cpufreq.governor" item-title="governor" item-value="governor"></v-select>
+-            <v-text-field :label="$t('global spindown (min)')" type="number" v-model="settingsSystem.global_spindown"></v-text-field>
++            <helpTip :text="$t('helpText.system.hostname')">
++              <v-text-field :label="$t('hostname')" v-model="settingsSystem.hostname"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.keymap')">
++              <v-select :items="keymaps" :label="$t('keymap')" v-model="settingsSystem.keymap" item-title="keymap" item-value="keymap"></v-select>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.timezone')">
++              <v-select :items="timezones" :label="$t('timezone')" v-model="settingsSystem.timezone" item-title="timezone" item-value="timezone"></v-select>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.governor')">
++              <v-select :items="governors" :label="$t('cpu governor')" v-model="settingsSystem.cpufreq.governor" item-title="governor" item-value="governor"></v-select>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.spindown')">
++              <v-text-field :label="$t('global spindown (min)')" type="number" v-model="settingsSystem.global_spindown"></v-text-field>
++            </helpTip>
+             <v-row class="ga-2">
+               <v-col cols="12" sm="6">
+-                <v-switch :label="$t('persist history')" color="green" inset v-model="settingsSystem.persist_history" hide-details="auto" density="compact"></v-switch>
++                <helpTip :text="$t('helpText.system.persist_history')" inline>
++                  <v-switch :label="$t('persist history')" color="green" inset v-model="settingsSystem.persist_history" hide-details="auto" density="compact"></v-switch>
++                </helpTip>
+               </v-col>
+               <v-col cols="12" sm="6">
+-                <v-switch :label="$t('persist notifications')" color="green" inset v-model="settingsSystem.persist_notifications" hide-details="auto" density="compact"></v-switch>
++                <helpTip :text="$t('helpText.system.persist_notifications')" inline>
++                  <v-switch :label="$t('persist notifications')" color="green" inset v-model="settingsSystem.persist_notifications" hide-details="auto" density="compact"></v-switch>
++                </helpTip>
+               </v-col>
+             </v-row>
+             <v-divider class="my-2"></v-divider>
+             <span class="text-title-medium font-weight-medium">{{ $t('web ui') }}</span>
+-            <v-switch :label="$t('https enabled')" color="green" inset v-model="settingsSystem.webui.https_enabled" density="compact" class="pt-4 pb-4" hide-details="auto"></v-switch>
++            <helpTip :text="$t('helpText.system.https')" inline>
++              <v-switch :label="$t('https enabled')" color="green" inset v-model="settingsSystem.webui.https_enabled" density="compact" class="pt-4 pb-4" hide-details="auto"></v-switch>
++            </helpTip>
+             <v-row class="ga-2">
+               <v-col cols="12" sm="auto">
+                 <v-btn color="primary" variant="outlined" @click="openShowCertificatesDialog()" :disabled="!settingsSystem.webui.https_enabled" block>{{ $t('show certificates') }}</v-btn>
+@@ -44,148 +60,218 @@
+                 <v-btn color="primary" variant="outlined" @click="downloadCertificate()" :disabled="!settingsSystem.webui.https_enabled" block>{{ $t('download root certificate') }}</v-btn>
+               </v-col>
+             </v-row>
+-            <v-text-field class="mt-6" :label="$t('http port')" type="number" v-model="settingsSystem.webui.ports.http"></v-text-field>
+-            <v-text-field :label="$t('https port')" type="number" v-model="settingsSystem.webui.ports.https"></v-text-field>
+-            <v-text-field :label="$t('local dns searchname')" v-model="settingsSystem.webui.local_dns_searchname" class="mb-4" hide-details="auto"></v-text-field>
+-            <v-select :items="listenInterfaces" :label="$t('network interfaces')" v-model="settingsSystem.webui.listen_interfaces" multiple chips></v-select>
++            <helpTip :text="$t('helpText.system.http_port')">
++              <v-text-field class="mt-6" :label="$t('http port')" type="number" v-model="settingsSystem.webui.ports.http"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.https_port')">
++              <v-text-field :label="$t('https port')" type="number" v-model="settingsSystem.webui.ports.https"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.searchname')">
++              <v-text-field :label="$t('local dns searchname')" v-model="settingsSystem.webui.local_dns_searchname" class="mb-4" hide-details="auto"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.listen')">
++              <v-select :items="listenInterfaces" :label="$t('network interfaces')" v-model="settingsSystem.webui.listen_interfaces" multiple chips></v-select>
++            </helpTip>
+             <v-divider class="my-2"></v-divider>
+             <span class="text-title-medium font-weight-medium">{{ $t('logs') }}</span>
+-            <v-text-field :label="$t('max log directory size')" type="number" v-model="settingsSystem.logsize" class="mb-4 mt-4" suffix="MB"></v-text-field>
++            <helpTip :text="$t('helpText.system.logsize')">
++              <v-text-field :label="$t('max log directory size')" type="number" v-model="settingsSystem.logsize" class="mb-4 mt-4" suffix="MB"></v-text-field>
++            </helpTip>
+             <v-divider class="my-2"></v-divider>
+             <span class="text-title-medium font-weight-medium">{{ $t('update settings') }}</span>
+             <div class="d-flex flex-column flex-sm-row align-sm-center ga-2 ga-sm-6 mt-4">
+               <div style="min-width: 280px">
+-                <v-switch :label="$t('update checks')" color="green" inset v-model="settingsSystem.update_check.enabled" density="compact" hide-details></v-switch>
++                <helpTip :text="$t('helpText.system.update_check')" inline>
++                  <v-switch :label="$t('update checks')" color="green" inset v-model="settingsSystem.update_check.enabled" density="compact" hide-details></v-switch>
++                </helpTip>
+               </div>
+-              <v-text-field
+-                :label="$t('update check schedule (cron)')"
+-                v-model="settingsSystem.update_check.update_check_schedule"
+-                :disabled="!settingsSystem.update_check.enabled"
+-                append-inner-icon="mdi-calendar-clock"
+-                hide-details
+-                density="compact"
+-                class="update-cron-field"
+-                @click:append-inner="openCronDialog(settingsSystem.update_check.update_check_schedule, (schedule) => (settingsSystem.update_check.update_check_schedule = schedule))"
+-              ></v-text-field>
++              <helpTip class="flex-grow-1" :text="$t('helpText.system.update_schedule')">
++                <v-text-field
++                  :label="$t('update check schedule (cron)')"
++                  v-model="settingsSystem.update_check.update_check_schedule"
++                  :disabled="!settingsSystem.update_check.enabled"
++                  append-inner-icon="mdi-calendar-clock"
++                  hide-details
++                  density="compact"
++                  class="update-cron-field"
++                  @click:append-inner="openCronDialog(settingsSystem.update_check.update_check_schedule, (schedule) => (settingsSystem.update_check.update_check_schedule = schedule))"
++                ></v-text-field>
++              </helpTip>
+             </div>
+             <div class="mt-4">
+-              <v-switch :disabled="!settingsSystem.update_check.enabled" :label="$t('webui notification')" color="green" inset v-model="settingsSystem.update_check.webui_notification" density="compact" hide-details></v-switch>
+-              <v-switch :disabled="!settingsSystem.update_check.enabled" :label="$t('update kernel')" color="green" inset v-model="settingsSystem.update.update_kernel" density="compact" hide-details></v-switch>
+-              <v-switch :disabled="!settingsSystem.update_check.enabled" :label="$t('update plugins')" color="green" inset v-model="settingsSystem.update.update_plugins" density="compact" hide-details></v-switch>
++              <helpTip :text="$t('helpText.system.update_webui')" inline>
++                <v-switch :disabled="!settingsSystem.update_check.enabled" :label="$t('webui notification')" color="green" inset v-model="settingsSystem.update_check.webui_notification" density="compact" hide-details></v-switch>
++              </helpTip>
++              <helpTip :text="$t('helpText.system.preset_kernel')" inline>
++                <v-switch :disabled="!settingsSystem.update_check.enabled" :label="$t('update kernel')" color="green" inset v-model="settingsSystem.update.update_kernel" density="compact" hide-details></v-switch>
++              </helpTip>
++              <helpTip :text="$t('helpText.system.preset_plugins')" inline>
++                <v-switch :disabled="!settingsSystem.update_check.enabled" :label="$t('update plugins')" color="green" inset v-model="settingsSystem.update.update_plugins" density="compact" hide-details></v-switch>
++              </helpTip>
+             </div>
+             <span class="text-title-small font-weight-medium mt-4 d-block">{{ $t('auto update') }}</span>
+             <div class="d-flex flex-column flex-sm-row align-sm-center ga-2 ga-sm-6 mt-4">
+               <div style="min-width: 280px">
+-                <v-switch :disabled="!settingsSystem.update_check.enabled" :label="$t('auto update')" color="green" inset v-model="settingsSystem.update_check.auto_update.enabled" density="compact" hide-details></v-switch>
++                <helpTip :text="$t('helpText.system.auto_update')" inline>
++                  <v-switch :disabled="!settingsSystem.update_check.enabled" :label="$t('auto update')" color="green" inset v-model="settingsSystem.update_check.auto_update.enabled" density="compact" hide-details></v-switch>
++                </helpTip>
+               </div>
+-              <v-text-field
+-                :label="$t('auto update schedule')"
+-                v-model="settingsSystem.update_check.auto_update.auto_update_schedule"
+-                :disabled="!settingsSystem.update_check.enabled || !settingsSystem.update_check.auto_update.enabled"
+-                append-inner-icon="mdi-calendar-clock"
+-                hide-details
+-                density="compact"
+-                class="update-cron-field"
+-                @click:append-inner="openCronDialog(settingsSystem.update_check.auto_update.auto_update_schedule, (schedule) => (settingsSystem.update_check.auto_update.auto_update_schedule = schedule))"
+-              ></v-text-field>
++              <helpTip class="flex-grow-1" :text="$t('helpText.system.auto_schedule')">
++                <v-text-field
++                  :label="$t('auto update schedule')"
++                  v-model="settingsSystem.update_check.auto_update.auto_update_schedule"
++                  :disabled="!settingsSystem.update_check.enabled || !settingsSystem.update_check.auto_update.enabled"
++                  append-inner-icon="mdi-calendar-clock"
++                  hide-details
++                  density="compact"
++                  class="update-cron-field"
++                  @click:append-inner="openCronDialog(settingsSystem.update_check.auto_update.auto_update_schedule, (schedule) => (settingsSystem.update_check.auto_update.auto_update_schedule = schedule))"
++                ></v-text-field>
++              </helpTip>
+             </div>
+             <div class="mt-4">
+-              <v-switch :disabled="!settingsSystem.update_check.enabled || !settingsSystem.update_check.auto_update.enabled" :label="$t('update kernel')" color="green" inset v-model="settingsSystem.update_check.auto_update.update_kernel" density="compact" hide-details></v-switch>
++              <helpTip :text="$t('helpText.system.auto_kernel')" inline>
++                <v-switch :disabled="!settingsSystem.update_check.enabled || !settingsSystem.update_check.auto_update.enabled" :label="$t('update kernel')" color="green" inset v-model="settingsSystem.update_check.auto_update.update_kernel" density="compact" hide-details></v-switch>
++              </helpTip>
+             </div>
+             <v-divider class="my-2"></v-divider>
+             <span class="text-title-medium font-weight-medium">{{ $t('display settings') }}</span>
+-            <v-switch :label="$t('powersave')" color="green" inset v-model="settingsSystem.display.powersave" :true-value="'on'" :false-value="'off'" class="pt-4" density="compact" />
+-            <v-text-field :label="$t('powerdown (min)')" type="number" v-model="settingsSystem.display.powerdown"></v-text-field>
+-            <v-text-field :label="$t('timeout (min)')" type="number" v-model="settingsSystem.display.timeout" class="mb-4"></v-text-field>
++            <helpTip :text="$t('helpText.system.powersave')" inline>
++              <v-switch :label="$t('powersave')" color="green" inset v-model="settingsSystem.display.powersave" :true-value="'on'" :false-value="'off'" class="pt-4" density="compact" />
++            </helpTip>
++            <helpTip :text="$t('helpText.system.powerdown')">
++              <v-text-field :label="$t('powerdown (min)')" type="number" v-model="settingsSystem.display.powerdown"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.blank')">
++              <v-text-field :label="$t('timeout (min)')" type="number" v-model="settingsSystem.display.timeout" class="mb-4"></v-text-field>
++            </helpTip>
+             <v-divider class="my-2"></v-divider>
+             <span class="text-title-medium font-weight-medium">{{ $t('system sounds') }}</span>
+-            <v-switch class="pt-2" :label="$t('sound on reboot')" color="green" inset v-model="settingsSystem.notification_sound.reboot" hide-details="auto" density="compact"></v-switch>
+-            <v-switch :label="$t('sound on shutdown')" color="green" inset v-model="settingsSystem.notification_sound.shutdown" density="compact" hide-details="auto"></v-switch>
+-            <v-switch :label="$t('sound on startup')" color="green" inset v-model="settingsSystem.notification_sound.startup" density="compact"></v-switch>
++            <helpTip :text="$t('helpText.system.sound_reboot')" inline>
++              <v-switch class="pt-2" :label="$t('sound on reboot')" color="green" inset v-model="settingsSystem.notification_sound.reboot" hide-details="auto" density="compact"></v-switch>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.sound_shutdown')" inline>
++              <v-switch :label="$t('sound on shutdown')" color="green" inset v-model="settingsSystem.notification_sound.shutdown" density="compact" hide-details="auto"></v-switch>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.sound_startup')" inline>
++              <v-switch :label="$t('sound on startup')" color="green" inset v-model="settingsSystem.notification_sound.startup" density="compact"></v-switch>
++            </helpTip>
+             <v-divider class="my-2"></v-divider>
+             <span class="text-title-medium font-weight-medium">{{ $t('swapfile') }}</span>
+-            <v-switch class="pt-2" :label="$t('enable swapfile')" color="green" inset v-model="settingsSystem.swapfile.enabled" density="compact"></v-switch>
+-            <v-text-field
+-              :label="$t('swapfile path')"
+-              v-model="settingsSystem.swapfile.path"
+-              :disabled="!settingsSystem.swapfile.enabled"
+-              append-inner-icon="mdi-folder"
+-              @click:append-inner="
+-                openFsDialog((item) => {
+-                  settingsSystem.swapfile.path = item.path;
+-                })
+-              "
+-            ></v-text-field>
+-            <v-text-field :label="$t('swapfile size')" v-model="settingsSystem.swapfile.size" :disabled="!settingsSystem.swapfile.enabled"></v-text-field>
+-            <v-text-field :label="$t('swapfile priority')" type="number" v-model="settingsSystem.swapfile.priority" :disabled="!settingsSystem.swapfile.enabled" hide-details="auto"></v-text-field>
+-            <v-switch
+-              class="pt-2"
+-              :label="$t('zswap enabled')"
+-              color="green"
+-              inset
+-              v-model="settingsSystem.swapfile.config.zswap"
+-              :disabled="!settingsSystem.swapfile.enabled"
+-              hide-details="auto"
+-              density="compact"
+-            ></v-switch>
+-            <v-switch
+-              class="pb-2"
+-              :label="$t('shrinker enabled')"
+-              color="green"
+-              inset
+-              v-model="settingsSystem.swapfile.config.shrinker"
+-              :disabled="!settingsSystem.swapfile.enabled"
+-              density="compact"
+-            ></v-switch>
+-            <v-text-field :label="$t('zswap max pool percent')" type="number" v-model="settingsSystem.swapfile.config.max_pool_percent" :disabled="!settingsSystem.swapfile.enabled"></v-text-field>
+-            <v-select
+-              :items="zswapAlgorithms"
+-              :label="$t('zswap compressor')"
+-              v-model="settingsSystem.swapfile.config.compressor"
+-              :disabled="!settingsSystem.swapfile.enabled"
+-              density="comfortable"
+-              outlined
+-            ></v-select>
+-            <v-text-field
+-              :label="$t('zswap accept threshold percent')"
+-              type="number"
+-              v-model="settingsSystem.swapfile.config.accept_threshold_percent"
+-              :disabled="!settingsSystem.swapfile.enabled"
+-            ></v-text-field>
++            <helpTip :text="$t('helpText.system.swap')" inline>
++              <v-switch class="pt-2" :label="$t('enable swapfile')" color="green" inset v-model="settingsSystem.swapfile.enabled" density="compact"></v-switch>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.swap_path')">
++              <v-text-field
++                :label="$t('swapfile path')"
++                v-model="settingsSystem.swapfile.path"
++                :disabled="!settingsSystem.swapfile.enabled"
++                append-inner-icon="mdi-folder"
++                @click:append-inner="
++                  openFsDialog((item) => {
++                    settingsSystem.swapfile.path = item.path;
++                  })
++                "
++              ></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.swap_size')">
++              <v-text-field :label="$t('swapfile size')" v-model="settingsSystem.swapfile.size" :disabled="!settingsSystem.swapfile.enabled"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.swap_priority')">
++              <v-text-field :label="$t('swapfile priority')" type="number" v-model="settingsSystem.swapfile.priority" :disabled="!settingsSystem.swapfile.enabled" hide-details="auto"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.zswap')" inline>
++              <v-switch
++                class="pt-2"
++                :label="$t('zswap enabled')"
++                color="green"
++                inset
++                v-model="settingsSystem.swapfile.config.zswap"
++                :disabled="!settingsSystem.swapfile.enabled"
++                hide-details="auto"
++                density="compact"
++              ></v-switch>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.shrinker')" inline>
++              <v-switch
++                class="pb-2"
++                :label="$t('shrinker enabled')"
++                color="green"
++                inset
++                v-model="settingsSystem.swapfile.config.shrinker"
++                :disabled="!settingsSystem.swapfile.enabled"
++                density="compact"
++              ></v-switch>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.max_pool')">
++              <v-text-field :label="$t('zswap max pool percent')" type="number" v-model="settingsSystem.swapfile.config.max_pool_percent" :disabled="!settingsSystem.swapfile.enabled"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.compressor')">
++              <v-select
++                :items="zswapAlgorithms"
++                :label="$t('zswap compressor')"
++                v-model="settingsSystem.swapfile.config.compressor"
++                :disabled="!settingsSystem.swapfile.enabled"
++                density="comfortable"
++                outlined
++              ></v-select>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.accept_threshold')">
++              <v-text-field
++                :label="$t('zswap accept threshold percent')"
++                type="number"
++                v-model="settingsSystem.swapfile.config.accept_threshold_percent"
++                :disabled="!settingsSystem.swapfile.enabled"
++              ></v-text-field>
++            </helpTip>
+             <v-divider class="my-4"></v-divider>
+             <span class="text-title-medium font-weight-medium">{{ $t('binfmt') }}</span>
+-            <v-switch :label="$t('enable binfmt')" color="green" inset v-model="settingsSystem.binfmt.enabled" hide-details="auto" class="mb-2 mt-2" density="compact"></v-switch>
+-            <v-select multiple chips :items="architectures" :label="$t('binfmt architectures')" v-model="settingsSystem.binfmt.architectures" :disabled="!settingsSystem.binfmt.enabled"></v-select>
++            <helpTip :text="$t('helpText.system.binfmt')" inline>
++              <v-switch :label="$t('enable binfmt')" color="green" inset v-model="settingsSystem.binfmt.enabled" hide-details="auto" class="mb-2 mt-2" density="compact"></v-switch>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.architectures')">
++              <v-select multiple chips :items="architectures" :label="$t('binfmt architectures')" v-model="settingsSystem.binfmt.architectures" :disabled="!settingsSystem.binfmt.enabled"></v-select>
++            </helpTip>
+             <v-divider class="my-4"></v-divider>
+             <span class="text-title-medium font-weight-medium">{{ $t('date & time') }}</span>
+-            <v-text-field class="mt-4" :label="$t('currently')" :model-value="`${currentTimeDate.date} ${currentTimeDate.time}`" readonly></v-text-field>
+-            <v-text-field
+-              v-if="!settingsSystem.ntp.enabled"
+-              :label="$t('set date or leave empty to keep current')"
+-              v-model="timedate.date"
+-              placeholder="YYYY-MM-DD"
+-              hint="Format: YYYY-MM-DD"
+-            ></v-text-field>
+-            <v-text-field
+-              v-if="!settingsSystem.ntp.enabled"
+-              :label="$t('set time or leave empty to keep current')"
+-              v-model="timedate.time"
+-              placeholder="HH:mm:ss"
+-              hint="Format: HH:mm:ss"
+-            ></v-text-field>
+-            <v-switch :label="$t('ntp enabled')" color="green" inset v-model="settingsSystem.ntp.enabled" density="compact"></v-switch>
+-            <v-text-field :label="$t('ntp mode')" v-model="settingsSystem.ntp.mode" :disabled="!settingsSystem.ntp.enabled"></v-text-field>
++            <helpTip :text="$t('helpText.system.current_time')">
++              <v-text-field class="mt-4" :label="$t('currently')" :model-value="`${currentTimeDate.date} ${currentTimeDate.time}`" readonly></v-text-field>
++            </helpTip>
++            <helpTip v-if="!settingsSystem.ntp.enabled" :text="$t('helpText.system.set_date')">
++              <v-text-field
++                :label="$t('set date or leave empty to keep current')"
++                v-model="timedate.date"
++                placeholder="YYYY-MM-DD"
++                hint="Format: YYYY-MM-DD"
++              ></v-text-field>
++            </helpTip>
++            <helpTip v-if="!settingsSystem.ntp.enabled" :text="$t('helpText.system.set_time')">
++              <v-text-field
++                :label="$t('set time or leave empty to keep current')"
++                v-model="timedate.time"
++                placeholder="HH:mm:ss"
++                hint="Format: HH:mm:ss"
++              ></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.ntp')" inline>
++              <v-switch :label="$t('ntp enabled')" color="green" inset v-model="settingsSystem.ntp.enabled" density="compact"></v-switch>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.ntp_mode')">
++              <v-text-field :label="$t('ntp mode')" v-model="settingsSystem.ntp.mode" :disabled="!settingsSystem.ntp.enabled"></v-text-field>
++            </helpTip>
+             <v-row>
+               <v-col cols="12" v-for="(server, i) in settingsSystem.ntp.servers" :key="`ntp-${i}`">
+-                <v-text-field
+-                  :label="$t('ntp servers')"
+-                  v-model="settingsSystem.ntp.servers[i]"
+-                  :disabled="!settingsSystem.ntp.enabled"
+-                  :hint="i === 0 ? 'First NTP server' : undefined"
+-                  append-inner-icon="mdi-delete"
+-                  @click:append-inner="settingsSystem.ntp.servers.splice(i, 1)"
+-                  hide-details
+-                ></v-text-field>
++                <helpTip :text="$t('helpText.system.ntp_server')">
++                  <v-text-field
++                    :label="$t('ntp servers')"
++                    v-model="settingsSystem.ntp.servers[i]"
++                    :disabled="!settingsSystem.ntp.enabled"
++                    :hint="i === 0 ? 'First NTP server' : undefined"
++                    append-inner-icon="mdi-delete"
++                    @click:append-inner="settingsSystem.ntp.servers.splice(i, 1)"
++                    hide-details
++                  ></v-text-field>
++                </helpTip>
+               </v-col>
+               <v-col cols="12" class="py-0 mb-2">
+                 <div class="d-flex align-center my-2">
+@@ -208,10 +294,18 @@
+               </v-col>
+             </v-row>
+             <span class="text-title-medium font-weight-medium">{{ $t('proxy') }}</span>
+-            <v-text-field :label="$t('http proxy')" v-model="proxies.http_proxy" :placeholder="proxies.http_proxy" class="mt-4"></v-text-field>
+-            <v-text-field :label="$t('https proxy')" v-model="proxies.https_proxy" :placeholder="proxies.https_proxy"></v-text-field>
+-            <v-text-field :label="$t('ftp proxy')" v-model="proxies.ftp_proxy" :placeholder="proxies.ftp_proxy"></v-text-field>
+-            <v-text-field :label="$t('no proxy')" v-model="proxies.no_proxy" :placeholder="proxies.no_proxy"></v-text-field>
++            <helpTip :text="$t('helpText.system.http_proxy')">
++              <v-text-field :label="$t('http proxy')" v-model="proxies.http_proxy" :placeholder="proxies.http_proxy" class="mt-4"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.https_proxy')">
++              <v-text-field :label="$t('https proxy')" v-model="proxies.https_proxy" :placeholder="proxies.https_proxy"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.ftp_proxy')">
++              <v-text-field :label="$t('ftp proxy')" v-model="proxies.ftp_proxy" :placeholder="proxies.ftp_proxy"></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.system.no_proxy')">
++              <v-text-field :label="$t('no proxy')" v-model="proxies.no_proxy" :placeholder="proxies.no_proxy"></v-text-field>
++            </helpTip>
+           </v-card-text>
+         </v-card>
+       </v-container>
+@@ -303,6 +397,7 @@ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
+ import fsNavigatorDialog from '@/components/fsNavigatorDialog.vue';
+ import CronScheduleDialog from '@/components/cronScheduleDialog.vue';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const fsDialog = ref(false);
+ const fsDialogCallback = ref(null);

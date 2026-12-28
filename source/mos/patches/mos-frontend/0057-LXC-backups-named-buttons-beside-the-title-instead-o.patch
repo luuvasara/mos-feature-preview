@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 12:10:44 +0200
+Subject: [PATCH] LXC backups: named buttons beside the title instead of the
+ floating one
+
+---
+ src/views/lxc/lxcBackups.vue | 27 ++++-----------------------
+ 1 file changed, 4 insertions(+), 23 deletions(-)
+
+diff --git a/src/views/lxc/lxcBackups.vue b/src/views/lxc/lxcBackups.vue
+index 4d26f86..1d0ce3e 100644
+--- a/src/views/lxc/lxcBackups.vue
++++ b/src/views/lxc/lxcBackups.vue
+@@ -10,6 +10,10 @@
+             <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+             <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ props.lxc }}</h2>
+           </div>
++          <div class="d-flex flex-wrap align-center ga-3 mb-4 px-3">
++            <v-btn color="primary" variant="tonal" prepend-icon="mdi-plus" @click="openCreateBackupDialog()">{{ $t('create backup') }}</v-btn>
++            <v-btn variant="tonal" prepend-icon="mdi-camera-plus" @click="openCreateSnapshotDialog()">{{ $t('create snapshot') }}</v-btn>
++          </div>
+         </v-row>
+       </v-container>
+       <v-container fluid class="pa-0">
+@@ -221,29 +225,6 @@
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+-  <!-- Floating Action Button with Menu -->
+-  <v-menu location="top">
+-    <template v-slot:activator="{ props }">
+-      <v-fab :aria-label="$t('actions')" :title="$t('actions')" v-bind="props" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+-        <v-icon>mdi-plus</v-icon>
+-      </v-fab>
+-    </template>
+-    <v-list>
+-      <v-list-item @click="openCreateBackupDialog()">
+-        <template v-slot:prepend>
+-          <v-icon>mdi-plus</v-icon>
+-        </template>
+-        <v-list-item-title>{{ $t('create backup') }}</v-list-item-title>
+-      </v-list-item>
+-      <v-list-item @click="openCreateSnapshotDialog()">
+-        <template v-slot:prepend>
+-          <v-icon>mdi-camera-plus</v-icon>
+-        </template>
+-        <v-list-item-title>{{ $t('create snapshot') }}</v-list-item-title>
+-      </v-list-item>
+-    </v-list>
+-  </v-menu>
+ </template>
+ 
+ <script setup>

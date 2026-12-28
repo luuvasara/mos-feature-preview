@@ -1,0 +1,452 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:37:03 +0200
+Subject: [PATCH] Shares: a help text for every field
+
+Says what a guest, a read only or a root forced share opens, which of the two user lists does what, and what
+the folder options delete. The share icons and the add button have a name.
+---
+ src/locales/en.json  |  33 +++++
+ src/views/shares.vue | 307 +++++++++++++++++++++++++++++--------------
+ 2 files changed, 244 insertions(+), 96 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 07eb9ea..e92e6b0 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -104,6 +104,39 @@
+       "spindown_device": "The disk that gets its own spin-down time. Disks not listed follow the system-wide setting.",
+       "nr_check_on": "Checks the parity on a schedule: all disks are read and compared, so errors are found while the other disks are still healthy. It takes hours.",
+       "nr_check_when": "Cron time: minute, hour, day of month, month, weekday. The calendar icon helps to build it. Default 0 5 * * SUN: Sundays 05:00."
++    },
++    "shares": {
++      "share_name": "Name of the share as other computers see it, for example media.",
++      "nfs_name": "Name of the share in MOS. NFS clients connect by the folder path, not by this name.",
++      "pool": "The pool that holds the shared folder. The pool must be mounted. Without a pool, give the full path of a folder that exists already.",
++      "subpath": "The folder to share, inside the chosen pool; it is made if it is missing. Empty shares the whole pool. The folder icon lets you pick one.",
++      "valid_users": "Who may open the share. Nobody chosen: every SMB user. With Read only off, everyone who may open it can also change and delete files.",
++      "write_list": "Users who may change files even when Read only is on. It has no effect while Read only is off, because then everyone who may open the share can write.",
++      "comment": "Description that other computers see next to the share name. Optional.",
++      "create_mask": "Permissions a new file may get, in octal. Default 0664: owner and group read and write, others read. 0600 keeps new files to their owner.",
++      "directory_mask": "The same for new folders. Default 0775: owner and group full access, others may open and read.",
++      "force_root": "Every file access through this share runs as root, whoever connects: all files can be read, changed and deleted, and new ones belong to root. With guest access this gives anyone on the network full control. Leave off unless you must.",
++      "inherit": "New files and folders take their permissions from the folder they are created in, instead of the masks. On by default.",
++      "hide_dot": "Marks files whose names start with a dot as hidden for Windows. They can still be opened. Off by default.",
++      "preserve_case": "Keeps upper and lower case in new file names as the client sends them. Off: new names are changed to lower case. On by default.",
++      "case_sensitive": "On: File.txt and file.txt are two different files to the share. Off: names match regardless of case, as Windows expects. New shares have it on.",
++      "enabled": "Off keeps the settings but does not offer the share on the network.",
++      "browseable": "Lists the share when a computer browses the server. Off hides it, but anyone who knows the name can still connect, so it is not protection.",
++      "read_only": "Files can be opened and copied but not changed or deleted, except by users under Write rights. Off by default.",
++      "guest": "OPEN TO EVERYONE: anyone who reaches the server can use the share without a password, and can change and delete files unless Read only is on. Leave both user lists empty with it. Off by default.",
++      "execute": "Lets Windows start programs from the share even when the file is not marked executable. Also loads Samba's Apple modules (fruit, streams_xattr) for this share. Off by default.",
++      "source": "Which computers may mount the share. NFS asks no password, so this is the only limit. An address (192.168.1.20), a network (192.168.1.0/24) or * for everyone. Required.",
++      "anonuid": "User number given to anonymous requests (see Mapping). Empty: the system's nobody user (65534). Example: 500 to act as the MOS share user.",
++      "anongid": "Group number given to anonymous requests. Empty: nobody (65534). Example: 500.",
++      "write_ops": "sync (default): a write is confirmed once it is on disk. async: confirmed at once, faster, but a crash or power cut can lose data the client believes is saved.",
++      "mapping": "What the client's users become here. root_squash (default): the client's root is treated as nobody. all_squash: every user is. no_root_squash: the client's root is root on this server, with full control of the shared files.",
++      "nfs_read_only": "Clients can read but not change anything. Off by default.",
++      "secure": "Accepts only requests from ports below 1024, which on most systems only root can use. A small extra hurdle, not a password. Some clients need it off.",
++      "delete_dir": "Also removes the shared folder, only if it is empty. A folder with files in it stays, with the files. Off: only the share is removed.",
++      "remove_rule": "Also forgets the target disks chosen for this folder in a mergerfs pool. No files are touched.",
++      "edit_name": "The name cannot be changed. To rename, delete the share and create it again; the files stay.",
++      "edit_path": "The shared folder. It cannot be changed here.",
++      "targets": "Disks of the mergerfs pool meant for this folder. MOS creates the folder on them when the pool is mounted at start. New files stay on those disks only with a create policy starting with ep or msp; with others, such as the default pfrd, they can land on any disk."
+     }
+   },
+   "mos slogan": "Your private NAS",
+diff --git a/src/views/shares.vue b/src/views/shares.vue
+index 0b0925e..00a03d4 100644
+--- a/src/views/shares.vue
++++ b/src/views/shares.vue
+@@ -32,7 +32,7 @@
+                 <td style="white-space: nowrap">
+                   <v-menu>
+                     <template #activator="{ props }">
+-                      <v-icon v-bind="props" :color="share.enabled ? 'green' : 'red'" style="cursor: pointer">mdi-share</v-icon>
++                      <v-icon v-bind="props" :color="share.enabled ? 'green' : 'red'" style="cursor: pointer" :aria-label="$t('actions')" :title="$t('actions')">mdi-share</v-icon>
+                     </template>
+                     <v-list>
+                       <v-list-item @click="openEditSmbDialog(share)">
+@@ -84,7 +84,7 @@
+                 <td style="white-space: nowrap">
+                   <v-menu>
+                     <template #activator="{ props }">
+-                      <v-icon v-bind="props" :color="share.enabled ? 'green' : 'red'" style="cursor: pointer">mdi-share</v-icon>
++                      <v-icon v-bind="props" :color="share.enabled ? 'green' : 'red'" style="cursor: pointer" :aria-label="$t('actions')" :title="$t('actions')">mdi-share</v-icon>
+                     </template>
+                     <v-list>
+                       <v-list-item @click="openEditNfsDialog(share)">
+@@ -133,45 +133,81 @@
+   <v-dialog v-model="createSmbDialog.value" max-width="500">
+     <v-card class="pa-0" :title="$t('create share')" prepend-icon="mdi-plus">
+       <v-card-text style="max-height: 60vh; display: flex; flex-direction: column; overflow: auto" class="pt-2">
+-        <v-text-field v-model="createSmbDialog.shareName" :label="$t('share name')" required autofocus />
+-        <v-select v-model="createSmbDialog.poolName" :items="pools" item-title="name" item-value="name" :label="$t('pool')" required clearable />
+-        <v-text-field
+-          v-model="createSmbDialog.subPath"
+-          :label="$t('select directory')"
+-          append-inner-icon="mdi-folder"
+-          required
+-          @click:append-inner="
+-            openFsDialog(
+-              (item) => {
+-                createSmbDialog.subPath = item.path;
+-              },
+-              pools.find((p) => p.name === createSmbDialog.poolName)?.mountPoint || '/',
+-            )
+-          "
+-        />
+-        <v-select v-model="createSmbDialog.valid_users" :items="Array.isArray(smbUsers) ? smbUsers.map((user) => user.username) : []" :label="$t('read rights')" multiple />
+-        <v-select v-model="createSmbDialog.write_list" :items="Array.isArray(smbUsers) ? smbUsers.map((user) => user.username) : []" :label="$t('write rights')" multiple />
+-        <v-text-field v-model="createSmbDialog.comment" :label="$t('comment')" clearable />
++        <helpTip :text="$t('pageHelp.shares.share_name')">
++          <v-text-field v-model="createSmbDialog.shareName" :label="$t('share name')" required autofocus />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.pool')">
++          <v-select v-model="createSmbDialog.poolName" :items="pools" item-title="name" item-value="name" :label="$t('pool')" required clearable />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.subpath')">
++          <v-text-field
++            v-model="createSmbDialog.subPath"
++            :label="$t('select directory')"
++            append-inner-icon="mdi-folder"
++            required
++            @click:append-inner="
++              openFsDialog(
++                (item) => {
++                  createSmbDialog.subPath = item.path;
++                },
++                pools.find((p) => p.name === createSmbDialog.poolName)?.mountPoint || '/',
++              )
++            "
++          />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.valid_users')">
++          <v-select v-model="createSmbDialog.valid_users" :items="Array.isArray(smbUsers) ? smbUsers.map((user) => user.username) : []" :label="$t('read rights')" multiple />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.write_list')">
++          <v-select v-model="createSmbDialog.write_list" :items="Array.isArray(smbUsers) ? smbUsers.map((user) => user.username) : []" :label="$t('write rights')" multiple />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.comment')">
++          <v-text-field v-model="createSmbDialog.comment" :label="$t('comment')" clearable />
++        </helpTip>
+         <v-divider></v-divider>
+         <v-btn variant="text" @click="createSmbDialog.showAdvanced = !createSmbDialog.showAdvanced" class="mb-4">
+           {{ createSmbDialog.showAdvanced ? $t('hide advanced options') : $t('show advanced options') }}
+         </v-btn>
+         <v-slide-y-transition>
+           <div v-if="createSmbDialog.showAdvanced">
+-            <v-text-field v-model="createSmbDialog.create_mask" :label="$t('create mask')" required />
+-            <v-text-field v-model="createSmbDialog.directory_mask" :label="$t('directory mask')" required />
+-            <v-switch v-model="createSmbDialog.force_root" :label="$t('force root')" inset hide-details density="compact" class="ml-4" color="green" />
+-            <v-switch v-model="createSmbDialog.inherit_permissions" :label="$t('inherit permissions')" inset hide-details density="compact" class="ml-4" color="green" />
+-            <v-switch v-model="createSmbDialog.hide_dot_files" :label="$t('hide dot files')" inset hide-details density="compact" class="ml-4" color="green" />
+-            <v-switch v-model="createSmbDialog.preserve_case" :label="$t('preserve case')" inset hide-details density="compact" class="ml-4" color="green" />
+-            <v-switch v-model="createSmbDialog.case_sensitive" :label="$t('case sensitive')" inset hide-details density="compact" class="ml-4" color="green" />
++            <helpTip :text="$t('pageHelp.shares.create_mask')">
++              <v-text-field v-model="createSmbDialog.create_mask" :label="$t('create mask')" required />
++            </helpTip>
++            <helpTip :text="$t('pageHelp.shares.directory_mask')">
++              <v-text-field v-model="createSmbDialog.directory_mask" :label="$t('directory mask')" required />
++            </helpTip>
++            <helpTip :text="$t('pageHelp.shares.force_root')" inline>
++              <v-switch v-model="createSmbDialog.force_root" :label="$t('force root')" inset hide-details density="compact" class="ml-4" color="green" />
++            </helpTip>
++            <helpTip :text="$t('pageHelp.shares.inherit')" inline>
++              <v-switch v-model="createSmbDialog.inherit_permissions" :label="$t('inherit permissions')" inset hide-details density="compact" class="ml-4" color="green" />
++            </helpTip>
++            <helpTip :text="$t('pageHelp.shares.hide_dot')" inline>
++              <v-switch v-model="createSmbDialog.hide_dot_files" :label="$t('hide dot files')" inset hide-details density="compact" class="ml-4" color="green" />
++            </helpTip>
++            <helpTip :text="$t('pageHelp.shares.preserve_case')" inline>
++              <v-switch v-model="createSmbDialog.preserve_case" :label="$t('preserve case')" inset hide-details density="compact" class="ml-4" color="green" />
++            </helpTip>
++            <helpTip :text="$t('pageHelp.shares.case_sensitive')" inline>
++              <v-switch v-model="createSmbDialog.case_sensitive" :label="$t('case sensitive')" inset hide-details density="compact" class="ml-4" color="green" />
++            </helpTip>
+           </div>
+         </v-slide-y-transition>
+-        <v-switch v-model="createSmbDialog.enabled" :label="$t('enabled')" inset hide-details density="compact" class="ml-4" color="green" />
+-        <v-switch v-model="createSmbDialog.browseable" :label="$t('browseable')" inset hide-details density="compact" class="ml-4" color="green" />
+-        <v-switch v-model="createSmbDialog.read_only" :label="$t('read only')" inset hide-details density="compact" class="ml-4" color="green" />
+-        <v-switch v-model="createSmbDialog.guest_ok" :label="$t('guest ok')" inset hide-details density="compact" class="ml-4" color="green" />
+-        <v-switch v-model="createSmbDialog.allow_execute_always" :label="$t('allow execute always')" inset hide-details density="compact" class="ml-4" color="green" />
++        <helpTip :text="$t('pageHelp.shares.enabled')" inline>
++          <v-switch v-model="createSmbDialog.enabled" :label="$t('enabled')" inset hide-details density="compact" class="ml-4" color="green" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.browseable')" inline>
++          <v-switch v-model="createSmbDialog.browseable" :label="$t('browseable')" inset hide-details density="compact" class="ml-4" color="green" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.read_only')" inline>
++          <v-switch v-model="createSmbDialog.read_only" :label="$t('read only')" inset hide-details density="compact" class="ml-4" color="green" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.guest')" inline>
++          <v-switch v-model="createSmbDialog.guest_ok" :label="$t('guest ok')" inset hide-details density="compact" class="ml-4" color="green" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.execute')" inline>
++          <v-switch v-model="createSmbDialog.allow_execute_always" :label="$t('allow execute always')" inset hide-details density="compact" class="ml-4" color="green" />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+@@ -187,29 +223,49 @@
+   <v-dialog v-model="createNfsDialog.value" max-width="500">
+     <v-card class="pa-0" :title="$t('add nfs share')" prepend-icon="mdi-plus">
+       <v-card-text style="max-height: 60vh; display: flex; flex-direction: column; overflow: auto" class="pt-2">
+-        <v-text-field v-model="createNfsDialog.shareName" :label="$t('share name')" required autofocus />
+-        <v-select v-model="createNfsDialog.poolName" :items="pools" item-title="name" item-value="name" :label="$t('pool')" required clearable/>
+-        <v-text-field
+-          v-model="createNfsDialog.subPath"
+-          :label="$t('select directory')"
+-          append-inner-icon="mdi-folder"
+-          required
+-          @click:append-inner="
+-            openFsDialog(
+-              (item) => {
+-                createNfsDialog.subPath = item.path;
+-              },
+-              pools.find((p) => p.name === createNfsDialog.poolName)?.mountPoint || '/',
+-            )
+-          "
+-        />
+-        <v-text-field v-model="createNfsDialog.source" :label="$t('source')" required />
+-        <v-text-field v-model="createNfsDialog.anonuid" :label="$t('anonymous uid')" type="number" />
+-        <v-text-field v-model="createNfsDialog.anongid" :label="$t('anonymous gid')" type="number" />
+-        <v-select v-model="createNfsDialog.write_operations" :items="['sync', 'async']" :label="$t('write operations')" clearable/>
+-        <v-select v-model="createNfsDialog.mapping" :items="['no_root_squash', 'all_squash', 'root_squash']" :label="$t('mapping')" clearable/>
+-        <v-switch v-model="createNfsDialog.read_only" :label="$t('read only')" inset hide-details density="compact" class="ml-4" color="green" />
+-        <v-switch v-model="createNfsDialog.secure" :label="$t('secure')" inset hide-details density="compact" class="ml-4" color="green" />
++        <helpTip :text="$t('pageHelp.shares.nfs_name')">
++          <v-text-field v-model="createNfsDialog.shareName" :label="$t('share name')" required autofocus />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.pool')">
++          <v-select v-model="createNfsDialog.poolName" :items="pools" item-title="name" item-value="name" :label="$t('pool')" required clearable/>
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.subpath')">
++          <v-text-field
++            v-model="createNfsDialog.subPath"
++            :label="$t('select directory')"
++            append-inner-icon="mdi-folder"
++            required
++            @click:append-inner="
++              openFsDialog(
++                (item) => {
++                  createNfsDialog.subPath = item.path;
++                },
++                pools.find((p) => p.name === createNfsDialog.poolName)?.mountPoint || '/',
++              )
++            "
++          />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.source')">
++          <v-text-field v-model="createNfsDialog.source" :label="$t('source')" required />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.anonuid')">
++          <v-text-field v-model="createNfsDialog.anonuid" :label="$t('anonymous uid')" type="number" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.anongid')">
++          <v-text-field v-model="createNfsDialog.anongid" :label="$t('anonymous gid')" type="number" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.write_ops')">
++          <v-select v-model="createNfsDialog.write_operations" :items="['sync', 'async']" :label="$t('write operations')" clearable/>
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.mapping')">
++          <v-select v-model="createNfsDialog.mapping" :items="['no_root_squash', 'all_squash', 'root_squash']" :label="$t('mapping')" clearable/>
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.nfs_read_only')" inline>
++          <v-switch v-model="createNfsDialog.read_only" :label="$t('read only')" inset hide-details density="compact" class="ml-4" color="green" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.secure')" inline>
++          <v-switch v-model="createNfsDialog.secure" :label="$t('secure')" inset hide-details density="compact" class="ml-4" color="green" />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+@@ -226,8 +282,12 @@
+     <v-card class="pa-0" :title="$t('confirm delete')" prepend-icon="mdi-alert">
+       <v-card-text style="max-height: 60vh; display: flex; flex-direction: column; overflow: auto">
+         {{ $t('are you sure you want to delete this share?') }}
+-        <v-checkbox v-model="deleteSmbDialog.deleteDirectory" :label="$t('delete directory')" class="mt-4" density="compact" hide-details="" />
+-        <v-checkbox v-model="deleteSmbDialog.removePathRule" :label="$t('remove path rule')" density="compact" hide-details="" />
++        <helpTip :text="$t('pageHelp.shares.delete_dir')" inline>
++          <v-checkbox v-model="deleteSmbDialog.deleteDirectory" :label="$t('delete directory')" class="mt-4" density="compact" hide-details="" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.remove_rule')" inline>
++          <v-checkbox v-model="deleteSmbDialog.removePathRule" :label="$t('remove path rule')" density="compact" hide-details="" />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+@@ -244,8 +304,12 @@
+     <v-card class="pa-0" :title="$t('confirm delete')" prepend-icon="mdi-alert">
+       <v-card-text style="max-height: 60vh; display: flex; flex-direction: column; overflow: auto">
+         {{ $t('are you sure you want to delete this nfs share?') }}
+-        <v-checkbox v-model="deleteNfsDialog.deleteDirectory" :label="$t('delete directory')" class="mt-4" density="compact" hide-details="" />
+-        <v-checkbox v-model="deleteNfsDialog.removePathRule" :label="$t('remove path rule')" density="compact" hide-details="" />
++        <helpTip :text="$t('pageHelp.shares.delete_dir')" inline>
++          <v-checkbox v-model="deleteNfsDialog.deleteDirectory" :label="$t('delete directory')" class="mt-4" density="compact" hide-details="" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.remove_rule')" inline>
++          <v-checkbox v-model="deleteNfsDialog.removePathRule" :label="$t('remove path rule')" density="compact" hide-details="" />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+@@ -261,21 +325,51 @@
+   <v-dialog v-model="editSmbDialog.value" max-width="500">
+     <v-card class="pa-0" :title="$t('edit share')" prepend-icon="mdi-pencil">
+       <v-card-text style="max-height: 60vh; display: flex; flex-direction: column; overflow: auto" class="pt-2">
+-        <v-text-field v-model="editSmbDialog.name" :label="$t('share name')" readonly />
+-        <v-text-field v-model="editSmbDialog.path" :label="$t('path')" readonly />
+-        <v-text-field v-model="editSmbDialog.comment" :label="$t('comment')" clearable />
+-        <v-select v-model="editSmbDialog.valid_users" :items="Array.isArray(smbUsers) ? smbUsers.map((user) => user.username) : []" :label="$t('read rights')" multiple />
+-        <v-select v-model="editSmbDialog.write_list" :items="Array.isArray(smbUsers) ? smbUsers.map((user) => user.username) : []" :label="$t('write rights')" multiple />
+-        <v-switch v-model="editSmbDialog.enabled" :label="$t('enabled')" inset hide-details density="compact" class="ml-4" color="green" />
+-        <v-switch v-model="editSmbDialog.browseable" :label="$t('browseable')" inset hide-details density="compact" class="ml-4" color="green" />
+-        <v-switch v-model="editSmbDialog.read_only" :label="$t('read only')" inset hide-details density="compact" class="ml-4" color="green" />
+-        <v-switch v-model="editSmbDialog.guest_ok" :label="$t('guest ok')" inset hide-details density="compact" class="ml-4" color="green" />
+-        <v-switch v-model="editSmbDialog.force_root" :label="$t('force root')" inset hide-details density="compact" class="ml-4" color="green" />
+-        <v-switch v-model="editSmbDialog.inherit_permissions" :label="$t('inherit permissions')" inset hide-details density="compact" class="ml-4" color="green" />
+-        <v-switch v-model="editSmbDialog.hide_dot_files" :label="$t('hide dot files')" inset hide-details density="compact" class="ml-4" color="green" />
+-        <v-switch v-model="editSmbDialog.preserve_case" :label="$t('preserve case')" inset hide-details density="compact" class="ml-4" color="green" />
+-        <v-switch v-model="editSmbDialog.case_sensitive" :label="$t('case sensitive')" inset hide-details density="compact" class="ml-4" color="green" />
+-        <v-switch v-model="editSmbDialog.allow_execute_always" :label="$t('allow execute always')" inset hide-details density="compact" class="ml-4" color="green" />
++        <helpTip :text="$t('pageHelp.shares.edit_name')">
++          <v-text-field v-model="editSmbDialog.name" :label="$t('share name')" readonly />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.edit_path')">
++          <v-text-field v-model="editSmbDialog.path" :label="$t('path')" readonly />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.comment')">
++          <v-text-field v-model="editSmbDialog.comment" :label="$t('comment')" clearable />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.valid_users')">
++          <v-select v-model="editSmbDialog.valid_users" :items="Array.isArray(smbUsers) ? smbUsers.map((user) => user.username) : []" :label="$t('read rights')" multiple />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.write_list')">
++          <v-select v-model="editSmbDialog.write_list" :items="Array.isArray(smbUsers) ? smbUsers.map((user) => user.username) : []" :label="$t('write rights')" multiple />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.enabled')" inline>
++          <v-switch v-model="editSmbDialog.enabled" :label="$t('enabled')" inset hide-details density="compact" class="ml-4" color="green" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.browseable')" inline>
++          <v-switch v-model="editSmbDialog.browseable" :label="$t('browseable')" inset hide-details density="compact" class="ml-4" color="green" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.read_only')" inline>
++          <v-switch v-model="editSmbDialog.read_only" :label="$t('read only')" inset hide-details density="compact" class="ml-4" color="green" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.guest')" inline>
++          <v-switch v-model="editSmbDialog.guest_ok" :label="$t('guest ok')" inset hide-details density="compact" class="ml-4" color="green" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.force_root')" inline>
++          <v-switch v-model="editSmbDialog.force_root" :label="$t('force root')" inset hide-details density="compact" class="ml-4" color="green" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.inherit')" inline>
++          <v-switch v-model="editSmbDialog.inherit_permissions" :label="$t('inherit permissions')" inset hide-details density="compact" class="ml-4" color="green" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.hide_dot')" inline>
++          <v-switch v-model="editSmbDialog.hide_dot_files" :label="$t('hide dot files')" inset hide-details density="compact" class="ml-4" color="green" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.preserve_case')" inline>
++          <v-switch v-model="editSmbDialog.preserve_case" :label="$t('preserve case')" inset hide-details density="compact" class="ml-4" color="green" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.case_sensitive')" inline>
++          <v-switch v-model="editSmbDialog.case_sensitive" :label="$t('case sensitive')" inset hide-details density="compact" class="ml-4" color="green" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.execute')" inline>
++          <v-switch v-model="editSmbDialog.allow_execute_always" :label="$t('allow execute always')" inset hide-details density="compact" class="ml-4" color="green" />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+@@ -292,15 +386,33 @@
+   <v-dialog v-model="editNfsDialog.value" max-width="500">
+     <v-card class="pa-0" :title="$t('edit nfs share')" prepend-icon="mdi-pencil">
+       <v-card-text style="max-height: 60vh; display: flex; flex-direction: column; overflow: auto" class="pt-2">
+-        <v-text-field v-model="editNfsDialog.name" :label="$t('share name')" readonly />
+-        <v-text-field v-model="editNfsDialog.path" :label="$t('path')" readonly />
+-        <v-text-field v-model="editNfsDialog.source" :label="$t('source')" required />
+-        <v-text-field v-model="editNfsDialog.anonuid" :label="$t('anonymous uid')" type="number" />
+-        <v-text-field v-model="editNfsDialog.anongid" :label="$t('anonymous gid')" type="number" />
+-        <v-select v-model="editNfsDialog.write_operations" :items="['sync', 'async']" :label="$t('write operations')" clearable />
+-        <v-select v-model="editNfsDialog.mapping" :items="['no_root_squash', 'all_squash', 'root_squash']" :label="$t('mapping')" clearable />
+-        <v-switch v-model="editNfsDialog.read_only" :label="$t('read only')" inset hide-details density="compact" class="ml-4" color="green" />
+-        <v-switch v-model="editNfsDialog.secure" :label="$t('secure')" inset hide-details density="compact" class="ml-4" color="green" />
++        <helpTip :text="$t('pageHelp.shares.edit_name')">
++          <v-text-field v-model="editNfsDialog.name" :label="$t('share name')" readonly />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.edit_path')">
++          <v-text-field v-model="editNfsDialog.path" :label="$t('path')" readonly />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.source')">
++          <v-text-field v-model="editNfsDialog.source" :label="$t('source')" required />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.anonuid')">
++          <v-text-field v-model="editNfsDialog.anonuid" :label="$t('anonymous uid')" type="number" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.anongid')">
++          <v-text-field v-model="editNfsDialog.anongid" :label="$t('anonymous gid')" type="number" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.write_ops')">
++          <v-select v-model="editNfsDialog.write_operations" :items="['sync', 'async']" :label="$t('write operations')" clearable />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.mapping')">
++          <v-select v-model="editNfsDialog.mapping" :items="['no_root_squash', 'all_squash', 'root_squash']" :label="$t('mapping')" clearable />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.nfs_read_only')" inline>
++          <v-switch v-model="editNfsDialog.read_only" :label="$t('read only')" inset hide-details density="compact" class="ml-4" color="green" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.shares.secure')" inline>
++          <v-switch v-model="editNfsDialog.secure" :label="$t('secure')" inset hide-details density="compact" class="ml-4" color="green" />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+@@ -318,17 +430,19 @@
+     <v-card class="pa-0">
+       <v-card-title>{{ $t('target devices') }}</v-card-title>
+       <v-card-text style="max-height: 60vh; display: flex; flex-direction: column; overflow: auto">
+-        <v-select
+-          v-model="targetDevicesDialog.selectedDevices"
+-          :items="targetDevicesDialog.targetDevices"
+-          item-title="name"
+-          item-value="value"
+-          :label="$t('target devices')"
+-          multiple
+-          chips
+-          clearable
+-          density="comfortable"
+-        />
++        <helpTip :text="$t('pageHelp.shares.targets')">
++          <v-select
++            v-model="targetDevicesDialog.selectedDevices"
++            :items="targetDevicesDialog.targetDevices"
++            item-title="name"
++            item-value="value"
++            :label="$t('target devices')"
++            multiple
++            chips
++            clearable
++            density="comfortable"
++          />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+@@ -354,7 +468,7 @@
+   <!-- Floating Action Button -->
+   <v-menu location="top">
+     <template v-slot:activator="{ props }">
+-      <v-fab v-bind="props" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
++      <v-fab v-bind="props" :aria-label="$t('create share')" :title="$t('create share')" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+         <v-icon color="onPrimary">mdi-plus</v-icon>
+       </v-fab>
+     </template>
+@@ -382,6 +496,7 @@ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
+ import fsNavigatorDialog from '@/components/fsNavigatorDialog.vue';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const fsDialog = ref(false);
+ const fsDialogCallback = ref(null);

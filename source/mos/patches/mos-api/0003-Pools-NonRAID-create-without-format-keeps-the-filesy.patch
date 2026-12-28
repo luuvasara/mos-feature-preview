@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Sun, 27 Dec 2026 07:11:04 +0200
+Subject: [PATCH] Pools: NonRAID create without format keeps the filesystem of
+ each disk
+
+Existing disks can have different filesystems, all were mounted with the one of the request.
+---
+ src/services/pools.service.js | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/src/services/pools.service.js b/src/services/pools.service.js
+index d49b200..506efb5 100755
+--- a/src/services/pools.service.js
++++ b/src/services/pools.service.js
+@@ -9433,9 +9433,11 @@ class PoolsService {
+       const isEncrypted = poolConfig.config?.encrypted === true;
+       const deviceUuids = [];
+       const luksUuids = [];
++      const filesystems = [];
+ 
+       for (let i = 0; i < preparedDevices.length; i++) {
+         const preparedDevice = preparedDevices[i];
++        filesystems.push(filesystem);
+ 
+         const mountStatus = await this._isDeviceMounted(preparedDevice);
+         if (mountStatus.isMounted) {
+@@ -9455,6 +9457,10 @@ class PoolsService {
+         } else {
+           if (options.format === true) {
+             await this.formatDevice(preparedDevice, filesystem, { nodiscard: true });
++          } else {
++            // Existing disks can have different filesystems
++            const deviceInfo = await this.checkDeviceFilesystem(preparedDevice);
++            filesystems[i] = deviceInfo.filesystem || filesystem;
+           }
+           deviceUuids.push(await this.getDeviceUuid(preparedDevice));
+         }
+@@ -9510,7 +9516,7 @@ class PoolsService {
+         dataDevices.push({
+           slot: slot,
+           id: deviceUuid,
+-          filesystem,
++          filesystem: filesystems[i],
+           spindown: null
+         });
+       }
+@@ -9576,7 +9582,7 @@ class PoolsService {
+         const diskMountPoint = path.join(nonraidBasePath, `disk${slot}`);
+ 
+         await this._createDirectoryWithOwnership(diskMountPoint, ownershipOptions);
+-        await execPromise(`mount -t ${filesystem} -o nodiscard ${operationalDevices[i]} ${diskMountPoint}`);
++        await execPromise(`mount -t ${dataDevices[i].filesystem} -o nodiscard ${operationalDevices[i]} ${diskMountPoint}`);
+         mountedDataDevices.push(diskMountPoint);
+         console.log(`Mounted ${operationalDevices[i]} to ${diskMountPoint}`);
+       }

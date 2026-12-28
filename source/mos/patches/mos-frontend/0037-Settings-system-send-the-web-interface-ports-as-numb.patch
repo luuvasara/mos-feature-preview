@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 07:11:42 +0200
+Subject: [PATCH] Settings, system: send the web interface ports as numbers, so
+ that a changed port can be saved
+
+---
+ src/views/mosSettings/system.vue | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/views/mosSettings/system.vue b/src/views/mosSettings/system.vue
+index e29df66..d656609 100644
+--- a/src/views/mosSettings/system.vue
++++ b/src/views/mosSettings/system.vue
+@@ -61,10 +61,10 @@
+               </v-col>
+             </v-row>
+             <helpTip :text="$t('helpText.system.http_port')">
+-              <v-text-field class="mt-6" :label="$t('http port')" type="number" v-model="settingsSystem.webui.ports.http"></v-text-field>
++              <v-text-field class="mt-6" :label="$t('http port')" type="number" v-model.number="settingsSystem.webui.ports.http"></v-text-field>
+             </helpTip>
+             <helpTip :text="$t('helpText.system.https_port')">
+-              <v-text-field :label="$t('https port')" type="number" v-model="settingsSystem.webui.ports.https"></v-text-field>
++              <v-text-field :label="$t('https port')" type="number" v-model.number="settingsSystem.webui.ports.https"></v-text-field>
+             </helpTip>
+             <helpTip :text="$t('helpText.system.searchname')">
+               <v-text-field :label="$t('local dns searchname')" v-model="settingsSystem.webui.local_dns_searchname" class="mb-4" hide-details="auto"></v-text-field>

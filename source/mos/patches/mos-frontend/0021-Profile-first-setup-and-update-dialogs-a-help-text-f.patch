@@ -1,0 +1,577 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:34:21 +0200
+Subject: [PATCH] Profile, first setup and update dialogs: a help text for
+ every field
+
+---
+ src/locales/en.json       |  34 ++++++
+ src/views/firstSetup.vue  | 137 +++++++++++++----------
+ src/views/mosSettings.vue |  38 ++++---
+ src/views/profile.vue     | 229 +++++++++++++++++++++-----------------
+ 4 files changed, 265 insertions(+), 173 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 62d4dfe..f063f87 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -2266,6 +2266,40 @@
+       "lun_size": "Size of a new image file. Example: 100G. Not used for a drive or an existing file.",
+       "init_iqn": "Name (IQN) of a computer that connects to this target. Add at least one.",
+       "init_auth": "CHAP sign-in for this computer."
++    },
++    "profile": {
++      "language": "Language of the web interface for your account. Saved at once. Texts not translated yet are shown in English.",
++      "bytes": "How sizes are written: in steps of 1024 or of 1000. Disk makers count in 1000s. Saved at once. Default: binary (1024).",
++      "expiry": "Days you stay signed in before the web interface asks for your password again. 1 to 365; press the save icon.",
++      "menu": "Where the menu is: down the side or along the top. Saved at once.",
++      "hide_inactive": "Leaves out menu entries of services that are switched off. Saved at once.",
++      "group": "Gathers related menu entries under one heading. Remembered in this browser.",
++      "color": "Accent colour of the web interface for your account. Saved as soon as you pick one.",
++      "mfa_password": "Your current web password, to show that it is you turning this on.",
++      "mfa_key": "Type this into your authenticator app if it cannot scan the code. Keep it secret: it makes your sign-in codes.",
++      "mfa_url": "The same key as an address that some password managers accept. Keep it as secret as the key.",
++      "mfa_code": "The 6 digits your authenticator app shows now. It proves the app works before two-step sign-in is switched on.",
++      "mfa_off_password": "Your current web password, to switch two-step sign-in off.",
++      "recovery": "The code above gets you in if you lose your phone. Save it somewhere safe, then type it here."
++    },
++    "firstSetup": {
++      "rootpwd": "Password of root, the system administrator, used at the console and over SSH. Choose a long one used nowhere else.",
++      "rootpwd2": "The same password again, to catch typing mistakes.",
++      "username": "The account you sign in to this web interface with. Example: anna.",
++      "password": "Password for the web interface, at least 6 characters. Make it different from the root password.",
++      "password2": "The same password again, to catch typing mistakes.",
++      "samba": "Also creates this user for network folders (SMB), with the same password. Off: web interface only.",
++      "language": "Language of the web interface. You can change it later in your profile.",
++      "bytes": "How sizes are written: in steps of 1024 or of 1000. You can change it later in your profile.",
++      "color": "Accent colour of the web interface. You can change it later in your profile."
++    },
++    "update": {
++      "channel": "Which line of releases you follow: stable for daily use, beta and alpha for trying new things with more risk of faults.",
++      "release": "Which MOS version to install. latest is the newest of the channel. It takes effect after a restart.",
++      "kernel": "Also moves to the kernel recommended for that MOS version. Off: the present kernel stays.",
++      "plugins": "Also updates your installed plugins.",
++      "kernel_release": "The Linux kernel to install; it takes effect after a restart. recommended is the one this MOS version was tested with; others can be unstable.",
++      "support_code": "The code you got after donating. It only unlocks a supporter banner; MOS works fully without it."
+     }
+   }
+ }
+diff --git a/src/views/firstSetup.vue b/src/views/firstSetup.vue
+index 53da785..2bc1a3a 100644
+--- a/src/views/firstSetup.vue
++++ b/src/views/firstSetup.vue
+@@ -13,22 +13,26 @@
+               <v-icon size="small" class="mr-2" color="blue">mdi-information</v-icon>
+               {{ $t('root password hint') }}
+             </div>
+-            <v-text-field
+-              v-model="rootpwd"
+-              :label="$t('root password')"
+-              required
+-              type="password"
+-              :error="rootpwd === '' && step1Error"
+-              :error-messages="rootpwd === '' && step1Error ? [$t('this field is required')] : []"
+-            ></v-text-field>
+-            <v-text-field
+-              v-model="rootpwd2"
+-              :label="$t('confirm root password')"
+-              required
+-              type="password"
+-              :error="rootpwd2 === '' && step1Error"
+-              :error-messages="rootpwd2 === '' && step1Error ? [$t('this field is required')] : rootpwd2 !== rootpwd && step1Error ? [$t('password is not the same')] : []"
+-            ></v-text-field>
++            <helpTip :text="$t('helpText.firstSetup.rootpwd')">
++              <v-text-field
++                v-model="rootpwd"
++                :label="$t('root password')"
++                required
++                type="password"
++                :error="rootpwd === '' && step1Error"
++                :error-messages="rootpwd === '' && step1Error ? [$t('this field is required')] : []"
++              ></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.firstSetup.rootpwd2')">
++              <v-text-field
++                v-model="rootpwd2"
++                :label="$t('confirm root password')"
++                required
++                type="password"
++                :error="rootpwd2 === '' && step1Error"
++                :error-messages="rootpwd2 === '' && step1Error ? [$t('this field is required')] : rootpwd2 !== rootpwd && step1Error ? [$t('password is not the same')] : []"
++              ></v-text-field>
++            </helpTip>
+           </v-card-text>
+         </v-card>
+       </template>
+@@ -40,48 +44,60 @@
+               <v-icon size="small" class="mr-2" color="blue">mdi-information</v-icon>
+               {{ $t('web login hint') }}
+             </div>
+-            <v-text-field
+-              v-model="username"
+-              :label="$t('username')"
+-              required
+-              :error="username === '' && step2Error"
+-              :error-messages="username === '' && step2Error ? [$t('this field is required')] : []"
+-            ></v-text-field>
+-            <v-text-field
+-              v-model="password"
+-              :label="$t('web password')"
+-              required
+-              type="password"
+-              :error="password === '' && step2Error"
+-              :error-messages="password === '' && step2Error ? [$t('this field is required')] : []"
+-            ></v-text-field>
+-            <v-text-field
+-              v-model="password2"
+-              :label="$t('confirm web password')"
+-              required
+-              type="password"
+-              :error="password2 === '' && step2Error"
+-              :error-messages="password2 === '' && step2Error ? [$t('this field is required')] : password2 !== password && step2Error ? [$t('password is not the same')] : []"
+-            ></v-text-field>
+-            <v-switch v-model="sambaUser" :label="$t('samba user')" inset color="green" />
+-            <v-select
+-              v-model="selectedLanguage"
+-              :items="languages"
+-              :item-title="(lang) => $t(lang)"
+-              :item-value="(lang) => lang"
+-              :label="$t('language')"
+-              required
+-              @update:modelValue="changeLanguage()"
+-            />
+-            <v-select
+-              v-model="selectedByteFormat"
+-              :items="byteFormats"
+-              :item-title="(opt) => opt.title"
+-              :item-value="(opt) => opt.value"
+-              :label="$t('byte unit')"
+-              required
+-              @update:modelValue="changeByteUnit()"
+-            />
++            <helpTip :text="$t('helpText.firstSetup.username')">
++              <v-text-field
++                v-model="username"
++                :label="$t('username')"
++                required
++                :error="username === '' && step2Error"
++                :error-messages="username === '' && step2Error ? [$t('this field is required')] : []"
++              ></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.firstSetup.password')">
++              <v-text-field
++                v-model="password"
++                :label="$t('web password')"
++                required
++                type="password"
++                :error="password === '' && step2Error"
++                :error-messages="password === '' && step2Error ? [$t('this field is required')] : []"
++              ></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.firstSetup.password2')">
++              <v-text-field
++                v-model="password2"
++                :label="$t('confirm web password')"
++                required
++                type="password"
++                :error="password2 === '' && step2Error"
++                :error-messages="password2 === '' && step2Error ? [$t('this field is required')] : password2 !== password && step2Error ? [$t('password is not the same')] : []"
++              ></v-text-field>
++            </helpTip>
++            <helpTip :text="$t('helpText.firstSetup.samba')" inline>
++              <v-switch v-model="sambaUser" :label="$t('samba user')" inset color="green" />
++            </helpTip>
++            <helpTip :text="$t('helpText.firstSetup.language')">
++              <v-select
++                v-model="selectedLanguage"
++                :items="languages"
++                :item-title="(lang) => $t(lang)"
++                :item-value="(lang) => lang"
++                :label="$t('language')"
++                required
++                @update:modelValue="changeLanguage()"
++              />
++            </helpTip>
++            <helpTip :text="$t('helpText.firstSetup.bytes')">
++              <v-select
++                v-model="selectedByteFormat"
++                :items="byteFormats"
++                :item-title="(opt) => opt.title"
++                :item-value="(opt) => opt.value"
++                :label="$t('byte unit')"
++                required
++                @update:modelValue="changeByteUnit()"
++              />
++            </helpTip>
+             <div class="d-flex align-center gap-3 mb-4">
+               <span class="text-title-medium font-weight-medium flex-shrink-0 mr-4">{{ $t('theme') }}</span>
+               <v-btn-toggle v-model="darkMode" @update:modelValue="setDarkMode($event)" mandatory color="green" density="compact" divided variant="outlined">
+@@ -91,7 +107,9 @@
+               </v-btn-toggle>
+             </div>
+             <span class="text-title-medium font-weight-medium">{{ $t('uicolor') }}</span>
+-            <v-color-picker v-model="color" show-swatches hide-canvas hide-sliders hide-inputs @update:modelValue="changePrimaryColor" />
++            <helpTip :text="$t('helpText.firstSetup.color')">
++              <v-color-picker v-model="color" show-swatches hide-canvas hide-sliders hide-inputs @update:modelValue="changePrimaryColor" />
++            </helpTip>
+           </v-card-text>
+         </v-card>
+       </template>
+@@ -117,6 +135,7 @@ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useRouter } from 'vue-router';
+ import { useAuth } from '@/composables/useAuth';
+ import { useAppearance } from '@/composables/useAppearance';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const router = useRouter();
+ const { t } = useI18n();
+diff --git a/src/views/mosSettings.vue b/src/views/mosSettings.vue
+index 32aab94..6cfc176 100644
+--- a/src/views/mosSettings.vue
++++ b/src/views/mosSettings.vue
+@@ -452,20 +452,28 @@
+             </p>
+           </div>
+           <p class="ma-0 mb-4">{{ t('please select your target firmware!') }}</p>
+-          <v-select
+-            v-model="updateOsDialog.channel"
+-            :items="getMosChannels()"
+-            :label="t('channel')"
+-            @update:modelValue="onChannelChange()"
+-            :hide-details="updateOsDialog.channel && updateOsDialog.channel !== osInfo?.mos?.channel ? 'auto' : false"
+-            :loading="updateOsDialog.loading"
+-          ></v-select>
++          <helpTip :text="$t('helpText.update.channel')">
++            <v-select
++              v-model="updateOsDialog.channel"
++              :items="getMosChannels()"
++              :label="t('channel')"
++              @update:modelValue="onChannelChange()"
++              :hide-details="updateOsDialog.channel && updateOsDialog.channel !== osInfo?.mos?.channel ? 'auto' : false"
++              :loading="updateOsDialog.loading"
++            ></v-select>
++          </helpTip>
+           <v-alert v-if="updateOsDialog.channel && updateOsDialog.channel !== osInfo?.mos?.channel" type="warning" icon="mdi-alert" variant="text" density="compact" class="text-caption">
+             {{ t('channel is being switched from') }} {{ osInfo.mos.channel }} {{ t('to') }} {{ updateOsDialog.channel }}
+           </v-alert>
+-          <v-select v-model="updateOsDialog.release" :items="getMosReleasesOfChannel()" :label="t('release')" :loading="updateOsDialog.loading"></v-select>
+-          <v-switch v-model="updateOsDialog.update_kernel" :label="t('update kernel')" inset density="compact" color="green" hide-details="auto" />
+-          <v-switch v-model="updateOsDialog.update_plugins" :label="t('update plugins')" inset density="compact" color="green" hide-details="auto" />
++          <helpTip :text="$t('helpText.update.release')">
++            <v-select v-model="updateOsDialog.release" :items="getMosReleasesOfChannel()" :label="t('release')" :loading="updateOsDialog.loading"></v-select>
++          </helpTip>
++          <helpTip :text="$t('helpText.update.kernel')" inline>
++            <v-switch v-model="updateOsDialog.update_kernel" :label="t('update kernel')" inset density="compact" color="green" hide-details="auto" />
++          </helpTip>
++          <helpTip :text="$t('helpText.update.plugins')" inline>
++            <v-switch v-model="updateOsDialog.update_plugins" :label="t('update plugins')" inset density="compact" color="green" hide-details="auto" />
++          </helpTip>
+         </div>
+       </v-card-text>
+       <v-divider />
+@@ -482,7 +490,9 @@
+       <v-card-text class="pa-0">
+         <div style="max-height: 60vh; overflow-y: auto; padding: 16px; padding-bottom: 32px">
+           <p class="mb-4">{{ t('please select your target kernel release!') }}</p>
+-          <v-select v-model="updateKernelDialog.version" :items="['recommended', ...mosKernel.map((k) => k.tag_name)]" :label="t('kernel release')" hide-details="auto" :loading="updateKernelDialog.loading" />
++          <helpTip :text="$t('helpText.update.kernel_release')">
++            <v-select v-model="updateKernelDialog.version" :items="['recommended', ...mosKernel.map((k) => k.tag_name)]" :label="t('kernel release')" hide-details="auto" :loading="updateKernelDialog.loading" />
++          </helpTip>
+         </div>
+       </v-card-text>
+       <v-divider />
+@@ -652,7 +662,9 @@
+           </v-btn>
+           <v-slide-y-transition>
+             <div v-if="supportDialog.showEnterCode">
+-              <v-text-field v-model="supportDialog.supportCode" :label="t('enter code')" hide-details class="mb-2"></v-text-field>
++              <helpTip :text="$t('helpText.update.support_code')">
++                <v-text-field v-model="supportDialog.supportCode" :label="t('enter code')" hide-details class="mb-2"></v-text-field>
++              </helpTip>
+               <div class="d-flex justify-end">
+                 <v-btn variant="text" color="primary" @click="validateSupportCode(supportDialog.supportCode)">{{ t('validate') }}</v-btn>
+               </div>
+diff --git a/src/views/profile.vue b/src/views/profile.vue
+index bc8d5b5..95174e9 100644
+--- a/src/views/profile.vue
++++ b/src/views/profile.vue
+@@ -18,36 +18,42 @@
+                 <v-btn value="dark">{{ $t('dark') }}</v-btn>
+               </v-btn-toggle>
+             </div>
+-            <v-select
+-              v-model="selectedLanguage"
+-              :items="languages"
+-              :item-title="(lang) => $t(lang)"
+-              :item-value="(lang) => lang"
+-              :label="$t('language')"
+-              required
+-              @update:modelValue="changeLanguage()"
+-              density="compact"
+-            />
+-            <v-select
+-              v-model="selectedByteFormat"
+-              :items="byteFormats"
+-              :item-title="(opt) => opt.title"
+-              :item-value="(opt) => opt.value"
+-              :label="$t('byte unit')"
+-              required
+-              @update:modelValue="changeByteUnit()"
+-              density="compact"
+-            />
+-            <v-text-field
+-              v-model="expiryDays"
+-              :label="$t('ui session expiry time (days)')"
+-              append-icon="mdi-content-save"
+-              type="number"
+-              min="1"
+-              max="365"
+-              @click:append="changeUiSessionExpiry()"
+-              density="compact"
+-            />
++            <helpTip :text="$t('helpText.profile.language')">
++              <v-select
++                v-model="selectedLanguage"
++                :items="languages"
++                :item-title="(lang) => $t(lang)"
++                :item-value="(lang) => lang"
++                :label="$t('language')"
++                required
++                @update:modelValue="changeLanguage()"
++                density="compact"
++              />
++            </helpTip>
++            <helpTip :text="$t('helpText.profile.bytes')">
++              <v-select
++                v-model="selectedByteFormat"
++                :items="byteFormats"
++                :item-title="(opt) => opt.title"
++                :item-value="(opt) => opt.value"
++                :label="$t('byte unit')"
++                required
++                @update:modelValue="changeByteUnit()"
++                density="compact"
++              />
++            </helpTip>
++            <helpTip :text="$t('helpText.profile.expiry')">
++              <v-text-field
++                v-model="expiryDays"
++                :label="$t('ui session expiry time (days)')"
++                append-icon="mdi-content-save"
++                type="number"
++                min="1"
++                max="365"
++                @click:append="changeUiSessionExpiry()"
++                density="compact"
++              />
++            </helpTip>
+             <span class="text-title-medium font-weight-medium">{{ $t('mfa') }}</span>
+             <br />
+             <v-btn color="green" variant="outlined" @click="mfaEnabled ? (mfaDeleteDialog.value = true) : (mfaDialog.value = true)" class="mt-2">
+@@ -56,36 +62,44 @@
+             <br />
+             <br />
+             <span class="text-title-medium font-weight-medium pt-4">{{ $t('ui') }}</span>
+-            <v-select
+-              v-model="menuLayout"
+-              :items="[
+-                { value: 'vertical', title: $t('vertical menu') },
+-                { value: 'horizontal', title: $t('horizontal menu') },
+-              ]"
+-              :item-title="(opt) => opt.title"
+-              :item-value="(opt) => opt.value"
+-              :label="$t('menu layout')"
+-              @update:modelValue="setMenuLayout($event)"
+-              density="compact"
+-              hide-details="auto"
+-              class="pt-2"
+-            />
+-            <v-switch
+-              v-model="hideInactiveMenus"
+-              :label="$t('hide inactive menus')"
+-              :true-value="true"
+-              :false-value="false"
+-              @update:modelValue="setHideInactiveMenus($event)"
+-              inset
+-              density="compact"
+-              hide-details="auto"
+-              class="pt-2"
+-              color="green"
+-            />
+-            <v-switch v-model="groupMenus" :label="$t('group menus')" :true-value="true" :false-value="false" @update:modelValue="setGroupMenus($event)" inset density="compact" color="green" />
++            <helpTip :text="$t('helpText.profile.menu')">
++              <v-select
++                v-model="menuLayout"
++                :items="[
++                  { value: 'vertical', title: $t('vertical menu') },
++                  { value: 'horizontal', title: $t('horizontal menu') },
++                ]"
++                :item-title="(opt) => opt.title"
++                :item-value="(opt) => opt.value"
++                :label="$t('menu layout')"
++                @update:modelValue="setMenuLayout($event)"
++                density="compact"
++                hide-details="auto"
++                class="pt-2"
++              />
++            </helpTip>
++            <helpTip :text="$t('helpText.profile.hide_inactive')" inline>
++              <v-switch
++                v-model="hideInactiveMenus"
++                :label="$t('hide inactive menus')"
++                :true-value="true"
++                :false-value="false"
++                @update:modelValue="setHideInactiveMenus($event)"
++                inset
++                density="compact"
++                hide-details="auto"
++                class="pt-2"
++                color="green"
++              />
++            </helpTip>
++            <helpTip :text="$t('helpText.profile.group')" inline>
++              <v-switch v-model="groupMenus" :label="$t('group menus')" :true-value="true" :false-value="false" @update:modelValue="setGroupMenus($event)" inset density="compact" color="green" />
++            </helpTip>
+ 
+             <span class="text-title-medium font-weight-medium">{{ $t('color scheme') }}</span>
+-            <v-color-picker v-model="color" show-swatches hide-canvas hide-sliders hide-inputs @update:modelValue="changePrimaryColor" />
++            <helpTip :text="$t('helpText.profile.color')">
++              <v-color-picker v-model="color" show-swatches hide-canvas hide-sliders hide-inputs @update:modelValue="changePrimaryColor" />
++            </helpTip>
+           </v-card-text>
+         </v-card>
+       </v-container>
+@@ -96,7 +110,9 @@
+   <v-dialog v-model="mfaDialog.value" max-width="400px" persistent>
+     <v-card :title="mfaEnabled ? t('disable mfa') : t('enable mfa')" :prepend-icon="mfaEnabled ? 'mdi-lock' : 'mdi-lock-open'">
+       <v-card-text>
+-        <v-text-field v-model="mfaDialog.password" :label="t('password')" type="password" variant="outlined" density="comfortable" hide-details="auto" @keydown.enter="setupMfa()" />
++        <helpTip :text="$t('helpText.profile.mfa_password')">
++          <v-text-field v-model="mfaDialog.password" :label="t('password')" type="password" variant="outlined" density="comfortable" hide-details="auto" @keydown.enter="setupMfa()" />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -113,37 +129,43 @@
+         <div class="d-flex justify-center">
+           <v-img :src="mfaQrDialog.qrCode" width="200" height="200" aspect-ratio="1" />
+         </div>
+-        <v-text-field
+-          v-model="mfaQrDialog.secret"
+-          :label="$t('key')"
+-          readonly
+-          variant="outlined"
+-          density="compact"
+-          class="mt-2"
+-          append-inner-icon="mdi-content-copy"
+-          @click:append-inner="copyValue(mfaQrDialog.secret)"
+-        />
+-        <v-text-field
+-          v-model="mfaQrDialog.otpauth_url"
+-          :label="$t('otp auth url')"
+-          readonly
+-          variant="outlined"
+-          density="compact"
+-          append-inner-icon="mdi-content-copy"
+-          @click:append-inner="copyValue(mfaQrDialog.otpauth_url)"
+-        />
+-        <v-text-field
+-          v-model="mfaQrDialog.code"
+-          :label="$t('enter authenticator code to confirm')"
+-          autocomplete="one-time-code"
+-          variant="outlined"
+-          density="compact"
+-          maxlength="6"
+-          counter="6"
+-          inputmode="numeric"
+-          @keydown.enter="verifyCode()"
+-          hide-details="auto"
+-        />
++        <helpTip :text="$t('helpText.profile.mfa_key')">
++          <v-text-field
++            v-model="mfaQrDialog.secret"
++            :label="$t('key')"
++            readonly
++            variant="outlined"
++            density="compact"
++            class="mt-2"
++            append-inner-icon="mdi-content-copy"
++            @click:append-inner="copyValue(mfaQrDialog.secret)"
++          />
++        </helpTip>
++        <helpTip :text="$t('helpText.profile.mfa_url')">
++          <v-text-field
++            v-model="mfaQrDialog.otpauth_url"
++            :label="$t('otp auth url')"
++            readonly
++            variant="outlined"
++            density="compact"
++            append-inner-icon="mdi-content-copy"
++            @click:append-inner="copyValue(mfaQrDialog.otpauth_url)"
++          />
++        </helpTip>
++        <helpTip :text="$t('helpText.profile.mfa_code')">
++          <v-text-field
++            v-model="mfaQrDialog.code"
++            :label="$t('enter authenticator code to confirm')"
++            autocomplete="one-time-code"
++            variant="outlined"
++            density="compact"
++            maxlength="6"
++            counter="6"
++            inputmode="numeric"
++            @keydown.enter="verifyCode()"
++            hide-details="auto"
++          />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -157,16 +179,18 @@
+   <v-dialog v-model="mfaDeleteDialog.value" max-width="400px">
+     <v-card :title="t('disable mfa')" prepend-icon="mdi-lock">
+       <v-card-text>
+-        <v-text-field
+-          v-model="mfaDeleteDialog.password"
+-          :label="t('password')"
+-          type="password"
+-          variant="outlined"
+-          density="comfortable"
+-          class="mb-4"
+-          hide-details="auto"
+-          @keydown.enter="deleteMfa()"
+-        />
++        <helpTip :text="$t('helpText.profile.mfa_off_password')">
++          <v-text-field
++            v-model="mfaDeleteDialog.password"
++            :label="t('password')"
++            type="password"
++            variant="outlined"
++            density="comfortable"
++            class="mb-4"
++            hide-details="auto"
++            @keydown.enter="deleteMfa()"
++          />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -183,7 +207,9 @@
+         <div class="recovery-code-preview text-center text-medium-emphasis mb-2 mt-4 pa-2 mb-2" style="border-style: solid">
+           <strong>{{ showRecoveryCodeDialog.recoveryCode }}</strong>
+         </div>
+-        <v-text-field v-model="showRecoveryCodeDialog.recoveryCode2" :label="$t('please enter recovery code here to close this dialog')" variant="outlined" density="compact" />
++        <helpTip :text="$t('helpText.profile.recovery')">
++          <v-text-field v-model="showRecoveryCodeDialog.recoveryCode2" :label="$t('please enter recovery code here to close this dialog')" variant="outlined" density="compact" />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -201,6 +227,7 @@ import { copyToClipboard } from '@/composables/clipboard';
+ import { useTheme } from 'vuetify';
+ import { useApi } from '@/composables/useApi';
+ import { useServerInfo } from '@/composables/useServerInfo';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const { availableLocales, locale, t } = useI18n();

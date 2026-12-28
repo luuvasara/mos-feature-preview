@@ -1,0 +1,1113 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:43:54 +0200
+Subject: [PATCH] Version and updates in the bottom left corner instead of the
+ (i) button
+
+The (i) button of the top bar and the version at the bottom of the side menu said
+the same. The corner now says the version, the update state and the state of the
+automatic updates, and opens the details. With the side menu closed, or with the
+horizontal menu, a chip in the top bar names what needs a look. "Up to date" is
+only said after a check made there: the API keeps no record of one. Cancel of the
+next automatic update sends the value the API asks for; without it the API refused.
+---
+ src/components/UpdateStatus.vue    | 164 +++++++++++++++++++++++
+ src/composables/useUpdateStatus.ts | 146 +++++++++++++++++++++
+ src/layouts/AppShell.vue           | 201 ++++++-----------------------
+ src/locales/de.json                |  45 +++++++
+ src/locales/en.json                |  47 ++++++-
+ src/locales/es.json                |  48 +++++++
+ src/locales/fr.json                |  48 +++++++
+ src/locales/vi.json                |  45 +++++++
+ src/locales/zh-TW.json             |  48 +++++++
+ src/locales/zh.json                |  48 +++++++
+ src/views/mosSettings.vue          |  13 ++
+ src/views/mosSettings/system.vue   |  17 ++-
+ 12 files changed, 704 insertions(+), 166 deletions(-)
+ create mode 100644 src/components/UpdateStatus.vue
+ create mode 100644 src/composables/useUpdateStatus.ts
+
+diff --git a/src/components/UpdateStatus.vue b/src/components/UpdateStatus.vue
+new file mode 100644
+index 0000000..e8eb317
+--- /dev/null
++++ b/src/components/UpdateStatus.vue
+@@ -0,0 +1,164 @@
++<!-- Installed version, update state and automatic updates, with the same details in three places:
++       variant="corner"  bottom of the side menu
++       variant="menu"    right end of the horizontal menu; the slot is added to its details
++       variant="chips"   top bar, only while something needs a look -->
++<template>
++  <v-menu v-if="variant !== 'chips' || notices.length" v-model="open" :location="variant === 'corner' ? 'top' : 'bottom'" :close-on-content-click="false" @update:model-value="onToggle">
++    <template #activator="{ props: menu }">
++      <v-btn v-if="variant === 'corner'" v-bind="menu" variant="text" block rounded="lg" class="update-status__corner" aria-haspopup="dialog">
++        <span class="update-status__lines">
++          <span v-if="version" class="font-weight-medium">MOS {{ version }}</span>
++          <span>{{ state.text }}</span>
++          <span class="text-medium-emphasis">{{ auto.text }}</span>
++          <span v-for="notice in attention" :key="notice.key" class="font-weight-medium">
++            <v-icon :icon="notice.icon" :color="notice.color" size="14" aria-hidden="true" />
++            {{ notice.text }}
++          </span>
++        </span>
++        <v-tooltip activator="parent" location="end" max-width="320" :disabled="open">{{ $t('versionCorner.auto_explain') }}</v-tooltip>
++      </v-btn>
++
++      <v-btn v-else-if="variant === 'menu'" v-bind="menu" variant="text" size="small" class="update-status__menu" aria-haspopup="dialog">
++        MOS {{ version }}
++        <v-icon end icon="mdi-chevron-down" />
++        <v-tooltip activator="parent" location="bottom" max-width="320" :disabled="open">{{ state.text }}. {{ auto.text }}. {{ $t('versionCorner.auto_explain') }}</v-tooltip>
++      </v-btn>
++
++      <span v-else class="d-inline-flex ga-1 mr-1">
++        <v-chip
++          v-for="chip in chips"
++          :key="chip.key"
++          v-bind="menu"
++          tag="button"
++          type="button"
++          size="small"
++          variant="flat"
++          color="surface"
++          aria-haspopup="dialog"
++          :aria-label="chip.label"
++          :title="chip.label"
++        >
++          <v-icon start :icon="chip.icon" :color="chip.color" aria-hidden="true" />
++          {{ chip.text }}
++        </v-chip>
++      </span>
++    </template>
++
++    <v-card width="360" max-width="calc(100vw - 24px)" role="dialog" :aria-label="$t('versionCorner.title')" class="update-status__card">
++      <v-card-text class="pa-4">
++        <div v-if="version" class="text-subtitle-1 font-weight-bold">MOS {{ version }}</div>
++        <div role="status">
++          <div class="font-weight-medium">{{ state.text }}</div>
++          <div class="text-medium-emphasis">{{ state.why }}</div>
++        </div>
++        <div class="d-flex flex-wrap ga-2 mt-2">
++          <v-btn variant="outlined" size="small" prepend-icon="mdi-refresh" :loading="checking" @click="checkNow">{{ $t('versionCorner.check_now') }}</v-btn>
++          <v-btn variant="tonal" size="small" prepend-icon="mdi-package-up" to="/mosSettings?update=os" @click="open = false">{{ $t('update system') }}</v-btn>
++        </div>
++
++        <v-divider class="my-3" />
++        <div role="status">
++          <div class="font-weight-medium">{{ auto.text }}</div>
++          <div class="text-medium-emphasis">{{ auto.why }}</div>
++          <div v-if="auto.when">{{ auto.when }}</div>
++        </div>
++        <div class="text-medium-emphasis mt-1">{{ $t('versionCorner.auto_explain') }}</div>
++        <div class="d-flex flex-wrap ga-2 mt-2">
++          <v-btn v-if="auto.cancel" variant="outlined" size="small" prepend-icon="mdi-cancel" @click="setCanceled(true)">{{ $t('versionCorner.cancel_run') }}</v-btn>
++          <v-btn v-if="auto.resume" variant="outlined" size="small" prepend-icon="mdi-play" @click="setCanceled(false)">{{ $t('versionCorner.resume') }}</v-btn>
++          <v-btn variant="tonal" size="small" prepend-icon="mdi-cog" to="/mosSettings/system#auto-update" @click="open = false">{{ $t('versionCorner.auto_settings') }}</v-btn>
++        </div>
++
++        <template v-if="securityLink">
++          <v-divider class="my-3" />
++          <div class="font-weight-medium"><v-icon icon="mdi-shield-alert" color="error" size="18" aria-hidden="true" /> {{ $t('security notice') }}</div>
++          <div class="text-medium-emphasis">{{ $t('versionCorner.security_why') }}</div>
++          <v-btn variant="outlined" size="small" class="mt-2" append-icon="mdi-open-in-new" :href="securityLink" target="_blank" rel="noopener noreferrer">{{ $t('open') }}</v-btn>
++        </template>
++
++        <template v-if="mos?.reboot_pending?.pending">
++          <v-divider class="my-3" />
++          <div class="font-weight-medium"><v-icon icon="mdi-restart-alert" color="warning" size="18" aria-hidden="true" /> {{ $t('reboot pending') }}</div>
++          <div class="text-medium-emphasis">{{ $t('versionCorner.restart_why') }}</div>
++          <ul class="pl-5">
++            <li v-for="reason in mos.reboot_pending.reason" :key="reason">{{ reason }}</li>
++          </ul>
++          <v-btn variant="outlined" size="small" class="mt-2" prepend-icon="mdi-cog" to="/mosSettings" @click="open = false">{{ $t('versionCorner.to_reboot') }}</v-btn>
++        </template>
++
++        <slot />
++      </v-card-text>
++    </v-card>
++  </v-menu>
++</template>
++
++<script setup>
++import { computed, onMounted, ref } from 'vue';
++import { useDisplay } from 'vuetify';
++import { useI18n } from 'vue-i18n';
++import { useUpdateStatus } from '@/composables/useUpdateStatus';
++
++const props = defineProps({
++  variant: { type: String, required: true },
++});
++
++const { t } = useI18n();
++const display = useDisplay();
++const { mos, version, state, auto, notices, checking, checkNow, setCanceled, loadSettings, refresh } = useUpdateStatus();
++const open = ref(false);
++
++// The corner says the update in its second line already.
++const attention = computed(() => notices.value.filter((notice) => notice.key !== 'update'));
++
++// A narrow bar has room for one chip only.
++const chips = computed(() => {
++  const list = notices.value.map((notice) => ({ ...notice, label: notice.text }));
++  if (display.mdAndUp.value) return list;
++  if (list.length === 1) return [{ ...list[0], text: list[0].short, label: `${list[0].short}: ${list[0].label}` }];
++  return [{ ...list[0], key: 'all', text: t('versionCorner.notices', { count: list.length }), label: list.map((notice) => notice.label).join(', ') }];
++});
++
++// The notice comes from the release on GitHub: open web addresses only.
++const securityLink = computed(() => (/^https?:\/\//i.test(mos.value?.security_notice || '') ? mos.value.security_notice : ''));
++
++const onToggle = (value) => {
++  if (value) refresh();
++};
++
++onMounted(() => {
++  if (props.variant !== 'chips') loadSettings();
++});
++</script>
++
++<style scoped>
++.update-status__corner {
++  height: auto !important;
++  padding: 6px 4px !important;
++  text-transform: none;
++  letter-spacing: normal;
++  font-weight: 400;
++  font-size: 0.75rem;
++  color: rgb(var(--v-theme-on-surface)) !important;
++}
++.update-status__lines {
++  display: flex;
++  flex-direction: column;
++  align-items: center;
++  width: 100%;
++  white-space: normal;
++  line-height: 1.5;
++}
++.update-status__menu {
++  color: rgb(var(--v-theme-on-primary)) !important;
++  text-transform: none;
++}
++.update-status__card {
++  font-size: 0.875rem;
++  line-height: 1.4;
++  overflow-wrap: anywhere;
++}
++/* the theme's green is too faint for small text on the dark background */
++.update-status__card :deep(.v-btn) {
++  color: rgb(var(--v-theme-on-surface)) !important;
++}
++</style>
+diff --git a/src/composables/useUpdateStatus.ts b/src/composables/useUpdateStatus.ts
+new file mode 100644
+index 0000000..af6de77
+--- /dev/null
++++ b/src/composables/useUpdateStatus.ts
+@@ -0,0 +1,146 @@
++import { computed, ref } from 'vue';
++import { useI18n } from 'vue-i18n';
++import { useApi } from './useApi';
++import { useServerInfo } from './useServerInfo';
++
++// State of MOS updates, shared by every place that shows it (UpdateStatus.vue).
++//
++// The API has no record of when a check ran: os_update_available is the content of a file that
++// mos-update_check writes only when it finds another version. null therefore also means "checks
++// off", "not run since the start of the server", "failed" or "WebUI notification off". So
++// "up to date" is only said after a check made here with "Check now".
++
++const settings = ref<Record<string, any> | null>(null);
++const checked = ref<{ at: Date; latest?: string } | null>(null);
++const checking = ref(false);
++
++export const resetUpdateStatus = () => {
++  settings.value = null;
++  checked.value = null;
++};
++
++// "YYYY-MM-DD HH:mm" as the wall clock of the server's time zone. null when the zone is unknown.
++const serverTime = (text: string, timeZone?: string): Date | null => {
++  const m = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)$/.exec(text || '');
++  if (!m || !timeZone) return null;
++  const wall = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
++  try {
++    const format = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
++    const offset = (at: number) => {
++      const p = Object.fromEntries(format.formatToParts(at).map((part) => [part.type, +part.value]));
++      return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - at;
++    };
++    return new Date(wall - offset(wall - offset(wall)));
++  } catch {
++    return null;
++  }
++};
++
++const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
++
++export function useUpdateStatus() {
++  const { t, locale } = useI18n();
++  // Dates and day names in the browser's own form, unless the app is set to another language than the browser.
++  const dates = () => (navigator.language.split('-')[0] === String(locale.value).split('-')[0] ? navigator.language : String(locale.value));
++  const { call } = useApi();
++  const { mosServices, mosVersion, loadServices } = useServerInfo();
++
++  const mos = computed(() => mosServices.value?.mos);
++
++  const loadSettings = async () => {
++    try {
++      settings.value = await call<Record<string, any>>('/api/v1/mos/settings/system', { errorLabel: '', showOverlay: false, showError: false });
++    } catch {
++      // Without them: times are shown as server time, and a hidden result is not told apart.
++    }
++  };
++
++  const refresh = () => Promise.all([loadServices(), loadSettings()]);
++
++  const available = computed(() => {
++    const latest = checked.value?.latest;
++    if (latest) return latest === mosVersion.value ? '' : latest;
++    return mos.value?.os_update_available || '';
++  });
++
++  const state = computed(() => {
++    const time = checked.value?.at.toLocaleTimeString(dates(), { hour: '2-digit', minute: '2-digit' });
++    const is = (key: string, why: string, params = {}) => ({ text: t(`versionCorner.${key}`, params), why: t(`versionCorner.${why}`, { ...params, time }) });
++    if (available.value) return is('available', checked.value?.latest ? 'available_checked' : 'available_reported', { version: available.value });
++    if (checked.value) return checked.value.latest ? is('up_to_date', 'up_to_date_why') : is('check_failed', 'check_failed_why');
++    if (!mos.value) return is('unknown', 'unknown_why');
++    if (!mos.value.update_check) return is('not_checked', 'checks_off_why');
++    if (settings.value?.update_check?.webui_notification === false) return is('not_checked', 'hidden_why');
++    return is('none_reported', 'none_reported_why');
++  });
++
++  // Asks GitHub for the releases, as the "Update system" dialog does.
++  const checkNow = async () => {
++    checking.value = true;
++    let latest: string | undefined;
++    try {
++      const data = await call<Record<string, any>>('/api/v1/mos/getreleases', { errorLabel: t('versionCorner.check_failed'), showOverlay: false, showError: false });
++      // A failed check answers with status 200 and {success: false}: only a list counts.
++      const channel = mosVersion.value.split('-')[1]?.split('.')[0];
++      latest = channel ? data?.[channel]?.[0]?.tag_name : undefined;
++    } catch {
++      latest = undefined;
++    }
++    checked.value = { at: new Date(), latest };
++    checking.value = false;
++  };
++
++  const scheduleWords = (schedule: string) => {
++    const [minute, hour, day, month, weekday, more] = (schedule || '').trim().split(/\s+/);
++    if (more !== undefined || day !== '*' || month !== '*' || !/^\d+$/.test(minute) || !/^\d+$/.test(hour)) return schedule;
++    const time = `${hour.padStart(2, '0')}:${minute.padStart(2, '0')}`;
++    if (weekday === '*') return t('versionCorner.daily', { time });
++    const index = /^[0-7]$/.test(weekday) ? +weekday % 7 : DAYS.indexOf(String(weekday).toUpperCase());
++    if (index < 0) return schedule;
++    // 2023-01-01 was a Sunday
++    const name = new Intl.DateTimeFormat(dates(), { weekday: 'long', timeZone: 'UTC' }).format(Date.UTC(2023, 0, 1 + index));
++    return t('versionCorner.weekly', { day: name, time });
++  };
++
++  const auto = computed(() => {
++    const info = mos.value?.auto_update;
++    const is = (key: string, why: string, params = {}) => ({ text: t(`versionCorner.${key}`, params), why: t(`versionCorner.${why}`, params), cancel: false, resume: false, when: '' });
++    if (!info) return is('auto_unknown', 'unknown_why');
++    if (!info.enabled) return is('auto_off', 'auto_off_why');
++    // mos-cron_update adds the automatic run only together with the update checks.
++    if (!mos.value.update_check) return is('auto_idle', 'auto_idle_why');
++    const schedule = scheduleWords(info.schedule);
++    if (info.canceled) return { ...is('auto_canceled', 'auto_canceled_why', { schedule }), resume: true };
++    if (!info.next_scheduled) return is('auto_waiting', 'auto_waiting_why', { schedule });
++    const at = serverTime(info.next_scheduled, settings.value?.timezone);
++    const short = at ? at.toLocaleString(dates(), { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : t('versionCorner.server_time', { time: info.next_scheduled });
++    const when = at ? at.toLocaleString(dates(), { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }) : short;
++    return { ...is('auto_next', 'auto_next_why', { time: short, schedule }), cancel: true, when };
++  });
++
++  // Also stops the restart that follows an automatic update.
++  const setCanceled = async (canceled: boolean) => {
++    try {
++      await call('/api/v1/mos/settings/system/auto_update/cancel', {
++        method: 'POST',
++        body: { canceled },
++        errorLabel: t(canceled ? 'could not cancel auto update' : 'versionCorner.could_not_resume'),
++        showOverlay: false,
++      });
++      await loadServices();
++    } catch (error) {
++      console.error(error);
++    }
++  };
++
++  // What needs a look, for the chips of the top bar. Empty when there is nothing.
++  const notices = computed(() => {
++    const list = [];
++    if (mos.value?.security_notice) list.push({ key: 'security', icon: 'mdi-shield-alert', color: 'error', text: t('security notice'), short: t('versionCorner.security_short') });
++    if (mos.value?.reboot_pending?.pending) list.push({ key: 'reboot', icon: 'mdi-restart-alert', color: 'warning', text: t('versionCorner.restart_needed'), short: t('versionCorner.restart_short') });
++    if (available.value) list.push({ key: 'update', icon: 'mdi-package-up', color: 'warning', text: t('versionCorner.available', { version: available.value }), short: t('versionCorner.update_short') });
++    return list;
++  });
++
++  return { mos, version: mosVersion, state, auto, notices, available, checking, checkNow, setCanceled, loadSettings, refresh };
++}
+diff --git a/src/layouts/AppShell.vue b/src/layouts/AppShell.vue
+index f9ad828..a30dd30 100644
+--- a/src/layouts/AppShell.vue
++++ b/src/layouts/AppShell.vue
+@@ -5,108 +5,8 @@
+     <v-toolbar-title v-show="display.mdAndUp.value">{{ hostname || '' }}</v-toolbar-title>
+     <v-spacer />
+ 
+-    <v-badge :model-value="Boolean(mosServices?.mos?.os_update_available)"color="error" dot floating bordered location="bottom end" offset-x="18" offset-y="18">
+-      <v-btn icon variant="text" :title="$t('about')" :aria-label="$t('about')" class="info-btn-appbar">
+-        <v-icon>mdi-information</v-icon>
+-
+-        <v-menu activator="parent" location="bottom">
+-          <v-card min-width="200">
+-            <v-card-text class="pa-3">
+-              <div class="info-grid">
+-                <!-- MOS Version with Status Icon -->
+-                <div v-if="mosVersion" class="info-row">
+-                  <span class="text-caption text-disabled">{{ $t('mos version') }}:</span>
+-                  <div class="d-flex align-center ga-1">
+-                    <span class="text-caption text-disabled info-value">{{ mosVersion }}</span>
+-                    <v-icon size="x-small" :color="updateStatusIcon.color">
+-                      {{ updateStatusIcon.icon }}
+-                    </v-icon>
+-                  </div>
+-                </div>
+-
+-                <!-- OS Update Status -->
+-                <div v-if="mosServices?.mos?.os_update_available" class="info-full">
+-                  <div class="text-subtitle-2 text-warning">
+-                    {{ $t('new version available') }}
+-                  </div>
+-                  <div class="text-caption text-medium-emphasis info-value" :title="mosServices?.mos?.os_update_available">
+-                    {{ mosServices?.mos?.os_update_available }}
+-                  </div>
+-                </div>
+-
+-                <!-- Auto Update Info -->
+-                <div class="info-row">
+-                  <span class="text-caption text-disabled">{{ $t('auto update') }}:</span>
+-                  <div class="text-caption text-disabled info-value">
+-                    {{ mosServices?.mos?.auto_update?.enabled ? $t('enabled') : $t('disabled') }}
+-                  </div>
+-                </div>
+-
+-                <!-- Next Scheduled Auto Update -->
+-                <div v-if="mosServices?.mos?.auto_update?.next_scheduled != null" class="info-row">
+-                  <span class="text-caption text-disabled">{{ $t('execution') }}:</span>
+-                  <div class="d-flex align-center ga-2">
+-                    <span class="text-caption text-disabled info-value" :title="String(mosServices.mos.auto_update.next_scheduled)">
+-                      {{ mosServices.mos.auto_update.next_scheduled }}
+-                    </span>
+-                    <v-btn size="x-small" variant="tonal" density="compact" class="auto-update-cancel-btn" @click="cancelAutoUpdate">
+-                      {{ $t('cancel') }}
+-                    </v-btn>
+-                  </div>
+-                </div>
+-
+-                <!-- Security Notice -->
+-                <div v-if="mosServices?.mos?.security_notice" class="info-row">
+-                  <span class="text-caption text-disabled">{{ $t('security notice') }}:</span>
+-                  <div class="text-caption text-disabled info-value" :title="mosServices.mos.security_notice">
+-                    <v-btn size="x-small" variant="tonal" density="compact" class="auto-update-cancel-btn" :href="mosServices.mos.security_notice" target="_blank" rel="noopener noreferrer">
+-                      {{ $t('open') }}
+-                    </v-btn>
+-                  </div>
+-                </div>
+-
+-                <!-- Reboot Pending -->
+-                <div v-if="mosServices?.mos?.reboot_pending?.pending" class="info-row">
+-                  <span class="text-caption text-disabled">{{ $t('reboot pending') }}:</span>
+-                  <div class="text-caption text-disabled info-value" :title="mosServices?.mos?.reboot_pending?.reason?.join(', ')">
+-                    {{ mosServices?.mos?.reboot_pending?.reason?.join(', ') }}
+-                  </div>
+-                </div>
+-              </div>
+-
+-              <!-- Horizontal Menu Content -->
+-              <div v-if="menuLayout === 'horizontal'" class="d-flex flex-column ga-2">
+-                <v-divider class="mt-2 mb-2"></v-divider>
+-
+-                <!-- Tailscale -->
+-                <div v-if="mosServices?.tailscale?.enabled" class="d-flex align-center ga-1">
+-                  <v-icon size="x-small" :color="mosServices.tailscale?.online ? 'success' : 'error'">
+-                    {{ mosServices.tailscale?.online ? 'mdi-lock-outline' : 'mdi-lock-off-outline' }}
+-                  </v-icon>
+-                  <span class="text-caption" :class="mosServices.tailscale?.online ? 'text-success' : 'text-error'">Tailscale</span>
+-                </div>
+-
+-                <!-- Netbird -->
+-                <div v-if="mosServices?.netbird?.enabled" class="d-flex align-center ga-1">
+-                  <v-icon size="x-small" :color="mosServices.netbird?.online ? 'success' : 'error'">
+-                    {{ mosServices.netbird?.online ? 'mdi-lock-outline' : 'mdi-lock-off-outline' }}
+-                  </v-icon>
+-                  <span class="text-caption" :class="mosServices.netbird?.online ? 'text-success' : 'text-error'">Netbird</span>
+-                </div>
+-
+-                <!-- Supporter Badge -->
+-                <div v-if="mosServices?.mos?.supporter">
+-                  <div class="supporter-badge">
+-                    <v-img src="/mos_black.png" alt="MOS" width="24" height="24" contain class="supporter-badge__logo" />
+-                    <span class="supporter-badge__label">{{ $t('supporter') }}</span>
+-                  </div>
+-                </div>
+-              </div>
+-            </v-card-text>
+-          </v-card>
+-        </v-menu>
+-      </v-btn>
+-    </v-badge>
++    <!-- With the side menu closed, or without one, what needs a look is shown here -->
++    <UpdateStatus v-if="menuLayout === 'horizontal' || !drawer" variant="chips" />
+     <v-btn icon variant="text" :aria-pressed="helpAll" :aria-label="$t('helpText.ui.show_all')" :title="$t('helpText.ui.show_all')" @click="setHelpAll(!helpAll)">
+       <v-icon>{{ helpAll ? 'mdi-help-circle' : 'mdi-help' }}</v-icon>
+     </v-btn>
+@@ -145,6 +45,34 @@
+ 
+         <!-- Right-aligned items -->
+         <div class="horizontal-menu-right">
++          <UpdateStatus variant="menu">
++            <v-divider class="my-3" />
++            <div class="d-flex flex-column ga-2">
++              <!-- Tailscale -->
++              <div v-if="mosServices?.tailscale?.enabled" class="d-flex align-center ga-1">
++                <v-icon size="x-small" :color="mosServices.tailscale?.online ? 'success' : 'error'">
++                  {{ mosServices.tailscale?.online ? 'mdi-lock-outline' : 'mdi-lock-off-outline' }}
++                </v-icon>
++                <span class="text-caption">Tailscale</span>
++              </div>
++
++              <!-- Netbird -->
++              <div v-if="mosServices?.netbird?.enabled" class="d-flex align-center ga-1">
++                <v-icon size="x-small" :color="mosServices.netbird?.online ? 'success' : 'error'">
++                  {{ mosServices.netbird?.online ? 'mdi-lock-outline' : 'mdi-lock-off-outline' }}
++                </v-icon>
++                <span class="text-caption">Netbird</span>
++              </div>
++
++              <!-- Supporter Badge -->
++              <div v-if="mosServices?.mos?.supporter">
++                <div class="supporter-badge">
++                  <v-img src="/mos_black.png" alt="MOS" width="24" height="24" contain class="supporter-badge__logo" />
++                  <span class="supporter-badge__label">{{ $t('supporter') }}</span>
++                </div>
++              </div>
++            </div>
++          </UpdateStatus>
+           <!-- Logout button -->
+           <v-btn icon variant="text" size="x-small" :title="$t('logout')" :aria-label="$t('logout')" @click="logoutDialog = true" class="logout-btn ml-2">
+             <v-icon>mdi-logout</v-icon>
+@@ -191,7 +119,7 @@
+       </div>
+       <v-divider />
+       <div class="pa-2 pb-3">
+-        <div v-if="mosVersion" class="d-flex align-center justify-center ga-1 pt-2 text-caption text-disabled">{{ $t('mos') }}: {{ mosVersion }}</div>
++        <UpdateStatus variant="corner" />
+         <v-divider v-if="mosServices?.mos?.supporter" class="mt-3" />
+         <div v-if="mosServices?.mos?.supporter" class="d-flex align-center justify-center pt-2">
+           <div class="supporter-badge">
+@@ -227,14 +155,12 @@ import { useAuth } from '../composables/useAuth';
+ import { useAppearance } from '../composables/useAppearance';
+ import { useNotifications } from '../composables/useNotifications';
+ import { useServerInfo } from '../composables/useServerInfo';
+-import { useApi } from '../composables/useApi';
+-import { useI18n } from 'vue-i18n';
+ import { useHelp } from '@/composables/useHelp';
++import UpdateStatus from '@/components/UpdateStatus.vue';
++import { resetUpdateStatus } from '@/composables/useUpdateStatus';
+ 
+ const { helpAll, setHelpAll } = useHelp();
+ 
+-const { t } = useI18n();
+-const { call } = useApi();
+ const router = useRouter();
+ const display = useDisplay();
+ const theme = useVuetifyTheme();
+@@ -306,13 +232,6 @@ const isGroupActive = (entry) => entry.items.some((item) => item.key === activeT
+ 
+ provide('mosServices', mosServices);
+ 
+-const criticalUpdate = computed(() => Boolean(mosServices.value?.mos?.os_update_available));
+-const updateStatusIcon = computed(() => {
+-  const available = mosServices.value?.mos?.os_update_available;
+-  if (available) return { icon: 'mdi-alert-circle', color: 'warning' };
+-  return { icon: 'mdi-check-circle', color: 'success' };
+-});
+-
+ const relativeLuminance = (hex) => {
+   const value = String(hex).replace('#', '');
+   const full =
+@@ -349,19 +268,6 @@ const refreshDrawer = async () => {
+   await loadServices();
+ };
+ 
+-const cancelAutoUpdate = async () => {
+-  try {
+-    await call('/api/v1/mos/settings/system/auto_update/cancel', {
+-      method: 'POST',
+-      errorLabel: t('could not cancel auto update'),
+-      showOverlay: false,
+-    });
+-    await loadServices();
+-  } catch (error) {
+-    console.error(error);
+-  }
+-};
+-
+ const doLogout = async () => {
+   logoutDialog.value = false;
+   try {
+@@ -369,6 +275,7 @@ const doLogout = async () => {
+     disconnect();
+     resetNotifications();
+     resetServerInfo();
++    resetUpdateStatus();
+   } catch (error) {
+     console.error(error);
+   } finally {
+@@ -415,6 +322,10 @@ onUnmounted(() => {
+   transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+ }
+ 
++.v-theme--dark .supporter-badge {
++  color: rgba(255, 255, 255, 0.87);
++}
++
+ .supporter-badge__logo {
+   flex: 0 0 auto;
+   margin: -8px 0;
+@@ -483,46 +394,10 @@ onUnmounted(() => {
+   flex-shrink: 0;
+ }
+ 
+-.info-grid {
+-  display: grid;
+-  grid-template-columns: max-content minmax(0, 1fr);
+-  column-gap: 8px;
+-  align-items: center;
+-}
+-
+-.info-row {
+-  display: grid;
+-  grid-column: 1 / -1;
+-  grid-template-columns: subgrid;
+-  align-items: center;
+-}
+-
+-.info-full {
+-  grid-column: 1 / -1;
+-}
+-
+-.info-value {
+-  max-width: 50ch;
+-  min-width: 0;
+-  overflow: hidden;
+-  text-overflow: ellipsis;
+-  white-space: nowrap;
+-}
+-
+-.auto-update-cancel-btn {
+-  height: 18px !important;
+-  min-width: 0 !important;
+-  padding: 0 6px !important;
+-  font-size: 0.65rem !important;
+-  text-transform: none;
+-}
+-
+-.info-btn-appbar,
+ .logout-btn {
+   color: rgb(var(--v-theme-on-primary)) !important;
+ }
+ 
+-.info-btn-appbar:hover,
+ .logout-btn:hover {
+   background-color: rgba(var(--v-theme-on-primary), 0.1) !important;
+ }
+diff --git a/src/locales/de.json b/src/locales/de.json
+index 1609096..e861b87 100644
+--- a/src/locales/de.json
++++ b/src/locales/de.json
+@@ -1904,6 +1904,51 @@
+   "execution": "Ausführung",
+   "webui notification": "WebUI Benachrichtigung",
+   "new version available": "Neue Version verfügbar",
++  "versionCorner": {
++    "title": "Version und Updates",
++    "available": "{version} verfügbar",
++    "available_checked": "Eine Prüfung gerade eben ({time}) hat {version} als neueste Version Ihres Kanals gefunden.",
++    "available_reported": "Die Update-Prüfung des Servers hat {version} gefunden.",
++    "up_to_date": "aktuell",
++    "up_to_date_why": "Eine Prüfung gerade eben ({time}) hat keine neuere Version in Ihrem Kanal gefunden.",
++    "check_failed": "Prüfung fehlgeschlagen",
++    "check_failed_why": "Die Versionen konnten um {time} nicht abgerufen werden. Internetverbindung des Servers prüfen und in einigen Minuten erneut versuchen.",
++    "unknown": "Update-Stand unbekannt",
++    "unknown_why": "Der Server hat noch nicht oder mit einem Fehler geantwortet. Diese Details erneut öffnen, um es zu wiederholen.",
++    "not_checked": "nicht geprüft",
++    "checks_off_why": "Geplante Update-Prüfungen sind aus, das ist die Voreinstellung. Jetzt prüfen oder in den Einstellungen einschalten.",
++    "hidden_why": "Die Update-Prüfung läuft, aber die \"WebUI-Benachrichtigung\" ist aus, daher wird ihr Ergebnis hier nicht angezeigt.",
++    "none_reported": "kein Update gemeldet",
++    "none_reported_why": "Die Update-Prüfung ist an und hat keine neuere Version gemeldet. MOS hält nicht fest, ob oder wann sie lief; \"Jetzt prüfen\" prüft sofort.",
++    "check_now": "Jetzt prüfen",
++    "auto_unknown": "Automatische Updates: unbekannt",
++    "auto_off": "Automatische Updates: aus",
++    "auto_off_why": "Nichts wird von selbst installiert. Das ist die Voreinstellung.",
++    "auto_idle": "Automatische Updates: an, laufen nicht",
++    "auto_idle_why": "Die Update-Prüfungen sind aus, ohne sie wird der automatische Lauf nicht eingeplant. Update-Prüfungen einschalten.",
++    "auto_canceled": "Automatische Updates: an, bis zum Neustart ausgesetzt",
++    "auto_canceled_why": "Die kommenden Läufe ({schedule}, Serverzeit) werden übersprungen. Ein Neustart des Servers hebt das auf.",
++    "auto_waiting": "Automatische Updates: an, nichts zu installieren",
++    "auto_waiting_why": "Läuft {schedule} (Serverzeit). Ein Datum erscheint hier, sobald eine neuere Version gefunden wurde.",
++    "auto_next": "Automatische Updates: an, nächster Lauf {time}",
++    "auto_next_why": "Zeitplan: {schedule} (Serverzeit). Der nächste Lauf installiert die gefundene Version. In Ihrer Zeit:",
++    "auto_explain": "Automatische Updates installieren ein neueres MOS zur eingestellten Zeit von selbst, ohne Rückfrage, und starten den Server 5 Minuten später neu. Sie brauchen die Update-Prüfungen. Voreinstellung: aus. Plugins werden dabei nicht aktualisiert.",
++    "daily": "täglich um {time}",
++    "weekly": "{day} um {time}",
++    "server_time": "{time} (Serverzeit)",
++    "cancel_run": "Nächste Updates aussetzen",
++    "resume": "Fortsetzen",
++    "could_not_resume": "Automatisches Update konnte nicht fortgesetzt werden",
++    "auto_settings": "Einstellungen für automatische Updates",
++    "security_short": "Sicherheit",
++    "security_why": "Die neue Version ist als Sicherheitsupdate gekennzeichnet. Bald aktualisieren.",
++    "restart_needed": "Neustart nötig",
++    "restart_short": "Neustart",
++    "restart_why": "Der Server muss neu starten, damit dies wirksam wird:",
++    "to_reboot": "Neustart in den Einstellungen",
++    "update_short": "Update",
++    "notices": "{count} Hinweise"
++  },
+   "spaces in the container name are removed automatically": "Leerzeichen im Containernamen werden automatisch entfernt",
+   "installation failed": "Installation fehlgeschlagen",
+   "installation cancelled": "Installation abgebrochen",
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 188295e..4a13fbb 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -2217,6 +2217,51 @@
+   "execution": "Execution",
+   "webui notification": "WebUI Notification",
+   "new version available": "New version available",
++  "versionCorner": {
++    "title": "Version and updates",
++    "available": "{version} available",
++    "available_checked": "A check just now ({time}) found {version} as the newest release of your channel.",
++    "available_reported": "The update check of the server has found {version}.",
++    "up_to_date": "up to date",
++    "up_to_date_why": "A check just now ({time}) found no newer release in your channel.",
++    "check_failed": "check failed",
++    "check_failed_why": "The releases could not be fetched at {time}. Check the internet connection of the server and try again after a few minutes.",
++    "unknown": "update state unknown",
++    "unknown_why": "The server has not answered yet, or its answer failed. Open these details again to retry.",
++    "not_checked": "not checked",
++    "checks_off_why": "Scheduled update checks are off, which is the default. Check now, or turn them on in the settings.",
++    "hidden_why": "The update check runs, but \"WebUI notification\" is off, so its result is not shown here.",
++    "none_reported": "no update reported",
++    "none_reported_why": "The update check is on and has reported no newer version. MOS does not record when or whether it ran; \"Check now\" does a check.",
++    "check_now": "Check now",
++    "auto_unknown": "Automatic updates: unknown",
++    "auto_off": "Automatic updates: off",
++    "auto_off_why": "Nothing is installed by itself. This is the default.",
++    "auto_idle": "Automatic updates: on, not running",
++    "auto_idle_why": "Update checks are off, and without them the automatic run is not scheduled. Turn update checks on.",
++    "auto_canceled": "Automatic updates: on, skipped until restart",
++    "auto_canceled_why": "The coming runs ({schedule}, server time) are skipped. A restart of the server clears this.",
++    "auto_waiting": "Automatic updates: on, nothing to install",
++    "auto_waiting_why": "Runs {schedule} (server time). A date is shown here once a newer version has been found.",
++    "auto_next": "Automatic updates: on, next {time}",
++    "auto_next_why": "Schedule: {schedule} (server time). The next run installs the version found. In your time:",
++    "auto_explain": "Automatic updates install a newer MOS by themselves at the set time, without asking, and restart the server 5 minutes later. They need update checks. Default: off. Plugins are not updated by it.",
++    "daily": "daily at {time}",
++    "weekly": "{day} at {time}",
++    "server_time": "{time} (server time)",
++    "cancel_run": "Skip the next updates",
++    "resume": "Resume",
++    "could_not_resume": "Could not resume auto update",
++    "auto_settings": "Automatic update settings",
++    "security_short": "Security",
++    "security_why": "The new version is marked as including security updates. Update soon.",
++    "restart_needed": "Restart needed",
++    "restart_short": "Restart",
++    "restart_why": "The server has to restart before these take effect:",
++    "to_reboot": "Reboot in Settings",
++    "update_short": "Update",
++    "notices": "{count} notices"
++  },
+   "spaces in the container name are removed automatically": "Spaces in the container name are removed automatically",
+   "installation failed": "Installation failed",
+   "installation cancelled": "Installation cancelled",
+@@ -2305,7 +2350,7 @@
+       "logsize": "Logs are kept in memory (/var/log), not on a disk, and are lost at restart. This is the most they may take. Raise it if the space fills up. Default: 200 MB.",
+       "update_check": "Looks for a newer MOS on the schedule next to it and sends a notification. The check installs nothing. Default: off.",
+       "update_schedule": "When to look, as a cron line: minute, hour, day, month, weekday. Example and default: 15 9 * * * is every day at 09:15.",
+-      "update_webui": "Also shows a found update here, as a dot on the information button of the top bar. Default: on.",
++      "update_webui": "Also shows a found update here, at the bottom of the side menu and in the top bar. Default: on.",
+       "preset_kernel": "Only sets how the switch Update kernel stands when you open Settings, Update system. Default: on.",
+       "preset_plugins": "Only sets how the switch Update plugins stands when you open Settings, Update system. Default: on.",
+       "auto_update": "Installs a newer MOS by itself at the time next to it, plugins too, and restarts the server 5 minutes later. You get a notification before. Needs update checks. Default: off.",
+diff --git a/src/locales/es.json b/src/locales/es.json
+index 779a168..11d2bdc 100644
+--- a/src/locales/es.json
++++ b/src/locales/es.json
+@@ -16,6 +16,54 @@
+   "logs": "Logs",
+   "help": "Ayuda",
+   "about": "Acerca de",
++  "reboot pending": "Reinicio pendiente",
++  "security notice": "Aviso de seguridad",
++  "could not cancel auto update": "No se pudo cancelar la actualización automática",
++  "versionCorner": {
++    "title": "Versión y actualizaciones",
++    "available": "{version} disponible",
++    "available_checked": "Una comprobación de ahora mismo ({time}) encontró {version} como la versión más reciente de su canal.",
++    "available_reported": "La comprobación de actualizaciones del servidor ha encontrado {version}.",
++    "up_to_date": "al día",
++    "up_to_date_why": "Una comprobación de ahora mismo ({time}) no encontró ninguna versión más reciente en su canal.",
++    "check_failed": "la comprobación falló",
++    "check_failed_why": "No se pudieron obtener las versiones a las {time}. Revise la conexión a Internet del servidor y vuelva a intentarlo en unos minutos.",
++    "unknown": "estado de actualización desconocido",
++    "unknown_why": "El servidor aún no ha respondido o respondió con un error. Vuelva a abrir estos detalles para reintentar.",
++    "not_checked": "sin comprobar",
++    "checks_off_why": "Las comprobaciones programadas están desactivadas, que es lo predeterminado. Compruebe ahora o actívelas en los ajustes.",
++    "hidden_why": "La comprobación se ejecuta, pero la \"notificación en la WebUI\" está desactivada, así que su resultado no se muestra aquí.",
++    "none_reported": "sin actualizaciones notificadas",
++    "none_reported_why": "La comprobación está activada y no ha notificado ninguna versión más reciente. MOS no registra si se ejecutó ni cuándo; \"Comprobar ahora\" hace una.",
++    "check_now": "Comprobar ahora",
++    "auto_unknown": "Actualizaciones automáticas: desconocido",
++    "auto_off": "Actualizaciones automáticas: desactivadas",
++    "auto_off_why": "Nada se instala por sí solo. Es lo predeterminado.",
++    "auto_idle": "Actualizaciones automáticas: activadas, sin ejecutarse",
++    "auto_idle_why": "Las comprobaciones están desactivadas y sin ellas no se programa la ejecución automática. Active las comprobaciones.",
++    "auto_canceled": "Actualizaciones automáticas: activadas, omitidas hasta reiniciar",
++    "auto_canceled_why": "Las próximas ejecuciones ({schedule}, hora del servidor) se omiten. Reiniciar el servidor lo anula.",
++    "auto_waiting": "Actualizaciones automáticas: activadas, nada que instalar",
++    "auto_waiting_why": "Se ejecuta {schedule} (hora del servidor). Aquí aparece una fecha cuando se encuentre una versión más reciente.",
++    "auto_next": "Actualizaciones automáticas: activadas, próxima {time}",
++    "auto_next_why": "Programación: {schedule} (hora del servidor). La próxima ejecución instala la versión encontrada. En su hora:",
++    "auto_explain": "Las actualizaciones automáticas instalan un MOS más reciente a la hora fijada, sin preguntar, y reinician el servidor 5 minutos después. Requieren las comprobaciones. Predeterminado: desactivadas. No actualizan los plugins.",
++    "daily": "a diario a las {time}",
++    "weekly": "{day} a las {time}",
++    "server_time": "{time} (hora del servidor)",
++    "cancel_run": "Omitir las próximas actualizaciones",
++    "resume": "Reanudar",
++    "could_not_resume": "No se pudo reanudar la actualización automática",
++    "auto_settings": "Ajustes de actualización automática",
++    "security_short": "Seguridad",
++    "security_why": "La nueva versión está marcada como que incluye actualizaciones de seguridad. Actualice pronto.",
++    "restart_needed": "Reinicio necesario",
++    "restart_short": "Reinicio",
++    "restart_why": "El servidor debe reiniciarse para que esto tenga efecto:",
++    "to_reboot": "Reiniciar en Ajustes",
++    "update_short": "Actualizar",
++    "notices": "{count} avisos"
++  },
+   "logout": "Cerrar sesión",
+   "login": "Iniciar sesión",
+   "username": "Nombre de usuario",
+diff --git a/src/locales/fr.json b/src/locales/fr.json
+index 60f1892..cbf2265 100644
+--- a/src/locales/fr.json
++++ b/src/locales/fr.json
+@@ -16,6 +16,54 @@
+   "logs": "Journaux",
+   "help": "Aide",
+   "about": "À propos",
++  "reboot pending": "Redémarrage en attente",
++  "security notice": "Avis de sécurité",
++  "could not cancel auto update": "Impossible d'annuler la mise à jour automatique",
++  "versionCorner": {
++    "title": "Version et mises à jour",
++    "available": "{version} disponible",
++    "available_checked": "Une vérification à l'instant ({time}) a trouvé {version} comme version la plus récente de votre canal.",
++    "available_reported": "La vérification des mises à jour du serveur a trouvé {version}.",
++    "up_to_date": "à jour",
++    "up_to_date_why": "Une vérification à l'instant ({time}) n'a trouvé aucune version plus récente dans votre canal.",
++    "check_failed": "échec de la vérification",
++    "check_failed_why": "Les versions n'ont pas pu être récupérées à {time}. Vérifiez la connexion Internet du serveur et réessayez dans quelques minutes.",
++    "unknown": "état des mises à jour inconnu",
++    "unknown_why": "Le serveur n'a pas encore répondu ou sa réponse a échoué. Rouvrez ces détails pour réessayer.",
++    "not_checked": "non vérifié",
++    "checks_off_why": "Les vérifications planifiées sont désactivées, c'est le réglage par défaut. Vérifiez maintenant ou activez-les dans les réglages.",
++    "hidden_why": "La vérification s'exécute, mais la \"notification WebUI\" est désactivée : son résultat n'est pas affiché ici.",
++    "none_reported": "aucune mise à jour signalée",
++    "none_reported_why": "La vérification est activée et n'a signalé aucune version plus récente. MOS n'enregistre pas si ni quand elle a eu lieu ; \"Vérifier maintenant\" en fait une.",
++    "check_now": "Vérifier maintenant",
++    "auto_unknown": "Mises à jour automatiques : inconnu",
++    "auto_off": "Mises à jour automatiques : désactivées",
++    "auto_off_why": "Rien ne s'installe tout seul. C'est le réglage par défaut.",
++    "auto_idle": "Mises à jour automatiques : activées, sans effet",
++    "auto_idle_why": "Les vérifications sont désactivées et sans elles l'exécution automatique n'est pas planifiée. Activez les vérifications.",
++    "auto_canceled": "Mises à jour automatiques : activées, ignorées jusqu'au redémarrage",
++    "auto_canceled_why": "Les prochaines exécutions ({schedule}, heure du serveur) sont ignorées. Un redémarrage du serveur annule cela.",
++    "auto_waiting": "Mises à jour automatiques : activées, rien à installer",
++    "auto_waiting_why": "S'exécute {schedule} (heure du serveur). Une date apparaît ici dès qu'une version plus récente est trouvée.",
++    "auto_next": "Mises à jour automatiques : activées, prochaine {time}",
++    "auto_next_why": "Planification : {schedule} (heure du serveur). La prochaine exécution installe la version trouvée. Dans votre heure :",
++    "auto_explain": "Les mises à jour automatiques installent un MOS plus récent à l'heure fixée, sans demander, et redémarrent le serveur 5 minutes plus tard. Elles nécessitent les vérifications. Par défaut : désactivées. Les plugins ne sont pas mis à jour.",
++    "daily": "tous les jours à {time}",
++    "weekly": "{day} à {time}",
++    "server_time": "{time} (heure du serveur)",
++    "cancel_run": "Ignorer les prochaines mises à jour",
++    "resume": "Reprendre",
++    "could_not_resume": "Impossible de reprendre la mise à jour automatique",
++    "auto_settings": "Réglages des mises à jour automatiques",
++    "security_short": "Sécurité",
++    "security_why": "La nouvelle version est signalée comme contenant des mises à jour de sécurité. Mettez à jour rapidement.",
++    "restart_needed": "Redémarrage nécessaire",
++    "restart_short": "Redémarrage",
++    "restart_why": "Le serveur doit redémarrer pour que ceci prenne effet :",
++    "to_reboot": "Redémarrer dans Réglages",
++    "update_short": "Mise à jour",
++    "notices": "{count} avis"
++  },
+   "logout": "Déconnexion",
+   "login": "Connexion",
+   "username": "Nom d'utilisateur",
+diff --git a/src/locales/vi.json b/src/locales/vi.json
+index 718ca59..3b681fb 100644
+--- a/src/locales/vi.json
++++ b/src/locales/vi.json
+@@ -1903,6 +1903,51 @@
+   "execution": "Thực thi",
+   "webui notification": "Thông báo WebUI",
+   "new version available": "Có phiên bản mới",
++  "versionCorner": {
++    "title": "Phiên bản và cập nhật",
++    "available": "có {version}",
++    "available_checked": "Lần kiểm tra vừa rồi ({time}) cho thấy {version} là bản mới nhất trong kênh của bạn.",
++    "available_reported": "Chức năng kiểm tra cập nhật của máy chủ đã tìm thấy {version}.",
++    "up_to_date": "đã mới nhất",
++    "up_to_date_why": "Lần kiểm tra vừa rồi ({time}) không thấy bản mới hơn trong kênh của bạn.",
++    "check_failed": "kiểm tra thất bại",
++    "check_failed_why": "Không tải được danh sách phiên bản lúc {time}. Hãy kiểm tra kết nối Internet của máy chủ và thử lại sau vài phút.",
++    "unknown": "không rõ trạng thái cập nhật",
++    "unknown_why": "Máy chủ chưa trả lời hoặc trả lời bị lỗi. Mở lại chi tiết này để thử lại.",
++    "not_checked": "chưa kiểm tra",
++    "checks_off_why": "Kiểm tra cập nhật theo lịch đang tắt, đây là mặc định. Kiểm tra ngay hoặc bật trong phần cài đặt.",
++    "hidden_why": "Việc kiểm tra vẫn chạy, nhưng \"thông báo WebUI\" đang tắt nên kết quả không hiển thị ở đây.",
++    "none_reported": "không có cập nhật được báo",
++    "none_reported_why": "Kiểm tra cập nhật đang bật và chưa báo bản mới hơn. MOS không ghi lại việc kiểm tra có chạy hay không; \"Kiểm tra ngay\" sẽ kiểm tra.",
++    "check_now": "Kiểm tra ngay",
++    "auto_unknown": "Cập nhật tự động: không rõ",
++    "auto_off": "Cập nhật tự động: tắt",
++    "auto_off_why": "Không có gì tự cài đặt. Đây là mặc định.",
++    "auto_idle": "Cập nhật tự động: bật, không chạy",
++    "auto_idle_why": "Kiểm tra cập nhật đang tắt nên lần chạy tự động không được lên lịch. Hãy bật kiểm tra cập nhật.",
++    "auto_canceled": "Cập nhật tự động: bật, bỏ qua đến khi khởi động lại",
++    "auto_canceled_why": "Các lần chạy sắp tới ({schedule}, giờ máy chủ) bị bỏ qua. Khởi động lại máy chủ sẽ xóa thiết lập này.",
++    "auto_waiting": "Cập nhật tự động: bật, chưa có gì để cài",
++    "auto_waiting_why": "Chạy {schedule} (giờ máy chủ). Ngày chạy hiện ở đây khi đã tìm thấy phiên bản mới hơn.",
++    "auto_next": "Cập nhật tự động: bật, lần tới {time}",
++    "auto_next_why": "Lịch: {schedule} (giờ máy chủ). Lần chạy tới sẽ cài phiên bản đã tìm thấy. Theo giờ của bạn:",
++    "auto_explain": "Cập nhật tự động cài bản MOS mới hơn vào giờ đã đặt, không hỏi lại, và khởi động lại máy chủ sau 5 phút. Cần bật kiểm tra cập nhật. Mặc định: tắt. Plugin không được cập nhật theo cách này.",
++    "daily": "hằng ngày lúc {time}",
++    "weekly": "{day} lúc {time}",
++    "server_time": "{time} (giờ máy chủ)",
++    "cancel_run": "Bỏ qua các lần cập nhật tới",
++    "resume": "Tiếp tục",
++    "could_not_resume": "Không thể tiếp tục cập nhật tự động",
++    "auto_settings": "Cài đặt cập nhật tự động",
++    "security_short": "Bảo mật",
++    "security_why": "Bản mới được đánh dấu là có bản vá bảo mật. Hãy cập nhật sớm.",
++    "restart_needed": "Cần khởi động lại",
++    "restart_short": "Khởi động lại",
++    "restart_why": "Máy chủ phải khởi động lại để các mục sau có hiệu lực:",
++    "to_reboot": "Khởi động lại trong Cài đặt",
++    "update_short": "Cập nhật",
++    "notices": "{count} thông báo"
++  },
+   "spaces in the container name are removed automatically": "Khoảng trắng trong tên container sẽ được tự động loại bỏ",
+   "installation failed": "Cài đặt thất bại",
+   "installation cancelled": "Đã huỷ cài đặt",
+diff --git a/src/locales/zh-TW.json b/src/locales/zh-TW.json
+index 960514f..78acb48 100644
+--- a/src/locales/zh-TW.json
++++ b/src/locales/zh-TW.json
+@@ -16,6 +16,54 @@
+   "logs": "紀錄",
+   "help": "說明",
+   "about": "關於",
++  "reboot pending": "等待重新啟動",
++  "security notice": "安全性通知",
++  "could not cancel auto update": "無法取消自動更新",
++  "versionCorner": {
++    "title": "版本與更新",
++    "available": "{version} 可用",
++    "available_checked": "剛才（{time}）的檢查發現 {version} 是您所在通道的最新版本。",
++    "available_reported": "伺服器的更新檢查發現了 {version}。",
++    "up_to_date": "已是最新",
++    "up_to_date_why": "剛才（{time}）的檢查在您的通道中沒有發現更新的版本。",
++    "check_failed": "檢查失敗",
++    "check_failed_why": "{time} 無法取得版本清單。請檢查伺服器的網路連線，幾分鐘後再試。",
++    "unknown": "更新狀態不明",
++    "unknown_why": "伺服器尚未回應或回應錯誤。重新開啟此詳細資料即可重試。",
++    "not_checked": "未檢查",
++    "checks_off_why": "排程的更新檢查已關閉（預設）。可立即檢查，或在設定中開啟。",
++    "hidden_why": "更新檢查有在執行，但「WebUI 通知」已關閉，因此結果不在此顯示。",
++    "none_reported": "未回報更新",
++    "none_reported_why": "更新檢查已開啟，尚未回報較新的版本。MOS 不記錄檢查是否或何時執行過；「立即檢查」會執行一次檢查。",
++    "check_now": "立即檢查",
++    "auto_unknown": "自動更新：不明",
++    "auto_off": "自動更新：關閉",
++    "auto_off_why": "不會自動安裝任何內容。這是預設值。",
++    "auto_idle": "自動更新：已開啟，但未執行",
++    "auto_idle_why": "更新檢查已關閉，沒有它就不會排定自動執行。請開啟更新檢查。",
++    "auto_canceled": "自動更新：已開啟，重新啟動前略過",
++    "auto_canceled_why": "接下來的執行（{schedule}，伺服器時間）將略過。重新啟動伺服器後恢復。",
++    "auto_waiting": "自動更新：已開啟，暫無可安裝內容",
++    "auto_waiting_why": "執行時間 {schedule}（伺服器時間）。發現新版本後此處會顯示日期。",
++    "auto_next": "自動更新：已開啟，下次 {time}",
++    "auto_next_why": "排程：{schedule}（伺服器時間）。下次執行將安裝已發現的版本。您的本地時間：",
++    "auto_explain": "自動更新會在設定時間自行安裝較新的 MOS，不再詢問，並在 5 分鐘後重新啟動伺服器。需要開啟更新檢查。預設：關閉。外掛不會隨之更新。",
++    "daily": "每天 {time}",
++    "weekly": "{day} {time}",
++    "server_time": "{time}（伺服器時間）",
++    "cancel_run": "略過接下來的更新",
++    "resume": "恢復",
++    "could_not_resume": "無法恢復自動更新",
++    "auto_settings": "自動更新設定",
++    "security_short": "安全",
++    "security_why": "新版本被標記為包含安全性更新。請儘快更新。",
++    "restart_needed": "需要重新啟動",
++    "restart_short": "重新啟動",
++    "restart_why": "伺服器重新啟動後以下變更才會生效：",
++    "to_reboot": "在設定中重新啟動",
++    "update_short": "更新",
++    "notices": "{count} 則提示"
++  },
+   "logout": "登出",
+   "login": "登入",
+   "username": "使用者名稱",
+diff --git a/src/locales/zh.json b/src/locales/zh.json
+index ad75b86..03b5ad3 100644
+--- a/src/locales/zh.json
++++ b/src/locales/zh.json
+@@ -16,6 +16,54 @@
+   "logs": "日志",
+   "help": "帮助",
+   "about": "关于",
++  "reboot pending": "等待重启",
++  "security notice": "安全通知",
++  "could not cancel auto update": "无法取消自动更新",
++  "versionCorner": {
++    "title": "版本与更新",
++    "available": "{version} 可用",
++    "available_checked": "刚才（{time}）的检查发现 {version} 是您所在通道的最新版本。",
++    "available_reported": "服务器的更新检查发现了 {version}。",
++    "up_to_date": "已是最新",
++    "up_to_date_why": "刚才（{time}）的检查在您的通道中没有发现更新的版本。",
++    "check_failed": "检查失败",
++    "check_failed_why": "{time} 无法获取版本列表。请检查服务器的网络连接，几分钟后重试。",
++    "unknown": "更新状态未知",
++    "unknown_why": "服务器尚未响应或响应出错。重新打开此详情即可重试。",
++    "not_checked": "未检查",
++    "checks_off_why": "计划的更新检查已关闭（默认）。可立即检查，或在设置中开启。",
++    "hidden_why": "更新检查在运行，但“WebUI 通知”已关闭，因此结果不在此显示。",
++    "none_reported": "未报告更新",
++    "none_reported_why": "更新检查已开启，尚未报告更新的版本。MOS 不记录检查是否或何时运行过；“立即检查”会执行一次检查。",
++    "check_now": "立即检查",
++    "auto_unknown": "自动更新：未知",
++    "auto_off": "自动更新：关闭",
++    "auto_off_why": "不会自动安装任何内容。这是默认设置。",
++    "auto_idle": "自动更新：已开启，但未运行",
++    "auto_idle_why": "更新检查已关闭，没有它就不会安排自动运行。请开启更新检查。",
++    "auto_canceled": "自动更新：已开启，重启前跳过",
++    "auto_canceled_why": "接下来的运行（{schedule}，服务器时间）将被跳过。重启服务器后恢复。",
++    "auto_waiting": "自动更新：已开启，暂无可安装内容",
++    "auto_waiting_why": "运行时间 {schedule}（服务器时间）。发现新版本后此处会显示日期。",
++    "auto_next": "自动更新：已开启，下次 {time}",
++    "auto_next_why": "计划：{schedule}（服务器时间）。下次运行将安装已发现的版本。您的本地时间：",
++    "auto_explain": "自动更新会在设定时间自行安装更新的 MOS，不再询问，并在 5 分钟后重启服务器。需要开启更新检查。默认：关闭。插件不会随之更新。",
++    "daily": "每天 {time}",
++    "weekly": "{day} {time}",
++    "server_time": "{time}（服务器时间）",
++    "cancel_run": "跳过接下来的更新",
++    "resume": "恢复",
++    "could_not_resume": "无法恢复自动更新",
++    "auto_settings": "自动更新设置",
++    "security_short": "安全",
++    "security_why": "新版本被标记为包含安全更新。请尽快更新。",
++    "restart_needed": "需要重启",
++    "restart_short": "重启",
++    "restart_why": "服务器需要重启后以下更改才会生效：",
++    "to_reboot": "在设置中重启",
++    "update_short": "更新",
++    "notices": "{count} 条提示"
++  },
+   "logout": "退出登录",
+   "login": "登录",
+   "username": "用户名",
+diff --git a/src/views/mosSettings.vue b/src/views/mosSettings.vue
+index 14cf29e..c699ca8 100644
+--- a/src/views/mosSettings.vue
++++ b/src/views/mosSettings.vue
+@@ -776,6 +776,7 @@
+ import { onMounted, ref, reactive, inject, watch, nextTick } from 'vue';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
++import { useRoute, useRouter } from 'vue-router';
+ import { useOverlay } from '@/composables/useOverlay';
+ import { useServerInfo } from '@/composables/useServerInfo';
+ import { useHelp } from '@/composables/useHelp';
+@@ -1198,6 +1199,18 @@ const openUpdateOsDialog = async () => {
+   updateOsDialog.channel = osInfo.value?.mos?.channel || null;
+   updateOsDialog.release = 'latest';
+ };
++// "Update system" of the version details leads here and opens the dialog.
++const route = useRoute();
++const router = useRouter();
++watch(
++  () => route.query.update,
++  (value) => {
++    if (value !== 'os') return;
++    router.replace({ query: {} });
++    openUpdateOsDialog();
++  },
++  { immediate: true }
++);
+ const openUpdateKernelDialog = async () => {
+   updateKernelDialog.value = true;
+   updateKernelDialog.version = null;
+diff --git a/src/views/mosSettings/system.vue b/src/views/mosSettings/system.vue
+index d656609..eebe92b 100644
+--- a/src/views/mosSettings/system.vue
++++ b/src/views/mosSettings/system.vue
+@@ -109,7 +109,7 @@
+                 <v-switch :disabled="!settingsSystem.update_check.enabled" :label="$t('update plugins')" color="green" inset v-model="settingsSystem.update.update_plugins" density="compact" hide-details></v-switch>
+               </helpTip>
+             </div>
+-            <span class="text-title-small font-weight-medium mt-4 d-block">{{ $t('auto update') }}</span>
++            <span id="auto-update" tabindex="-1" class="text-title-small font-weight-medium mt-4 d-block">{{ $t('auto update') }}</span>
+             <div class="d-flex flex-column flex-sm-row align-sm-center ga-2 ga-sm-6 mt-4">
+               <div style="min-width: 280px">
+                 <helpTip :text="$t('helpText.system.auto_update')" inline>
+@@ -378,7 +378,8 @@
+ </template>
+ 
+ <script setup>
+-import { onMounted, onUnmounted, ref, reactive, watch } from 'vue';
++import { nextTick, onMounted, onUnmounted, ref, reactive, watch } from 'vue';
++import { useRoute } from 'vue-router';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
+@@ -386,6 +387,18 @@ import fsNavigatorDialog from '@/components/fsNavigatorDialog.vue';
+ import CronScheduleDialog from '@/components/cronScheduleDialog.vue';
+ import helpTip from '@/components/helpTip.vue';
+ 
++// "Automatic update settings" of the version details leads to this part of the page.
++const route = useRoute();
++const showAutoUpdate = async () => {
++  if (route.hash !== '#auto-update') return;
++  await nextTick();
++  const heading = document.getElementById('auto-update');
++  heading?.scrollIntoView({ block: 'center' });
++  heading?.focus({ preventScroll: true });
++};
++onMounted(showAutoUpdate);
++watch(() => route.hash, showAutoUpdate);
++
+ const fsDialog = ref(false);
+ const fsDialogCallback = ref(null);
+ const cronDialogApplyCallback = ref(null);

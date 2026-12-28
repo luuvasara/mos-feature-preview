@@ -1,0 +1,110 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Sun, 27 Dec 2026 07:02:11 +0200
+Subject: [PATCH] mos-mount_disks: NonRAID members with array_id and device_id
+
+Counterpart of the change in mos-api: members of an imported array are found by device_id
+(/dev/disk/by-id/), or by their filesystem UUID if that name is gone, sizes are passed in whole
+4 KiB blocks and empty slots are imported as empty. Pools without array_id are handled as before.
+---
+ rootfs_files/usr/local/bin/mos-mount_disks | 45 ++++++++++++++++++----
+ 1 file changed, 38 insertions(+), 7 deletions(-)
+
+diff --git a/rootfs_files/usr/local/bin/mos-mount_disks b/rootfs_files/usr/local/bin/mos-mount_disks
+index 0a350c7..077fee7 100644
+--- a/rootfs_files/usr/local/bin/mos-mount_disks
++++ b/rootfs_files/usr/local/bin/mos-mount_disks
+@@ -399,22 +399,36 @@ do
+     # Get stats
+     NONRAID_STAT=$(cat /proc/nmdstat)
+ 
++    # Imported arrays bring their own disk ids (array_id), the disks are found by device_id
++    NONRAID_IMPORTED=$(echo "$POOL_JSON" | jq -r '[.data_devices[]?, .parity_devices[]?] | any(.array_id)')
++
+     # Loop through parity disks
+     PARITY_COUNT=0
+     PARITY_DEVS=""
++    DEVICE_ID=""
+     for parity in 0 29
+     do
+       # Skip unassigned disks
+       ID=$(grep "diskId\.$parity=" <<< "$NONRAID_STAT" | cut -d '=' -f2)
+-      [ -z "$ID" ] && \
++      if [ -z "$ID" ] ; then
++        # The superblock of an imported array can list an empty slot as disabled, the driver has to count it
++        [ "$NONRAID_IMPORTED" = "true" ] && echo "import $parity" > /proc/nmdcmd
+         continue
++      fi
+       ((PARITY_COUNT++))
+-      DEV_PATH=$(readlink -f /dev/disk/by-id/$ID | sed 's|^/dev/||')
++      LINK="$ID"
++      if [ "$NONRAID_IMPORTED" = "true" ] ; then
++        DEVICE_ID=$(echo "$POOL_JSON" | jq -r --argjson slot $(( parity == 0 ? 1 : 2 )) '.parity_devices[]? | select((.slot | tonumber) == $slot) | .device_id // empty')
++        LINK="${DEVICE_ID:-$ID}"
++      fi
++      DEV_PATH=$(readlink -f /dev/disk/by-id/$LINK | sed 's|^/dev/||')
+       PARITY_DEVS="$PARITY_DEVS $DEV_PATH"
+       # If parity is found then import it otherwise mount it as missing
+-      if [ -e "/dev/disk/by-id/$ID" ] ; then
++      if [ -e "/dev/disk/by-id/$LINK" ] ; then
+         # Only a disk that is there has a size: the arithmetic error for a missing one ended the loop over all pools
+-        SIZE=$(( $(blockdev --getsz /dev/disk/by-id/$ID) / 2 ))
++        SIZE=$(( $(blockdev --getsz /dev/disk/by-id/$LINK) / 2 ))
++        # Sizes in an imported superblock are whole 4 KiB blocks
++        [ -n "$DEVICE_ID" ] && SIZE=$(( SIZE / 4 * 4 ))
+         echo "import $parity $DEV_PATH 0 $SIZE 0 $ID" > /proc/nmdcmd
+       else
+         echo "import $parity '' 0 0 0 ''" > /proc/nmdcmd
+@@ -427,17 +441,33 @@ do
+     do
+       # Skip unassigned disks
+       UUID=$(grep "diskId\.$disk=" <<< "$NONRAID_STAT" | cut -d '=' -f2)
+-      [ -z "$UUID" ] && \
++      if [ -z "$UUID" ] ; then
++        [ "$NONRAID_IMPORTED" = "true" ] && echo "import $disk" > /proc/nmdcmd
+         continue
++      fi
++      # Members of an imported array have another id in the superblock than on the disk
++      ARRAY_ID=""
++      DEVICE_ID=""
++      FS_UUID="$UUID"
++      if [ "$NONRAID_IMPORTED" = "true" ] ; then
++        MEMBER_JSON=$(echo "$POOL_JSON" | jq -c --arg slot "$disk" '.data_devices[] | select((.slot | tostring) == $slot) | select(.array_id)')
++        if [ -n "$MEMBER_JSON" ] ; then
++          ARRAY_ID=$(echo "$MEMBER_JSON" | jq -r '.array_id')
++          DEVICE_ID=$(echo "$MEMBER_JSON" | jq -r '.device_id // empty')
++          FS_UUID=$(echo "$MEMBER_JSON" | jq -r '.id')
++        fi
++      fi
+       # Old replaced disks and single-disk parity share the UUID, prefer partuuid
+       PARTUUID=$(echo "$POOL_JSON" | jq -r --arg slot "$disk" '.data_devices[] | select((.slot | tostring) == $slot) | .partuuid // empty')
+       if [ -n "$PARTUUID" ] ; then
+         DEV_PATH=$(readlink -f /dev/disk/by-partuuid/$PARTUUID 2>/dev/null | sed 's|^/dev/||')
+         [ -e "/dev/disk/by-partuuid/$PARTUUID" ] || DEV_PATH=""
++      elif [ -n "$DEVICE_ID" ] && [ -e "/dev/disk/by-id/$DEVICE_ID" ] ; then
++        DEV_PATH=$(readlink -f /dev/disk/by-id/$DEVICE_ID | sed 's|^/dev/||')
+       else
+         # Disks added with clear are tracked by their partition UUID
+         CANDIDATES=""
+-        for name in $(lsblk -Pno NAME,UUID,PARTUUID | grep -E "UUID=\"$UUID\"" | sed 's|^NAME="\([^"]*\)".*|\1|')
++        for name in $(lsblk -Pno NAME,UUID,PARTUUID | grep -E "UUID=\"$FS_UUID\"" | sed 's|^NAME="\([^"]*\)".*|\1|')
+         do
+           case "$name" in nmd*|dm-*) continue ;; esac
+           case " $PARITY_DEVS " in *" $name "*) continue ;; esac
+@@ -445,7 +475,7 @@ do
+         done
+         CANDIDATES=$(echo $CANDIDATES)
+         if [ "$(echo $CANDIDATES | wc -w)" -gt 1 ] ; then
+-          AMBIGUOUS_DISK="disk$disk ($UUID on $CANDIDATES)"
++          AMBIGUOUS_DISK="disk$disk ($FS_UUID on $CANDIDATES)"
+           break
+         fi
+         DEV_PATH="$CANDIDATES"
+@@ -453,6 +483,7 @@ do
+       # If disk is found then import it otherwise mount it as missing
+       if [ -n "$DEV_PATH" ] && [ -e "/dev/$DEV_PATH" ] ; then
+         SIZE=$(( $(blockdev --getsz /dev/$DEV_PATH) / 2 ))
++        [ -n "$ARRAY_ID" ] && SIZE=$(( SIZE / 4 * 4 ))
+         echo "import $disk $DEV_PATH 0 $SIZE 0 $UUID" > /proc/nmdcmd
+       else
+         echo "import $disk '' 0 0 0 ''" > /proc/nmdcmd

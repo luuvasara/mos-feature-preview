@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 21:02:36 +0200
+Subject: [PATCH] mos-mount_disks: a missing parity disk no longer ends the
+ mounting of all pools
+
+The size of a NonRAID parity disk was worked out before the test whether the disk is there. For a missing
+one blockdev prints nothing, the arithmetic fails and the shell leaves the loop over the pools: the array
+is not started and no pool listed after it is mounted, without a message.
+---
+ rootfs_files/usr/local/bin/mos-mount_disks | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/rootfs_files/usr/local/bin/mos-mount_disks b/rootfs_files/usr/local/bin/mos-mount_disks
+index 0a23a5a..0a350c7 100644
+--- a/rootfs_files/usr/local/bin/mos-mount_disks
++++ b/rootfs_files/usr/local/bin/mos-mount_disks
+@@ -411,9 +411,10 @@ do
+       ((PARITY_COUNT++))
+       DEV_PATH=$(readlink -f /dev/disk/by-id/$ID | sed 's|^/dev/||')
+       PARITY_DEVS="$PARITY_DEVS $DEV_PATH"
+-      SIZE=$(( $(blockdev --getsz /dev/disk/by-id/$ID) / 2 ))
+       # If parity is found then import it otherwise mount it as missing
+       if [ -e "/dev/disk/by-id/$ID" ] ; then
++        # Only a disk that is there has a size: the arithmetic error for a missing one ended the loop over all pools
++        SIZE=$(( $(blockdev --getsz /dev/disk/by-id/$ID) / 2 ))
+         echo "import $parity $DEV_PATH 0 $SIZE 0 $ID" > /proc/nmdcmd
+       else
+         echo "import $parity '' 0 0 0 ''" > /proc/nmdcmd

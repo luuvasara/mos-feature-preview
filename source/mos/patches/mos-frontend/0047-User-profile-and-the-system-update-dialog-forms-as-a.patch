@@ -1,0 +1,545 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 09:12:08 +0200
+Subject: [PATCH] User profile and the system update dialog: forms as a table
+
+The session time is applied from the bar; the save icon beside the field is gone.
+---
+ src/locales/en.json       |   3 +-
+ src/views/mosSettings.vue | 131 ++++++++++--------------------
+ src/views/profile.vue     | 164 +++++++++++++-------------------------
+ 3 files changed, 98 insertions(+), 200 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 270ef01..a8b7b3a 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -2757,6 +2757,7 @@
+     "add_initiator": "Add target",
+     "add_target": "Add target",
+     "edit_view": "Edit view",
+-    "create_sensor": "Create sensor"
++    "create_sensor": "Create sensor",
++    "security": "Security"
+   }
+ }
+diff --git a/src/views/mosSettings.vue b/src/views/mosSettings.vue
+index c699ca8..a8139bd 100644
+--- a/src/views/mosSettings.vue
++++ b/src/views/mosSettings.vue
+@@ -78,7 +78,6 @@
+               </div>
+             </div>
+           </v-col>
+-
+           <!-- System Configuration Card -->
+           <v-col cols="12" md="6" lg="4" xl="3">
+             <div class="card h-100">
+@@ -157,7 +156,6 @@
+               </div>
+             </div>
+           </v-col>
+-
+           <!-- Hardware Card -->
+           <v-col cols="12" md="6" lg="4" xl="3">
+             <div class="card h-100">
+@@ -236,7 +234,6 @@
+               </div>
+             </div>
+           </v-col>
+-
+           <!-- Virtualization Card -->
+           <v-col cols="12" md="6" lg="4" xl="3">
+             <div class="card h-100">
+@@ -279,7 +276,6 @@
+               </div>
+             </div>
+           </v-col>
+-
+           <!-- Network Card -->
+           <v-col cols="12" md="6" lg="4" xl="3">
+             <div class="card h-100">
+@@ -345,12 +341,10 @@
+                       <v-icon size="small" color="medium-emphasis">mdi-chevron-right</v-icon>
+                     </template>
+                   </v-list-item>
+-
+                 </v-list>
+               </div>
+             </div>
+           </v-col>
+-
+           <!-- Others Card -->
+           <v-col cols="12" md="6" lg="4" xl="3">
+             <div class="card h-100">
+@@ -402,7 +396,6 @@
+               </div>
+             </div>
+           </v-col>
+-
+           <!-- Special Actions Card -->
+           <v-col v-if="showSpecialActions >= 3" cols="12" md="6" lg="4" xl="3">
+             <div class="card h-100">
+@@ -440,11 +433,10 @@
+       </v-container>
+     </v-container>
+   </v-container>
+-
+   <!-- Update OS Dialog -->
+   <v-dialog v-model="updateOsDialog.value" max-width="600">
+     <v-card max-width="600" prepend-icon="mdi-update" :title="t('update system')" class="pa-0">
+-      <v-card-text class="pa-0">
++      <v-card-text class="pa-0 f-dialog">
+         <div style="max-height: 60vh; overflow-y: auto; padding: 16px" class="pb-0 mb-0">
+           <div v-if="osInfo?.mos" class="ma-0 mb-4">
+             <p class="ma-0 text-body-2">
+@@ -461,28 +453,19 @@
+             </p>
+           </div>
+           <p class="ma-0 mb-4">{{ t('please select your target firmware!') }}</p>
+-          <helpTip :text="$t('helpText.update.channel')">
+-            <v-select
+-              v-model="updateOsDialog.channel"
+-              :items="getMosChannels()"
+-              :label="t('channel')"
+-              @update:modelValue="onChannelChange()"
+-              :hide-details="updateOsDialog.channel && updateOsDialog.channel !== osInfo?.mos?.channel ? 'auto' : false"
+-              :loading="updateOsDialog.loading"
+-            ></v-select>
+-          </helpTip>
+-          <v-alert v-if="updateOsDialog.channel && updateOsDialog.channel !== osInfo?.mos?.channel" type="warning" icon="mdi-alert" variant="text" density="compact" class="text-caption">
+-            {{ t('channel is being switched from') }} {{ osInfo.mos.channel }} {{ t('to') }} {{ updateOsDialog.channel }}
+-          </v-alert>
+-          <helpTip :text="$t('helpText.update.release')">
+-            <v-select v-model="updateOsDialog.release" :items="getMosReleasesOfChannel()" :label="t('release')" :loading="updateOsDialog.loading"></v-select>
+-          </helpTip>
+-          <helpTip :text="$t('helpText.update.kernel')" inline>
+-            <v-switch v-model="updateOsDialog.update_kernel" :label="t('update kernel')" inset density="compact" color="green" hide-details="auto" />
+-          </helpTip>
+-          <helpTip :text="$t('helpText.update.plugins')" inline>
+-            <v-switch v-model="updateOsDialog.update_plugins" :label="t('update plugins')" inset density="compact" color="green" hide-details="auto" />
+-          </helpTip>
++          <formRow :label="t('channel')" :help="$t('helpText.update.channel')" width="s" v-slot="{ id }">
++            <v-select :id="id" v-model="updateOsDialog.channel" :items="getMosChannels()" @update:modelValue="onChannelChange()" :hide-details="updateOsDialog.channel && updateOsDialog.channel !== osInfo?.mos?.channel ? 'auto' : false" :loading="updateOsDialog.loading" hide-details="auto"></v-select>
++          </formRow>
++          <v-alert v-if="updateOsDialog.channel && updateOsDialog.channel !== osInfo?.mos?.channel" type="warning" icon="mdi-alert" variant="text" density="compact" class="text-caption">{{ t('channel is being switched from') }} {{ osInfo.mos.channel }} {{ t('to') }} {{ updateOsDialog.channel }}</v-alert>
++          <formRow :label="t('release')" :help="$t('helpText.update.release')" width="s" v-slot="{ id }">
++            <v-select :id="id" v-model="updateOsDialog.release" :items="getMosReleasesOfChannel()" :loading="updateOsDialog.loading" hide-details="auto"></v-select>
++          </formRow>
++          <formRow :label="t('update kernel')" :help="$t('helpText.update.kernel')" toggle v-slot="{ id }">
++            <v-switch :id="id" v-model="updateOsDialog.update_kernel" inset color="green" hide-details="auto" density="compact" />
++          </formRow>
++          <formRow :label="t('update plugins')" :help="$t('helpText.update.plugins')" toggle v-slot="{ id }">
++            <v-switch :id="id" v-model="updateOsDialog.update_plugins" inset color="green" hide-details="auto" density="compact" />
++          </formRow>
+         </div>
+       </v-card-text>
+       <v-divider />
+@@ -492,7 +475,6 @@
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+   <!-- Update Kernel Dialog -->
+   <v-dialog v-model="updateKernelDialog.value" max-width="600">
+     <v-card max-width="600" prepend-icon="mdi-engine" :title="t('update kernel')" class="pa-0">
+@@ -511,11 +493,9 @@
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+   <!-- Rollback dialogs -->
+   <rollback-dialog v-model="rollbackKernelDialog" type="kernel" />
+   <rollback-dialog v-model="rollbackOsDialog" type="os" />
+-
+   <!-- Thanks Dialog -->
+   <v-dialog v-model="thanksDialog" max-width="500">
+     <v-card max-width="600" class="pa-0" style="max-height: 80vh; display: flex; flex-direction: column" :title="t('thanks')" prepend-icon="mdi-handshake">
+@@ -553,7 +533,6 @@
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+   <!-- About Dialog -->
+   <v-dialog v-model="aboutDialog" max-width="600">
+     <v-card class="pa-0" style="max-height: 80vh; display: flex; flex-direction: column" prepend-icon="mdi-information" :title="t('about')">
+@@ -570,9 +549,7 @@
+               </div>
+             </v-col>
+             <v-col cols="auto" class="pl-2">
+-              <v-chip color="green" variant="tonal" size="small" :title="$t('forever and ever')">
+-                {{ $t('open source') }}
+-              </v-chip>
++              <v-chip color="green" variant="tonal" size="small" :title="$t('forever and ever')">{{ $t('open source') }}</v-chip>
+             </v-col>
+           </v-row>
+         </v-card-text>
+@@ -581,13 +558,7 @@
+           <div class="font-weight-bold mb-2">{{ $t('the team') }}:</div>
+           <v-row class="d-flex" density="comfortable">
+             <v-col cols="12">
+-              <v-chip
+-                v-for="(c, idx) in ['alturismo', 'anym001', 'giganode', 'Christoph Hummer (ich777)', 'j0k3r', 'Joly0', 'Mainfrezzer', 'RiDDiX', 'Harald Wiesinger (s3ppo)', 'Sonic6']"
+-                :key="idx"
+-                class="ma-1"
+-                size="small"
+-                variant="outlined"
+-              >
++              <v-chip v-for="(c, idx) in ['alturismo', 'anym001', 'giganode', 'Christoph Hummer (ich777)', 'j0k3r', 'Joly0', 'Mainfrezzer', 'RiDDiX', 'Harald Wiesinger (s3ppo)', 'Sonic6']" :key="idx" class="ma-1" size="small" variant="outlined">
+                 <v-icon start size="16">mdi-account</v-icon>
+                 {{ c }}
+               </v-chip>
+@@ -597,53 +568,40 @@
+         <v-divider />
+         <v-card-text class="py-2">
+           <div class="font-weight-bold mb-2">{{ $t('official channels') }}:</div>
+-          <v-row density="comfortable" class="align-center">
+-            <v-col cols="auto">
+-              <v-btn variant="text" icon size="small" href="https://discord.gg/fcTMbuygTV" target="_blank" rel="noopener" :aria-label="'Discord'" title="Discord">
+-                <v-icon color="#7289DA">mdi-headphones</v-icon>
+-              </v-btn>
+-            </v-col>
+-            <v-col cols="auto">
+-              <v-btn variant="text" icon size="small" href="https://www.reddit.com/r/MOS_official_net" target="_blank" rel="noopener" :aria-label="'Reddit'" title="Reddit">
+-                <v-icon color="#FF4500">mdi-reddit</v-icon>
+-              </v-btn>
+-            </v-col>
+-            <v-col cols="auto">
+-              <v-btn variant="text" icon size="small" href="https://x.com/mos_offi" target="_blank" rel="noopener" :aria-label="'X'" title="X">
+-                <v-icon color="#1DA1F2">mdi-twitter</v-icon>
+-              </v-btn>
+-            </v-col>
+-          </v-row>
++          <div class="f-buttons">
++            <v-btn icon href="https://discord.gg/fcTMbuygTV" target="_blank" rel="noopener" :aria-label="'Discord'" title="Discord" variant="tonal">
++              <v-icon color="#7289DA">mdi-headphones</v-icon>
++            </v-btn>
++            <v-btn icon href="https://www.reddit.com/r/MOS_official_net" target="_blank" rel="noopener" :aria-label="'Reddit'" title="Reddit" variant="tonal">
++              <v-icon color="#FF4500">mdi-reddit</v-icon>
++            </v-btn>
++            <v-btn icon href="https://x.com/mos_offi" target="_blank" rel="noopener" :aria-label="'X'" title="X" variant="tonal">
++              <v-icon color="#1DA1F2">mdi-twitter</v-icon>
++            </v-btn>
++          </div>
+         </v-card-text>
+         <v-divider />
+         <v-card-text class="py-2">
+           <div class="font-weight-bold mb-2">{{ $t('source & license') }}:</div>
+-          <v-row class="mt-2" density="comfortable">
+-            <v-col cols="auto">
+-              <v-btn variant="outlined" size="small" append-icon="mdi-open-in-new" href="https://github.com/ich777/mos-releases" target="_blank" rel="noopener">
+-                <v-icon start>mdi-github</v-icon>
+-                GitHub
+-              </v-btn>
+-            </v-col>
+-            <v-col cols="auto">
+-              <v-btn variant="outlined" size="small" append-icon="mdi-open-in-new" href="https://github.com/ich777/mos-frontend?tab=AGPL-3.0-1-ov-file" target="_blank" rel="noopener">
+-                <v-icon start>mdi-file-document-outline</v-icon>
+-                AGPL-3.0
+-              </v-btn>
+-            </v-col>
+-          </v-row>
++          <div class="f-buttons">
++            <v-btn variant="outlined" append-icon="mdi-open-in-new" href="https://github.com/ich777/mos-releases" target="_blank" rel="noopener">
++              <v-icon start>mdi-github</v-icon>
++              GitHub
++            </v-btn>
++            <v-btn variant="outlined" append-icon="mdi-open-in-new" href="https://github.com/ich777/mos-frontend?tab=AGPL-3.0-1-ov-file" target="_blank" rel="noopener">
++              <v-icon start>mdi-file-document-outline</v-icon>
++              AGPL-3.0
++            </v-btn>
++          </div>
+         </v-card-text>
+       </div>
+       <v-divider />
+       <v-card-actions style="position: sticky; bottom: 0; z-index: 2; background: var(--v-theme-surface, #fff)">
+         <v-spacer />
+-        <v-btn variant="text" color="onPrimary" @click="aboutDialog = false">
+-          {{ t('close') }}
+-        </v-btn>
++        <v-btn variant="text" color="onPrimary" @click="aboutDialog = false">{{ t('close') }}</v-btn>
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+   <!-- Support MOS Dialog -->
+   <v-dialog v-model="supportDialog.value" max-width="700" persistent>
+     <v-card max-width="700" prepend-icon="mdi-lifebuoy" :title="t('support mos')" class="pa-0">
+@@ -656,9 +614,7 @@
+           {{ t('as a thank you, every supporter who donates at least $5 will receive a code to unlock a support banner') }}.
+           <br />
+           <v-divider class="mt-2 mb-2"></v-divider>
+-          <v-btn variant="text" @click="supportDialog.showEnterCode = !supportDialog.showEnterCode" class="mb-2" prepend-icon="mdi-ticket">
+-            {{ supportDialog.showEnterCode ? t('hide code entry') : t('enter code') }}
+-          </v-btn>
++          <v-btn variant="text" @click="supportDialog.showEnterCode = !supportDialog.showEnterCode" class="mb-2" prepend-icon="mdi-ticket">{{ supportDialog.showEnterCode ? t('hide code entry') : t('enter code') }}</v-btn>
+           <v-slide-y-transition>
+             <div v-if="supportDialog.showEnterCode">
+               <helpTip :text="$t('helpText.update.support_code')">
+@@ -678,13 +634,12 @@
+       <v-divider />
+       <v-card-actions>
+         <v-btn prepend-icon="mdi-gift" variant="text" color="primary" append-icon="mdi-open-in-new" href="https://paypal.me/chips777" target="_blank" rel="noopener">{{ t('paypal') }}</v-btn>
+-        <v-btn prepend-icon="mdi-gift" variant="text" color="primary" append-icon="mdi-open-in-new" href="https://github.com/sponsors/ich777?frequency=one-time&sponsor=ich777" target="_blank" rel="noopener">{{ t('github sponsors') }}</v-btn>        
++        <v-btn prepend-icon="mdi-gift" variant="text" color="primary" append-icon="mdi-open-in-new" href="https://github.com/sponsors/ich777?frequency=one-time&sponsor=ich777" target="_blank" rel="noopener">{{ t('github sponsors') }}</v-btn>
+         <v-spacer />
+         <v-btn color="onPrimary" :text="t('close')" @click="supportDialog.value = false"></v-btn>
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+   <!-- Diagnostics Dialog -->
+   <v-dialog v-model="diagDialog.value" max-width="600" :persistent="diagDialog.busy">
+     <v-card prepend-icon="mdi-doctor" :title="t('diagnostics')" class="pa-0">
+@@ -709,7 +664,6 @@
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+   <!-- Help Dialog -->
+   <v-dialog v-model="helpDialog" max-width="600">
+     <v-card prepend-icon="mdi-help-circle" :title="t('help')" class="pa-0">
+@@ -737,7 +691,6 @@
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+   <!-- Update API or UI Dialog -->
+   <v-dialog :model-value="Boolean(updateNowDialog)" max-width="600" @update:model-value="updateNowDialog = ''">
+     <v-card prepend-icon="mdi-update" :title="updateNowDialog === 'api' ? t('update api') : t('update ui')" :text="t(updateNowDialog === 'api' ? 'helpText.menu.update_api' : 'helpText.menu.update_ui')">
+@@ -747,7 +700,6 @@
+       </template>
+     </v-card>
+   </v-dialog>
+-
+   <!-- Reboot Dialog -->
+   <v-dialog v-model="rebootDialog" max-width="600">
+     <v-card max-width="400" prepend-icon="mdi-update" :text="t('do you want to reboot your system?')" :title="t('reboot')" class="pa-0">
+@@ -758,7 +710,6 @@
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+   <!-- Shutdown Dialog -->
+   <v-dialog v-model="shutdownDialog" max-width="600">
+     <v-card max-width="400" prepend-icon="mdi-update" :text="t('do you want to shutdown your system?')" :title="t('shutdown')" class="pa-0">
+@@ -769,10 +720,10 @@
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+ </template>
+ 
+ <script setup>
++import formRow from '@/components/form/formRow.vue';
+ import { onMounted, ref, reactive, inject, watch, nextTick } from 'vue';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+diff --git a/src/views/profile.vue b/src/views/profile.vue
+index 95174e9..df46334 100644
+--- a/src/views/profile.vue
++++ b/src/views/profile.vue
+@@ -1,111 +1,46 @@
+ <template>
+-  <v-container fluid class="d-flex justify-center">
+-    <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+-      <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <div class="d-flex align-center ga-3 mb-4">
+-          <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+-          <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ t('user profile') }}</h2>
+-        </div>
+-      </v-container>
+-      <v-container fluid class="pa-0">
+-        <v-card class="px-0" style="margin-bottom: 80px">
+-          <v-card-text class="pt-4">
+-            <div class="d-flex align-center gap-3 mb-4">
+-              <span class="text-title-medium font-weight-medium flex-shrink-0 mr-4">{{ $t('theme') }}</span>
+-              <v-btn-toggle v-model="darkMode" @update:modelValue="setDarkMode($event)" mandatory color="green" density="compact" divided variant="outlined">
+-                <v-btn :value="null">{{ $t('auto') }}</v-btn>
+-                <v-btn value="light">{{ $t('light') }}</v-btn>
+-                <v-btn value="dark">{{ $t('dark') }}</v-btn>
+-              </v-btn-toggle>
+-            </div>
+-            <helpTip :text="$t('helpText.profile.language')">
+-              <v-select
+-                v-model="selectedLanguage"
+-                :items="languages"
+-                :item-title="(lang) => $t(lang)"
+-                :item-value="(lang) => lang"
+-                :label="$t('language')"
+-                required
+-                @update:modelValue="changeLanguage()"
+-                density="compact"
+-              />
+-            </helpTip>
+-            <helpTip :text="$t('helpText.profile.bytes')">
+-              <v-select
+-                v-model="selectedByteFormat"
+-                :items="byteFormats"
+-                :item-title="(opt) => opt.title"
+-                :item-value="(opt) => opt.value"
+-                :label="$t('byte unit')"
+-                required
+-                @update:modelValue="changeByteUnit()"
+-                density="compact"
+-              />
+-            </helpTip>
+-            <helpTip :text="$t('helpText.profile.expiry')">
+-              <v-text-field
+-                v-model="expiryDays"
+-                :label="$t('ui session expiry time (days)')"
+-                append-icon="mdi-content-save"
+-                type="number"
+-                min="1"
+-                max="365"
+-                @click:append="changeUiSessionExpiry()"
+-                density="compact"
+-              />
+-            </helpTip>
+-            <span class="text-title-medium font-weight-medium">{{ $t('mfa') }}</span>
+-            <br />
+-            <v-btn color="green" variant="outlined" @click="mfaEnabled ? (mfaDeleteDialog.value = true) : (mfaDialog.value = true)" class="mt-2">
+-              {{ mfaEnabled ? $t('disable mfa') : $t('enable mfa') }}
+-            </v-btn>
+-            <br />
+-            <br />
+-            <span class="text-title-medium font-weight-medium pt-4">{{ $t('ui') }}</span>
+-            <helpTip :text="$t('helpText.profile.menu')">
+-              <v-select
+-                v-model="menuLayout"
+-                :items="[
+-                  { value: 'vertical', title: $t('vertical menu') },
+-                  { value: 'horizontal', title: $t('horizontal menu') },
+-                ]"
+-                :item-title="(opt) => opt.title"
+-                :item-value="(opt) => opt.value"
+-                :label="$t('menu layout')"
+-                @update:modelValue="setMenuLayout($event)"
+-                density="compact"
+-                hide-details="auto"
+-                class="pt-2"
+-              />
+-            </helpTip>
+-            <helpTip :text="$t('helpText.profile.hide_inactive')" inline>
+-              <v-switch
+-                v-model="hideInactiveMenus"
+-                :label="$t('hide inactive menus')"
+-                :true-value="true"
+-                :false-value="false"
+-                @update:modelValue="setHideInactiveMenus($event)"
+-                inset
+-                density="compact"
+-                hide-details="auto"
+-                class="pt-2"
+-                color="green"
+-              />
+-            </helpTip>
+-            <helpTip :text="$t('helpText.profile.group')" inline>
+-              <v-switch v-model="groupMenus" :label="$t('group menus')" :true-value="true" :false-value="false" @update:modelValue="setGroupMenus($event)" inset density="compact" color="green" />
+-            </helpTip>
+-
+-            <span class="text-title-medium font-weight-medium">{{ $t('color scheme') }}</span>
+-            <helpTip :text="$t('helpText.profile.color')">
+-              <v-color-picker v-model="color" show-swatches hide-canvas hide-sliders hide-inputs @update:modelValue="changePrimaryColor" />
+-            </helpTip>
+-          </v-card-text>
+-        </v-card>
+-      </v-container>
+-    </v-container>
+-  </v-container>
+-
++  <formPage :title="t('user profile')">
++    <formSection :title="$t('ui')">
++      <formRow :label="$t('theme')" v-slot="{ id }">
++        <v-btn-toggle :id="id" v-model="darkMode" @update:modelValue="setDarkMode($event)" mandatory color="primary" density="compact" divided variant="outlined">
++          <v-btn :value="null">{{ $t('auto') }}</v-btn>
++          <v-btn value="light">{{ $t('light') }}</v-btn>
++          <v-btn value="dark">{{ $t('dark') }}</v-btn>
++        </v-btn-toggle>
++      </formRow>
++      <formRow :label="$t('language')" :help="$t('helpText.profile.language')" width="s" v-slot="{ id }">
++        <v-select :id="id" v-model="selectedLanguage" :items="languages" :item-title="(lang) => $t(lang)" :item-value="(lang) => lang" required @update:modelValue="changeLanguage()" hide-details />
++      </formRow>
++      <formRow :label="$t('byte unit')" :help="$t('helpText.profile.bytes')" width="s" v-slot="{ id }">
++        <v-select :id="id" v-model="selectedByteFormat" :items="byteFormats" :item-title="(opt) => opt.title" :item-value="(opt) => opt.value" required @update:modelValue="changeByteUnit()" hide-details />
++      </formRow>
++      <formRow :label="$t('menu layout')" :help="$t('helpText.profile.menu')" width="s" v-slot="{ id }">
++        <v-select :id="id" v-model="menuLayout" :items="[{ value: 'vertical', title: $t('vertical menu') }, { value: 'horizontal', title: $t('horizontal menu') }]" :item-title="(opt) => opt.title" :item-value="(opt) => opt.value" @update:modelValue="setMenuLayout($event)" hide-details />
++      </formRow>
++      <formRow :label="$t('hide inactive menus')" :help="$t('helpText.profile.hide_inactive')" toggle v-slot="{ id }">
++        <v-switch :id="id" v-model="hideInactiveMenus" :true-value="true" :false-value="false" @update:modelValue="setHideInactiveMenus($event)" inset density="compact" hide-details color="primary" />
++      </formRow>
++      <formRow :label="$t('group menus')" :help="$t('helpText.profile.group')" toggle v-slot="{ id }">
++        <v-switch :id="id" v-model="groupMenus" :true-value="true" :false-value="false" @update:modelValue="setGroupMenus($event)" inset density="compact" hide-details color="primary" />
++      </formRow>
++      <formRow :label="$t('color scheme')" :help="$t('helpText.profile.color')" v-slot="{ id }">
++        <v-color-picker :id="id" v-model="color" show-swatches hide-canvas hide-sliders hide-inputs @update:modelValue="changePrimaryColor" />
++      </formRow>
++    </formSection>
++    <formSection :title="$t('form.security')">
++      <formRow :label="$t('ui session expiry time (days)')" :help="$t('helpText.profile.expiry')" path="session.days" width="xs" v-slot="{ id }">
++        <v-text-field :id="id" v-model="expiryDays" type="number" min="1" max="365" hide-details="auto" />
++      </formRow>
++      <formRow :label="$t('mfa')" v-slot="{ id }">
++        <v-btn :id="id" variant="outlined" @click="mfaEnabled ? (mfaDeleteDialog.value = true) : (mfaDialog.value = true)">
++          {{ mfaEnabled ? $t('disable mfa') : $t('enable mfa') }}
++        </v-btn>
++      </formRow>
++    </formSection>
++    <template #bar>
++      <applyBar :form="form" :effects="[]" @apply="changeUiSessionExpiry()" />
++    </template>
++  </formPage>
+   <!-- MFA Setup Dialog -->
+   <v-dialog v-model="mfaDialog.value" max-width="400px" persistent>
+     <v-card :title="mfaEnabled ? t('disable mfa') : t('enable mfa')" :prepend-icon="mfaEnabled ? 'mdi-lock' : 'mdi-lock-open'">
+@@ -220,7 +155,12 @@
+ </template>
+ 
+ <script setup>
+-import { onMounted, ref, reactive } from 'vue';
++import formPage from '@/components/form/formPage.vue';
++import formSection from '@/components/form/formSection.vue';
++import formRow from '@/components/form/formRow.vue';
++import applyBar from '@/components/form/applyBar.vue';
++import { useFormState } from '@/composables/useFormState';
++import { onMounted, ref, reactive, computed } from 'vue';
+ import { useI18n } from 'vue-i18n';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { copyToClipboard } from '@/composables/clipboard';
+@@ -240,7 +180,6 @@ const byteFormats = ref([
+   { value: 'decimal', title: t('decimal') },
+ ]);
+ const selectedByteFormat = ref('');
+-const expiryDays = ref(1);
+ const theme = useTheme();
+ const color = ref(theme.themes.value[theme.global.name.value].colors.primary || '#1F8556');
+ const darkMode = ref(null);
+@@ -269,6 +208,11 @@ const showRecoveryCodeDialog = reactive({
+   recoveryCode2: '',
+ });
+ 
++// Only the session time waits for Apply; the rest of this page takes effect at once.
++const session = ref({ days: 1 });
++const expiryDays = computed({ get: () => session.value.days, set: (v) => (session.value.days = v) });
++const form = useFormState({ get: () => ({ session: session.value }), set: (key, value) => (session.value = value) });
++
+ onMounted(() => {
+   getUser();
+   getUiSessionExpiry();
+@@ -336,6 +280,7 @@ const getUiSessionExpiry = async () => {
+       showOverlay: false,
+     });
+     if (result) expiryDays.value = result.expiryDays;
++    form.commit('session');
+   } catch {}
+ };
+ 
+@@ -347,6 +292,7 @@ const changeUiSessionExpiry = async () => {
+       errorLabel: t('ui session expiry could not be changed'),
+       successLabel: t('ui session expiry changed'),
+     });
++    form.commit('session');
+   } catch {}
+ };
+ 

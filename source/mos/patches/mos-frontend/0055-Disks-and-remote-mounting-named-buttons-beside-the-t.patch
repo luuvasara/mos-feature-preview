@@ -1,0 +1,86 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 12:10:44 +0200
+Subject: [PATCH] Disks and remote mounting: named buttons beside the title
+ instead of the floating one
+
+---
+ src/views/disks.vue          | 27 +++------------------------
+ src/views/remoteMounting.vue |  8 ++------
+ 2 files changed, 5 insertions(+), 30 deletions(-)
+
+diff --git a/src/views/disks.vue b/src/views/disks.vue
+index 0f69b5b..7bdfdc5 100644
+--- a/src/views/disks.vue
++++ b/src/views/disks.vue
+@@ -2,9 +2,11 @@
+   <v-container fluid class="d-flex justify-center">
+     <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+       <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <div class="d-flex align-center ga-3 mb-4">
++        <div class="d-flex align-center flex-wrap ga-3 mb-4">
+           <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+           <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ t('disks') }}</h2>
++          <v-btn color="primary" variant="tonal" prepend-icon="mdi-sleep" @click="sleepAll()">{{ $t('sleep all') }}</v-btn>
++          <v-btn variant="tonal" prepend-icon="mdi-sleep-off" @click="wakeAll()">{{ $t('wake all') }}</v-btn>
+         </div>
+       </v-container>
+       <v-container fluid class="pa-0">
+@@ -370,29 +372,6 @@
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+-  <!-- Floating Action Button with Menu -->
+-  <v-menu location="top">
+-    <template v-slot:activator="{ props }">
+-      <v-fab :aria-label="$t('actions')" :title="$t('actions')" v-bind="props" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+-        <v-icon color="onPrimary">mdi-dots-vertical</v-icon>
+-      </v-fab>
+-    </template>
+-    <v-list>
+-      <v-list-item @click="sleepAll()">
+-        <template v-slot:prepend>
+-          <v-icon>mdi-sleep</v-icon>
+-        </template>
+-        <v-list-item-title>{{ $t('sleep all') }}</v-list-item-title>
+-      </v-list-item>
+-      <v-list-item @click="wakeAll()">
+-        <template v-slot:prepend>
+-          <v-icon>mdi-sleep-off</v-icon>
+-        </template>
+-        <v-list-item-title>{{ $t('wake all') }}</v-list-item-title>
+-      </v-list-item>
+-    </v-list>
+-  </v-menu>
+ </template>
+ 
+ <script setup>
+diff --git a/src/views/remoteMounting.vue b/src/views/remoteMounting.vue
+index b0580d0..4877010 100644
+--- a/src/views/remoteMounting.vue
++++ b/src/views/remoteMounting.vue
+@@ -2,9 +2,10 @@
+   <v-container fluid class="d-flex justify-center">
+     <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+       <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <div class="d-flex align-center ga-3 mb-4">
++        <div class="d-flex align-center flex-wrap ga-3 mb-4">
+           <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+           <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ t('remote mounting') }}</h2>
++          <v-btn color="primary" variant="tonal" prepend-icon="mdi-plus" @click="openCreateMountDialog()">{{ $t('create remote mount') }}</v-btn>
+         </div>
+       </v-container>
+       <v-container fluid class="pa-0">
+@@ -221,11 +222,6 @@
+     </v-card>
+   </v-dialog>
+ 
+-  <!-- Floating Action Button -->
+-  <v-fab :aria-label="$t('create remote mount')" :title="$t('create remote mount')" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon @click="openCreateMountDialog()">
+-    <v-icon>mdi-plus</v-icon>
+-  </v-fab>
+-
+   <!-- Loading Overlay -->
+ </template>
+ 

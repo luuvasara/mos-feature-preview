@@ -1,0 +1,67 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Sun, 27 Dec 2026 06:50:52 +0200
+Subject: [PATCH] md_nonraid: do not identify a disk by a trailing namespace
+ number
+
+same_disk_info() compares the size and the text after the last "_" of the id.
+NVMe by-id names end in the namespace number ("..._1"), so any two such disks
+of equal size count as the same disk and a swapped disk is accepted without a
+rebuild.  When the last part is such a number, compare the serial before it too.
+---
+ md_nonraid/6.18/md_unraid.c | 37 ++++++++++++++++++++++++-------------
+ 1 file changed, 24 insertions(+), 13 deletions(-)
+
+diff --git a/md_nonraid/6.18/md_unraid.c b/md_nonraid/6.18/md_unraid.c
+index 173f6ed..cf7c489 100644
+--- a/md_nonraid/6.18/md_unraid.c
++++ b/md_nonraid/6.18/md_unraid.c
+@@ -487,24 +487,35 @@ static int import_device(mdk_rdev_t *rdev, char *name,
+  * id string due to udev changes, etc (but serial number part is the same).
+  * We define the serial number to be the string following the last underscore char in the id.
+  */
+-static int same_disk_info(mdp_disk_t *disk, mdk_rdev_t *rdev, int strict)
++/* The serial number of an id "model_serial": what follows the last underscore.  Some ids
++ * end in a namespace number instead (NVMe by-id names: "model_serial_1", also with
++ * "-part1"), which is the same on every such disk; then the serial is taken along.
++ */
++static const char *disk_serial(const char *id)
+ {
+-        char *disk_sn, *rdev_sn, *ptr;
++	const char *last = strrchr(id, '_');
++	const char *p;
++
++	if (!last)
++		return id;
++	for (p = last + 1; *p >= '0' && *p <= '9'; p++)
++		;
++	if (p == last + 1 || p - last > 4 || (*p && strncmp(p, "-part", 5)))
++		return last + 1;
++	for (p = last; p > id; p--)
++		if (p[-1] == '_')
++			return p;
++	return id;
++}
+ 
++static int same_disk_info(mdp_disk_t *disk, mdk_rdev_t *rdev, int strict)
++{
+ 	if (disk->size != rdev->size)
+ 		return 0;
+ 
+-        if (!strict && ((ptr = strrchr(disk->id, '_')) != NULL))
+-                disk_sn = ptr + 1;
+-        else
+-                disk_sn = disk->id;
+-        
+-        if (!strict && ((ptr = strrchr(rdev->id, '_')) != NULL))
+-                rdev_sn = ptr + 1;
+-        else
+-                rdev_sn = rdev->id;
+-        
+-	return (strcmp(disk_sn, rdev_sn) == 0);
++	if (strict)
++		return (strcmp(disk->id, rdev->id) == 0);
++	return (strcmp(disk_serial(disk->id), disk_serial(rdev->id)) == 0);
+ }
+ 
+ /* record disk id to config data - note size is NOT recorded by this function */

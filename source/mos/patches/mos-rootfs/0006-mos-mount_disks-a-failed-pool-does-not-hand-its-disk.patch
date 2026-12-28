@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Sun, 27 Dec 2026 13:23:55 +0200
+Subject: [PATCH] mos-mount_disks: a failed pool does not hand its disks to the
+ next one
+
+When a disk of a mergerfs or bcachefs pool did not mount, the pool was skipped without a notification and the disks collected so far stayed in the list. The next pool was mounted with them.
+---
+ rootfs_files/usr/local/bin/mos-mount_disks | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/rootfs_files/usr/local/bin/mos-mount_disks b/rootfs_files/usr/local/bin/mos-mount_disks
+index 8388e71..cd0800c 100644
+--- a/rootfs_files/usr/local/bin/mos-mount_disks
++++ b/rootfs_files/usr/local/bin/mos-mount_disks
+@@ -306,6 +306,8 @@ chown_pool() {
+ for POOL in $POOLS
+ do
+   POOL=$(echo "$POOL" | xargs)
++  # A pool that failed left its disks in these lists
++  unset MOUNTS MEMBERS
+   POOL_JSON=$(echo "$POOLS_JSON" | jq --arg pool_name "$POOL" '. | select(.name == $pool_name)')
+   if [ -z "$1" ] && [ "$(echo "$POOL_JSON" | jq -r '.automount')" != "true" ] ; then
+     continue
+@@ -338,6 +340,7 @@ do
+       if [ "$EXIT_STATUS" != "0" ] ; then
+         umount /mnt/$POOL >/dev/null 2>&1
+         rmdir /mnt/$POOL >/dev/null 2>&1
++        mount_failure_notify "$POOL"
+         continue 2
+       fi
+       if [ -z "$MOUNTS" ] ; then
+@@ -647,6 +650,7 @@ do
+         EXIT_STATUS=$?
+         if [ "$EXIT_STATUS" != "0" ] ; then
+           rmdir /mnt/$POOL >/dev/null 2>&1
++          mount_failure_notify "$POOL"
+           continue 2
+         fi
+         MEMBER="/dev/mapper/${POOL}_${data_slot}"

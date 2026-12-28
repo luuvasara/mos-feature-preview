@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Sun, 27 Dec 2026 10:38:13 +0200
+Subject: [PATCH] mos-mount_disks: NonRAID members with mount false are not
+ mounted
+
+---
+ rootfs_files/usr/local/bin/mos-mount_disks | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/rootfs_files/usr/local/bin/mos-mount_disks b/rootfs_files/usr/local/bin/mos-mount_disks
+index b09cff4..8388e71 100644
+--- a/rootfs_files/usr/local/bin/mos-mount_disks
++++ b/rootfs_files/usr/local/bin/mos-mount_disks
+@@ -524,7 +524,8 @@ do
+     POOL_READONLY=$(echo "$POOL_JSON" | jq -r '.config.readonly // false')
+     [ "$POOL_READONLY" == "true" ] && MERGERFS_OPTIONS="$MERGERFS_OPTIONS,ro"
+     POOL_SHARED=$(echo "$POOL_JSON" | jq -r '.config.shared // false')
+-    for data_slot in $(echo "$POOL_JSON" | jq -r '.data_devices[].slot')
++    # Members with mount false take part in the parity only
++    for data_slot in $(echo "$POOL_JSON" | jq -r '.data_devices[] | select(.mount != false) | .slot')
+     do
+       mergerfs_create_disk_directory "$POOL" "$data_slot"
+       DISK_DETAILS=$(echo "$POOL_JSON" | jq -r --arg data_slot "$data_slot" '.data_devices[] | select((.slot | tostring) == $data_slot)')

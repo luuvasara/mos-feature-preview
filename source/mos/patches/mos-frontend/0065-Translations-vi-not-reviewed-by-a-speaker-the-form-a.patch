@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 13:11:36 +0200
+Subject: [PATCH] Translations (vi, not reviewed by a speaker): the form and
+ apply bar strings
+
+---
+ src/locales/vi.json | 63 ++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 62 insertions(+), 1 deletion(-)
+
+diff --git a/src/locales/vi.json b/src/locales/vi.json
+index 8adac97..833059b 100644
+--- a/src/locales/vi.json
++++ b/src/locales/vi.json
+@@ -1966,5 +1966,66 @@
+   "no auth token found": "Không tìm thấy auth token",
+   "connection error": "Lỗi kết nối",
+   "items selected": "mục đã chọn",
+-  "vi": "Tiếng Việt"
++  "vi": "Tiếng Việt",
++  "form": {
++    "back": "Quay lại",
++    "sections": "Các mục",
++    "changed": "đã đổi",
++    "apply": "Áp dụng",
++    "discard": "Bỏ thay đổi",
++    "apply_region": "Thay đổi chưa áp dụng",
++    "one_change": "1 thay đổi chưa áp dụng:",
++    "changes": "{count} thay đổi chưa áp dụng:",
++    "leave_title": "Rời đi mà không áp dụng?",
++    "stay": "Ở lại trang này",
++    "leave": "Rời đi và bỏ thay đổi",
++    "ntp_servers": "Máy chủ NTP",
++    "preset_kernel": "Kernel khi cập nhật thủ công",
++    "auto_kernel": "Kernel khi cập nhật tự động",
++    "intro": {
++      "system": "Tên, bàn phím và đồng hồ của máy chủ này, và những gì còn lại sau khi khởi động lại.",
++      "webui": "Cách bạn truy cập các trang này: mã hoá, cổng và qua những kết nối mạng nào.",
++      "time": "Đồng hồ của máy chủ, chỉnh bằng tay hoặc theo máy chủ thời gian (NTP).",
++      "updates": "Tìm phiên bản mới và những gì bản cập nhật do bạn chạy bao gồm.",
++      "auto": "Cài bản cập nhật theo lịch, không cần bạn.",
++      "swap": "Một tệp trên pool được dùng khi bộ nhớ đầy.",
++      "logs": "Nhật ký nằm trong bộ nhớ và mất khi khởi động lại.",
++      "display": "Màn hình gắn vào máy chủ.",
++      "sounds": "Tiếng bíp từ loa của máy chủ.",
++      "binfmt": "Chạy chương trình được biên dịch cho bộ xử lý khác.",
++      "proxy": "Dành cho mạng chỉ ra được internet qua proxy. Nếu không thì để trống.",
++      "checks": "Khi nào ổ đĩa được kiểm tra và bạn được báo bao lâu một lần."
++    },
++    "effect": {
++      "webui": "Khởi động lại máy chủ web: trang này có thể tạm thời không truy cập được hoặc chuyển sang địa chỉ mới.",
++      "certificates": "Tạo chứng chỉ mới: trình duyệt sẽ hỏi lại có tin cậy không.",
++      "ntp": "Khởi động lại hoặc dừng dịch vụ thời gian.",
++      "logs": "Đổi kích thước thư mục nhật ký trong bộ nhớ.",
++      "swap": "Thiết lập lại swapfile.",
++      "binfmt_off": "Việc tắt binfmt có hiệu lực sau khi khởi động lại.",
++      "smart": "Trình giám sát ổ đĩa (smartd) đọc lại cài đặt.",
++      "docker": "Khi lưu, Docker dừng rồi khởi động lại: container đang chạy bị gián đoạn.",
++      "lxc": "Khởi động lại dịch vụ LXC: container đang chạy bị dừng.",
++      "vm": "Khởi động lại dịch vụ VM: máy ảo đang chạy bị ảnh hưởng.",
++      "hub": "Ghi lại lịch cập nhật (cron).",
++      "rsync": "Khởi động lại dịch vụ rsync nếu đang chạy.",
++      "network": "Khởi động, dừng hoặc khởi động lại các dịch vụ bạn đã đổi; kết nối qua chúng bị gián đoạn.",
++      "nut": "Khởi động lại dịch vụ UPS (NUT): UPS không được theo dõi trong chốc lát.",
++      "interfaces": "Áp dụng sẽ khởi động lại mạng. Bạn phải xác nhận trong thời gian ngắn, nếu không cài đặt cũ sẽ trở lại."
++    },
++    "checks": "Kiểm tra và thông báo",
++    "add_network": "Thêm mạng",
++    "refresh_log": "Đọc lại",
++    "general": "Chung",
++    "add_provider": "Thêm nhà cung cấp",
++    "add_cron": "Thêm tác vụ cron",
++    "add_user": "Thêm người dùng",
++    "add_zram": "Thêm thiết bị ZRAM",
++    "add_driver": "Cài driver",
++    "add_initiator": "Thêm đích",
++    "add_target": "Thêm đích",
++    "edit_view": "Sửa chế độ xem",
++    "create_sensor": "Tạo cảm biến",
++    "security": "Bảo mật"
++  }
+ }

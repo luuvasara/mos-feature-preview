@@ -1,0 +1,555 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 12:06:51 +0200
+Subject: [PATCH] The larger dialogs and the compose page as a table; the
+ compose create button at the end of the form
+
+---
+ src/views/disks.vue                | 126 ++++++++++++++---------------
+ src/views/docker.vue               |  67 +++++++--------
+ src/views/docker/dockerCompose.vue |  96 ++++++++++------------
+ src/views/remoteMounting.vue       | 113 +++++++++++++-------------
+ 4 files changed, 196 insertions(+), 206 deletions(-)
+
+diff --git a/src/views/disks.vue b/src/views/disks.vue
+index edb0f09..0f69b5b 100644
+--- a/src/views/disks.vue
++++ b/src/views/disks.vue
+@@ -163,35 +163,35 @@
+   </v-container>
+ 
+   <!-- Confirm Format Dialog -->
+-  <v-dialog v-model="formatDialog.value" max-width="400">
++  <v-dialog v-model="formatDialog.value" max-width="600">
+     <v-card class="pa-0" :title="$t('confirm format')" prepend-icon="mdi-broom">
+-      <v-card-text style="overflow: auto">
++      <v-card-text class="f-dialog" style="overflow: auto">
+         {{ $t('are you sure you want to format this disk?') }}
+-        <helpTip :text="$t('pageHelp.disks.filesystem')">
+-          <v-select v-model="formatDialog.filesystem" :items="filesystems" :label="$t('filesystem')" density="comfortable" :rules="[(v) => !!v || $t('filesystem is required')]" class="pt-4" />
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.disks.partition')" inline>
+-          <v-switch v-model="formatDialog.partition" :label="$t('create partition')" inset hide-details density="compact" color="green" />
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.disks.wipe')" inline>
+-          <v-switch v-model="formatDialog.wipeExisting" :label="$t('wipe existing data')" inset hide-details density="compact" color="red" />
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.disks.preclear')" inline>
+-          <v-switch v-model="formatDialog.preClearEnabled" :label="$t('preclear')" inset density="compact" color="green" />
+-        </helpTip>
++        <formRow :label="$t('filesystem')" :help="$t('pageHelp.disks.filesystem')" v-slot="{ id }">
++          <v-select :id="id" hide-details="auto" v-model="formatDialog.filesystem" :items="filesystems" :rules="[(v) => !!v || $t('filesystem is required')]" />
++        </formRow>
++        <formRow :label="$t('create partition')" :help="$t('pageHelp.disks.partition')" toggle v-slot="{ id }">
++          <v-switch :id="id" v-model="formatDialog.partition" inset hide-details color="green" />
++        </formRow>
++        <formRow :label="$t('wipe existing data')" :help="$t('pageHelp.disks.wipe')" toggle v-slot="{ id }">
++          <v-switch :id="id" v-model="formatDialog.wipeExisting" inset hide-details color="red" />
++        </formRow>
++        <formRow :label="$t('preclear')" :help="$t('pageHelp.disks.preclear')" toggle v-slot="{ id }">
++          <v-switch :id="id" hide-details="auto" v-model="formatDialog.preClearEnabled" inset color="green" />
++        </formRow>
+         <template v-if="formatDialog.preClearEnabled">
+-          <helpTip :text="$t('pageHelp.disks.preclear_algorithm')">
+-            <v-select v-model="formatDialog.preClear.algorithm" :items="formatAlgorithms" :label="$t('preclear algorithm')" density="comfortable" />
+-          </helpTip>
+-          <helpTip :text="$t('pageHelp.disks.preclear_wipes')">
+-            <v-text-field v-model.number="formatDialog.preClear.wipes" :label="$t('number of wipes')" type="number" min="1" density="comfortable" />
+-          </helpTip>
+-          <helpTip :text="$t('pageHelp.disks.preclear_readcheck')" inline>
+-            <v-switch v-model="formatDialog.preClear.readCheck" :label="$t('read check after wipe')" inset hide-details density="compact" color="green" />
+-          </helpTip>
+-          <helpTip :text="$t('pageHelp.disks.preclear_log')" inline>
+-            <v-switch v-model="formatDialog.preClear.log" :label="$t('log preclear output')" inset hide-details density="compact" color="green" />
+-          </helpTip>
++          <formRow :label="$t('preclear algorithm')" :help="$t('pageHelp.disks.preclear_algorithm')" v-slot="{ id }">
++            <v-select :id="id" hide-details="auto" v-model="formatDialog.preClear.algorithm" :items="formatAlgorithms" />
++          </formRow>
++          <formRow :label="$t('number of wipes')" :help="$t('pageHelp.disks.preclear_wipes')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model.number="formatDialog.preClear.wipes" type="number" min="1" />
++          </formRow>
++          <formRow :label="$t('read check after wipe')" :help="$t('pageHelp.disks.preclear_readcheck')" toggle v-slot="{ id }">
++            <v-switch :id="id" v-model="formatDialog.preClear.readCheck" inset hide-details color="green" />
++          </formRow>
++          <formRow :label="$t('log preclear output')" :help="$t('pageHelp.disks.preclear_log')" toggle v-slot="{ id }">
++            <v-switch :id="id" v-model="formatDialog.preClear.log" inset hide-details color="green" />
++          </formRow>
+         </template>
+       </v-card-text>
+       <v-divider />
+@@ -210,7 +210,7 @@
+   <!-- Confirm S.M.A.R.T. Dialog -->
+   <v-dialog v-model="smartDialog.value" max-width="1000" fullscreen-mobile>
+     <v-card class="pa-0" :title="$t('smart infos')" prepend-icon="mdi-chart-timeline-variant-shimmer">
+-      <v-card-text style="overflow: auto">
++      <v-card-text class="f-dialog" style="overflow: auto">
+         <div v-if="smartDialog.loading">
+           <v-progress-circular color="onPrimary" size="64" indeterminate></v-progress-circular>
+         </div>
+@@ -262,44 +262,38 @@
+             <v-chip color="orange" size="small">{{ $t('warning') }}</v-chip>
+           </div>
+           <v-divider class="my-4" />
+-          <span class="text-title-medium font-weight-medium">{{ $t('monitoring config') }}</span> <helpTip :text="$t('pageHelp.disks.attributes')" />
+-          <v-row class="pt-4">
+-            <v-col cols="12" md="6">
+-              <helpTip :text="$t('pageHelp.disks.temp_warning')">
+-                <v-text-field v-model.number="smartDialog.smartDiskConfig.temperatureWarning" :label="$t('temperature warning')" type="number" density="compact" hide-details="auto" suffix="°C" />
+-              </helpTip>
+-            </v-col>
+-            <v-col cols="12" md="6">
+-              <helpTip :text="$t('pageHelp.disks.temp_critical')">
+-                <v-text-field v-model.number="smartDialog.smartDiskConfig.temperatureCritical" :label="$t('temperature critical')" type="number" density="compact" hide-details="auto" suffix="°C" />
+-              </helpTip>
+-            </v-col>
+-          </v-row>
+-          <v-row class="pt-0 mt-4 ga-1">
+-            <v-col cols="12" sm="6">
+-              <v-checkbox data-help="header" v-model="smartDialog.smartDiskConfig.monitoredAttributes" :value="5" label="5 - Reallocated Sectors" density="compact" hide-details />
+-            </v-col>
+-            <v-col cols="12" sm="6">
+-              <v-checkbox data-help="header" v-model="smartDialog.smartDiskConfig.monitoredAttributes" :value="187" label="187 - Reported Uncorrectable Errors" density="compact" hide-details />
+-            </v-col>
+-            <v-col cols="12" sm="6">
+-              <v-checkbox data-help="header" v-model="smartDialog.smartDiskConfig.monitoredAttributes" :value="198" label="198 - Offline Uncorrectable Sectors" density="compact" hide-details />
+-            </v-col>
+-            <v-col cols="12" sm="6">
+-              <v-checkbox data-help="header" v-model="smartDialog.smartDiskConfig.monitoredAttributes" :value="199" label="199 - UDMA CRC Errors" density="compact" hide-details />
+-            </v-col>
+-          </v-row>
+-          <helpTip :text="$t('pageHelp.disks.cooldown')">
+-            <v-text-field
+-              v-model.number="smartDialog.smartDiskConfig.attributeNotificationCooldown"
+-              :label="$t('attribute notification cooldown')"
+-              type="number"
+-              min="0"
+-              density="compact"
+-              hide-details="auto"
+-              class="mt-4"
+-            />
+-          </helpTip>
++          <formSection :title="$t('monitoring config')" :help="$t('pageHelp.disks.attributes')">
++            <formRow :label="$t('temperature warning')" :help="$t('pageHelp.disks.temp_warning')" v-slot="{ id }">
++              <v-text-field :id="id" v-model.number="smartDialog.smartDiskConfig.temperatureWarning" type="number" hide-details="auto" suffix="°C" />
++            </formRow>
++            <formRow :label="$t('temperature critical')" :help="$t('pageHelp.disks.temp_critical')" v-slot="{ id }">
++              <v-text-field :id="id" v-model.number="smartDialog.smartDiskConfig.temperatureCritical" type="number" hide-details="auto" suffix="°C" />
++            </formRow>
++            <v-row class="f-checks ga-1">
++              <v-col cols="12" sm="6">
++                <v-checkbox data-help="header" v-model="smartDialog.smartDiskConfig.monitoredAttributes" :value="5" label="5 - Reallocated Sectors" density="compact" hide-details />
++              </v-col>
++              <v-col cols="12" sm="6">
++                <v-checkbox data-help="header" v-model="smartDialog.smartDiskConfig.monitoredAttributes" :value="187" label="187 - Reported Uncorrectable Errors" density="compact" hide-details />
++              </v-col>
++              <v-col cols="12" sm="6">
++                <v-checkbox data-help="header" v-model="smartDialog.smartDiskConfig.monitoredAttributes" :value="198" label="198 - Offline Uncorrectable Sectors" density="compact" hide-details />
++              </v-col>
++              <v-col cols="12" sm="6">
++                <v-checkbox data-help="header" v-model="smartDialog.smartDiskConfig.monitoredAttributes" :value="199" label="199 - UDMA CRC Errors" density="compact" hide-details />
++              </v-col>
++            </v-row>
++            <formRow :label="$t('attribute notification cooldown')" :help="$t('pageHelp.disks.cooldown')" v-slot="{ id }">
++              <v-text-field
++                :id="id"
++                v-model.number="smartDialog.smartDiskConfig.attributeNotificationCooldown"
++                type="number"
++                min="0"
++                hide-details="auto"
++   
++              />
++            </formRow>
++          </formSection>
+           <div v-if="smartDialog.smartInfos.attributes?.length" class="mt-4">
+             <strong>{{ $t('attributes') }}:</strong>
+             <v-table density="compact" class="mt-2">
+@@ -402,6 +396,8 @@
+ </template>
+ 
+ <script setup>
++import formRow from '@/components/form/formRow.vue';
++import formSection from '@/components/form/formSection.vue';
+ import { ref, onMounted, reactive } from 'vue';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+diff --git a/src/views/docker.vue b/src/views/docker.vue
+index 99109c7..f8a3bd1 100644
+--- a/src/views/docker.vue
++++ b/src/views/docker.vue
+@@ -705,16 +705,16 @@
+   <v-dialog v-model="createGroupDialog.value" max-width="600">
+     <v-card class="pa-0">
+       <v-card-title class="text-h6">{{ $t('create docker group') }}</v-card-title>
+-      <v-card-text>
+-        <helpTip :text="$t('pageHelp.docker.group_name')">
+-          <v-text-field v-model="createGroupDialog.name" :label="$t('group name')" required></v-text-field>
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.docker.group_icon')">
+-          <v-text-field v-model="createGroupDialog.icon" :label="$t('icon')"></v-text-field>
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.docker.group_containers')">
+-          <v-select v-model="createGroupDialog.containers" :items="dockers.map((d) => d.Names[0])" :label="$t('select containers')" multiple chips></v-select>
+-        </helpTip>
++      <v-card-text class="f-dialog">
++        <formRow :label="$t('group name')" :help="$t('pageHelp.docker.group_name')" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="createGroupDialog.name" required></v-text-field>
++        </formRow>
++        <formRow :label="$t('icon')" :help="$t('pageHelp.docker.group_icon')" width="l" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="createGroupDialog.icon"></v-text-field>
++        </formRow>
++        <formRow :label="$t('select containers')" :help="$t('pageHelp.docker.group_containers')" v-slot="{ id }">
++          <v-select :id="id" hide-details="auto" v-model="createGroupDialog.containers" :items="dockers.map((d) => d.Names[0])" multiple chips></v-select>
++        </formRow>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -730,16 +730,16 @@
+   <v-dialog v-model="changeGroupDialog.value" max-width="600">
+     <v-card class="pa-0">
+       <v-card-title class="text-h6">{{ $t('edit docker group') }} - {{ changeGroupDialog.name }}</v-card-title>
+-      <v-card-text>
+-        <helpTip :text="$t('pageHelp.docker.group_name')">
+-          <v-text-field v-model="changeGroupDialog.name" :label="$t('group name')" required></v-text-field>
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.docker.group_icon')">
+-          <v-text-field v-model="changeGroupDialog.icon" :label="$t('icon')"></v-text-field>
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.docker.group_containers')">
+-          <v-combobox v-model="changeGroupDialog.containers" :items="dockers.map((d) => d.Names[0])" :label="$t('select containers')" multiple chips clearable></v-combobox>
+-        </helpTip>
++      <v-card-text class="f-dialog">
++        <formRow :label="$t('group name')" :help="$t('pageHelp.docker.group_name')" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="changeGroupDialog.name" required></v-text-field>
++        </formRow>
++        <formRow :label="$t('icon')" :help="$t('pageHelp.docker.group_icon')" width="l" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="changeGroupDialog.icon"></v-text-field>
++        </formRow>
++        <formRow :label="$t('select containers')" :help="$t('pageHelp.docker.group_containers')" v-slot="{ id }">
++          <v-combobox :id="id" hide-details="auto" v-model="changeGroupDialog.containers" :items="dockers.map((d) => d.Names[0])" multiple chips clearable></v-combobox>
++        </formRow>
+         <draggable v-model="changeGroupDialog.containers" class="d-flex flex-wrap mt-2" :component="'div'">
+           <template #item="{ element, index }">
+             <v-chip class="ma-1" closable @click:close="changeGroupDialog.containers.splice(index, 1)">
+@@ -854,11 +854,11 @@
+   <v-dialog v-model="editComposeStackDialog.value" max-width="800">
+     <v-card class="pa-0">
+       <v-card-title class="text-h6">{{ $t('edit docker compose stack') }} - {{ editComposeStackDialog.name }}</v-card-title>
+-      <v-card-text class="pa-0">
++      <v-card-text class="f-dialog pa-0">
+         <div style="max-height: 60vh; overflow-y: auto; padding: 16px; padding-bottom: 32px">
+-          <helpTip :text="$t('pageHelp.docker.stack_name')">
+-            <v-text-field v-model="editComposeStackDialog.name" :label="$t('stack name')" readonly></v-text-field>
+-          </helpTip>
++          <formRow :label="$t('stack name')" :help="$t('pageHelp.docker.stack_name')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="editComposeStackDialog.name" readonly></v-text-field>
++          </formRow>
+           <div class="mb-4">
+             <v-label class="text-body2" style="display: block">{{ $t('compose yaml') }}</v-label>
+             <div ref="editDialogYamlEditorContainer" style="border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 4px; overflow: hidden"></div>
+@@ -867,15 +867,15 @@
+             <v-label class="text-body2" style="display: block">{{ $t('environment variables') }}</v-label>
+             <div ref="editDialogEnvEditorContainer" style="border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 4px; overflow: hidden"></div>
+           </div>
+-          <helpTip :text="$t('pageHelp.docker.stack_icon')">
+-            <v-text-field v-model="editComposeStackDialog.icon" :label="$t('icon url')" class="mt-4"></v-text-field>
+-          </helpTip>
+-          <helpTip :text="$t('pageHelp.docker.stack_web_ui')">
+-            <v-text-field v-model="editComposeStackDialog.webui" :label="$t('web ui url')"></v-text-field>
+-          </helpTip>
+-          <helpTip :text="$t('pageHelp.docker.stack_no_autoupdate')" inline>
+-            <v-switch :label="$t('no autoupdate')" v-model="editComposeStackDialog.no_autoupdate" inset color="green" density="compact" hide-details="auto"></v-switch>
+-          </helpTip>
++          <formRow :label="$t('icon url')" :help="$t('pageHelp.docker.stack_icon')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="editComposeStackDialog.icon"></v-text-field>
++          </formRow>
++          <formRow :label="$t('web ui url')" :help="$t('pageHelp.docker.stack_web_ui')" width="l" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="editComposeStackDialog.webui"></v-text-field>
++          </formRow>
++          <formRow :label="$t('no autoupdate')" :help="$t('pageHelp.docker.stack_no_autoupdate')" toggle v-slot="{ id }">
++            <v-switch :id="id" v-model="editComposeStackDialog.no_autoupdate" inset color="green" hide-details="auto"></v-switch>
++          </formRow>
+         </div>
+       </v-card-text>
+       <v-divider />
+@@ -1025,6 +1025,7 @@
+ </template>
+ 
+ <script setup>
++import formRow from '@/components/form/formRow.vue';
+ import { ref, onMounted, reactive, computed, watch, nextTick } from 'vue';
+ import draggable from 'vuedraggable';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+diff --git a/src/views/docker/dockerCompose.vue b/src/views/docker/dockerCompose.vue
+index 05de348..eb2cbc5 100644
+--- a/src/views/docker/dockerCompose.vue
++++ b/src/views/docker/dockerCompose.vue
+@@ -42,55 +42,48 @@
+         </div>
+       </template>
+     </v-navigation-drawer>
+-    <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+-      <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <v-row>
+-          <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px">
+-            <v-icon :aria-label="$t('back')" :title="$t('back')" @click="$router.back()" class="mr-2" style="vertical-align: middle">mdi-arrow-left</v-icon>
+-          </v-col>
+-          <div class="d-flex align-center ga-3 mb-4" style="height: 40px">
+-            <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+-            <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ $t('docker compose') }}</h2>
+-          </div>
+-        </v-row>
+-      </v-container>
+-      <v-container fluid class="pa-0">
+-        <v-card class="px-0" style="margin-bottom: 80px">
+-          <v-card-text>
+-            <helpTip :text="$t('pageHelp.docker.compose_template')">
+-              <v-select v-model="selectedTemplate" :items="composeTemplates" :label="$t('template')" @update:modelValue="getComposeTemplate" hide-details="auto"></v-select>
+-            </helpTip>
+-            <v-divider class="my-4"></v-divider>
+-            <helpTip :text="$t('pageHelp.docker.stack_name')">
+-              <v-text-field v-model="composeStack.name" :label="$t('stack name')" required></v-text-field>
+-            </helpTip>
+-            <div class="mb-4">
+-              <v-label class="text-body2" style="display: block">{{ $t('compose yaml') }}</v-label>
+-              <div ref="yamlEditorContainer" style="border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 4px; overflow: hidden"></div>
+-            </div>
+-            <div class="d-flex mb-2 mt-2">
+-              <v-btn variant="text" size="small" class="pa-0" style="min-width: 0" @click="sidePanel.open = true">
+-                <v-icon size="18" class="mr-1">mdi-eye</v-icon>
+-                {{ $t('show used ports') }}
+-              </v-btn>
+-            </div>
+-            <div class="mb-4 mt-4">
+-              <v-label class="text-body2" style="display: block">{{ $t('environment variables') }}</v-label>
+-              <div ref="envEditorContainer" style="border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 4px; overflow: hidden"></div>
++    <formPage :title="$t('docker compose')">
++      <formSection :title="$t('general')">
++        <formRow :label="$t('template')" :help="$t('pageHelp.docker.compose_template')" v-slot="{ id }">
++          <v-select :id="id" v-model="selectedTemplate" :items="composeTemplates" @update:modelValue="getComposeTemplate" hide-details="auto"></v-select>
++        </formRow>
++        <formRow :label="$t('stack name')" :help="$t('pageHelp.docker.stack_name')" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="composeStack.name" required></v-text-field>
++        </formRow>
++        <div class="mb-4">
++          <v-label class="text-body2" style="display: block">{{ $t('compose yaml') }}</v-label>
++          <div ref="yamlEditorContainer" style="border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 4px; overflow: hidden"></div>
++        </div>
++        <div class="d-flex mb-2 mt-2">
++          <v-btn variant="text" size="small" class="pa-0" style="min-width: 0" @click="sidePanel.open = true">
++            <v-icon size="18" class="mr-1">mdi-eye</v-icon>
++            {{ $t('show used ports') }}
++          </v-btn>
++        </div>
++        <div class="mb-4 mt-4">
++          <v-label class="text-body2" style="display: block">{{ $t('environment variables') }}</v-label>
++          <div ref="envEditorContainer" style="border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 4px; overflow: hidden"></div>
++        </div>
++        <formRow :label="$t('icon url')" :help="$t('pageHelp.docker.stack_icon')" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="composeStack.icon"></v-text-field>
++        </formRow>
++        <formRow :label="$t('web ui url')" :help="$t('pageHelp.docker.stack_web_ui')" width="l" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="composeStack.web_ui_url"></v-text-field>
++        </formRow>
++        <formRow :label="$t('no autoupdate')" :help="$t('pageHelp.docker.stack_no_autoupdate')" toggle v-slot="{ id }">
++          <v-switch :id="id" v-model="composeStack.no_autoupdate" inset color="green" hide-details="auto"></v-switch>
++        </formRow>
++      </formSection>
++      <template #bar>
++        <div class="apply-slot">
++          <div class="apply-bar">
++            <div class="apply-bar__buttons">
++              <v-btn color="primary" variant="flat" prepend-icon="mdi-content-save" @click="createComposeStack()">{{ $t('create') }}</v-btn>
+             </div>
+-            <helpTip :text="$t('pageHelp.docker.stack_icon')">
+-              <v-text-field v-model="composeStack.icon" :label="$t('icon url')"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('pageHelp.docker.stack_web_ui')">
+-              <v-text-field v-model="composeStack.web_ui_url" :label="$t('web ui url')"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('pageHelp.docker.stack_no_autoupdate')" inline>
+-              <v-switch :label="$t('no autoupdate')" v-model="composeStack.no_autoupdate" inset color="green" density="compact" hide-details="auto"></v-switch>
+-            </helpTip>
+-          </v-card-text>
+-        </v-card>
+-      </v-container>
+-    </v-container>
++          </div>
++        </div>
++      </template>
++    </formPage>
+   </v-container>
+ 
+   <!-- WebSocket Operation Dialog -->
+@@ -138,12 +131,12 @@
+   </v-dialog>
+ 
+   <!-- Floating Action Button -->
+-  <v-fab :aria-label="$t('create')" :title="$t('create')" color="primary" @click="createComposeStack()" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+-    <v-icon color="onPrimary">mdi-content-save</v-icon>
+-  </v-fab>
+ </template>
+ 
+ <script setup>
++import formPage from '@/components/form/formPage.vue';
++import formRow from '@/components/form/formRow.vue';
++import formSection from '@/components/form/formSection.vue';
+ import { reactive, ref, onMounted, watch, toRaw } from 'vue';
+ import { useI18n } from 'vue-i18n';
+ import { useRouter } from 'vue-router';
+@@ -156,7 +149,6 @@ import { oneDark } from '@codemirror/theme-one-dark';
+ import { useDockerWebSocket } from '@/composables/useDockerWebSocket';
+ import { useApi } from '@/composables/useApi';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+-import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const { t } = useI18n();
+diff --git a/src/views/remoteMounting.vue b/src/views/remoteMounting.vue
+index 6d58000..b0580d0 100644
+--- a/src/views/remoteMounting.vue
++++ b/src/views/remoteMounting.vue
+@@ -89,43 +89,43 @@
+   <!-- New Remote Dialog -->
+   <v-dialog v-model="newRemoteDialog.value" max-width="600px">
+     <v-card :title="$t('create remote mount')" prepend-icon="mdi-plus">
+-      <v-card-text>
+-        <helpTip :text="$t('pageHelp.remotes.name')">
+-          <v-text-field v-model="newRemoteDialog.name" :label="$t('name')" required></v-text-field>
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.remotes.type')">
+-          <v-select v-model="newRemoteDialog.type" :items="['smb', 'nfs']" :label="$t('type')" required></v-select>
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.remotes.server')">
+-          <v-text-field v-model="newRemoteDialog.server" :label="$t('server ip')" required></v-text-field>
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.remotes.share')">
++      <v-card-text class="f-dialog">
++        <formRow :label="$t('name')" :help="$t('pageHelp.remotes.name')" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="newRemoteDialog.name" required></v-text-field>
++        </formRow>
++        <formRow :label="$t('type')" :help="$t('pageHelp.remotes.type')" v-slot="{ id }">
++          <v-select :id="id" hide-details="auto" v-model="newRemoteDialog.type" :items="['smb', 'nfs']" required></v-select>
++        </formRow>
++        <formRow :label="$t('server ip')" :help="$t('pageHelp.remotes.server')" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="newRemoteDialog.server" required></v-text-field>
++        </formRow>
++        <formRow :label="$t('share')" :help="$t('pageHelp.remotes.share')" v-slot="{ id }">
+           <v-text-field
++            :id="id" hide-details="auto"
+             v-model="newRemoteDialog.share"
+-            :label="$t('share')"
+             append-inner-icon="mdi-magnify"
+             :loading="loadingShares"
+             @click:append-inner="listShares(newRemoteDialog)"
+             required
+           ></v-text-field>
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.remotes.username')">
+-          <v-text-field v-model="newRemoteDialog.username" :label="$t('username')"></v-text-field>
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.remotes.password')">
+-          <v-text-field v-model="newRemoteDialog.password" :label="$t('password')" type="password"></v-text-field>
+-        </helpTip>
+-        <helpTip v-if="newRemoteDialog.type === 'smb'" :text="$t('pageHelp.remotes.domain')">
+-          <v-text-field v-model="newRemoteDialog.domain" :label="$t('domain')"></v-text-field>
+-        </helpTip>
+-        <helpTip v-if="newRemoteDialog.type === 'smb'" :text="$t('pageHelp.remotes.version')">
+-          <v-select v-model="newRemoteDialog.version" :items="['1.0', '2.0', '3.0']" :label="$t('version')" required></v-select>
+-        </helpTip>
++        </formRow>
++        <formRow :label="$t('username')" :help="$t('pageHelp.remotes.username')" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="newRemoteDialog.username"></v-text-field>
++        </formRow>
++        <formRow :label="$t('password')" :help="$t('pageHelp.remotes.password')" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="newRemoteDialog.password" type="password"></v-text-field>
++        </formRow>
++        <formRow v-if="newRemoteDialog.type === 'smb'" :label="$t('domain')" :help="$t('pageHelp.remotes.domain')" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="newRemoteDialog.domain"></v-text-field>
++        </formRow>
++        <formRow v-if="newRemoteDialog.type === 'smb'" :label="$t('version')" :help="$t('pageHelp.remotes.version')" v-slot="{ id }">
++          <v-select :id="id" hide-details="auto" v-model="newRemoteDialog.version" :items="['1.0', '2.0', '3.0']" required></v-select>
++        </formRow>
+         <!--<v-text-field v-model.number="newRemoteDialog.uid" :label="$t('uid')" type="number" required></v-text-field>
+           <v-text-field v-model.number="newRemoteDialog.gid" :label="$t('gid')" type="number" required></v-text-field>-->
+-        <helpTip :text="$t('pageHelp.remotes.automount')" inline>
+-          <v-switch v-model="newRemoteDialog.auto_mount" :label="$t('automount')" inset color="green" hide-details="auto" density="compact"></v-switch>
+-        </helpTip>
++        <formRow :label="$t('automount')" :help="$t('pageHelp.remotes.automount')" toggle v-slot="{ id }">
++          <v-switch :id="id" v-model="newRemoteDialog.auto_mount" inset color="green" hide-details="auto"></v-switch>
++        </formRow>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -139,36 +139,36 @@
+   <!-- Change Dialog -->
+   <v-dialog v-model="changeDialog.value" max-width="600px">
+     <v-card :title="$t('edit remote mount')" prepend-icon="mdi-pencil">
+-      <v-card-text>
+-        <helpTip :text="$t('pageHelp.remotes.name')">
+-          <v-text-field v-model="changeDialog.name" :label="$t('name')" required></v-text-field>
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.remotes.type')">
+-          <v-select v-model="changeDialog.type" :items="['smb', 'nfs']" :label="$t('type')" required readonly></v-select>
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.remotes.server')">
+-          <v-text-field v-model="changeDialog.server" :label="$t('server ip')" required></v-text-field>
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.remotes.share')">
+-          <v-text-field v-model="changeDialog.share" :label="$t('share')" append-inner-icon="mdi-magnify" :loading="loadingShares" @click:append-inner="listShares(changeDialog)" required></v-text-field>
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.remotes.username')">
+-          <v-text-field v-model="changeDialog.username" :label="$t('username')"></v-text-field>
+-        </helpTip>
+-        <helpTip :text="$t('pageHelp.remotes.password')">
+-          <v-text-field v-model="changeDialog.password" :label="$t('password')" type="password"></v-text-field>
+-        </helpTip>
+-        <helpTip v-if="changeDialog.type === 'smb'" :text="$t('pageHelp.remotes.domain')">
+-          <v-text-field v-model="changeDialog.domain" :label="$t('domain')"></v-text-field>
+-        </helpTip>
+-        <helpTip v-if="changeDialog.type === 'smb'" :text="$t('pageHelp.remotes.version')">
+-          <v-select v-model="changeDialog.version" :items="['1.0', '2.0', '3.0']" :label="$t('version')" required></v-select>
+-        </helpTip>
++      <v-card-text class="f-dialog">
++        <formRow :label="$t('name')" :help="$t('pageHelp.remotes.name')" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="changeDialog.name" required></v-text-field>
++        </formRow>
++        <formRow :label="$t('type')" :help="$t('pageHelp.remotes.type')" v-slot="{ id }">
++          <v-select :id="id" hide-details="auto" v-model="changeDialog.type" :items="['smb', 'nfs']" required readonly></v-select>
++        </formRow>
++        <formRow :label="$t('server ip')" :help="$t('pageHelp.remotes.server')" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="changeDialog.server" required></v-text-field>
++        </formRow>
++        <formRow :label="$t('share')" :help="$t('pageHelp.remotes.share')" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="changeDialog.share" append-inner-icon="mdi-magnify" :loading="loadingShares" @click:append-inner="listShares(changeDialog)" required></v-text-field>
++        </formRow>
++        <formRow :label="$t('username')" :help="$t('pageHelp.remotes.username')" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="changeDialog.username"></v-text-field>
++        </formRow>
++        <formRow :label="$t('password')" :help="$t('pageHelp.remotes.password')" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="changeDialog.password" type="password"></v-text-field>
++        </formRow>
++        <formRow v-if="changeDialog.type === 'smb'" :label="$t('domain')" :help="$t('pageHelp.remotes.domain')" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="changeDialog.domain"></v-text-field>
++        </formRow>
++        <formRow v-if="changeDialog.type === 'smb'" :label="$t('version')" :help="$t('pageHelp.remotes.version')" v-slot="{ id }">
++          <v-select :id="id" hide-details="auto" v-model="changeDialog.version" :items="['1.0', '2.0', '3.0']" required></v-select>
++        </formRow>
+         <!--<v-text-field v-model.number="changeDialog.uid" :label="$t('uid')" type="number" required></v-text-field>
+           <v-text-field v-model.number="changeDialog.gid" :label="$t('gid')" type="number" required></v-text-field>-->
+-        <helpTip :text="$t('pageHelp.remotes.automount')" inline>
+-          <v-switch v-model="changeDialog.auto_mount" :label="$t('automount')" inset color="green" hide-details="auto" density="compact"></v-switch>
+-        </helpTip>
++        <formRow :label="$t('automount')" :help="$t('pageHelp.remotes.automount')" toggle v-slot="{ id }">
++          <v-switch :id="id" v-model="changeDialog.auto_mount" inset color="green" hide-details="auto"></v-switch>
++        </formRow>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -230,6 +230,7 @@
+ </template>
+ 
+ <script setup>
++import formRow from '@/components/form/formRow.vue';
+ import { ref, onMounted, reactive } from 'vue';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';

@@ -1,0 +1,215 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Sun, 27 Dec 2026 06:54:12 +0200
+Subject: [PATCH] Pools: accept NonRAID parity as a partition
+
+An array can keep its parity in a partition, arrays that come from other systems do.
+Creating a pool without format took such a disk as a whole: every parity block was off by the
+partition offset, and the first parity write went over the partition table.
+
+- without format, a parity disk with one partition is used through that partition; with several
+  partitions and parity_valid the caller has to name one
+- devices can be passed by their /dev/disk/by-id/ name, which is the usual way to name a partition;
+  the checks and the driver get the kernel name
+- a new data disk is compared with the parity by the size of the partition it is going to have,
+  otherwise a disk of the same size is refused when the parity is a partition
+---
+ src/routes/pools.routes.js    |   2 +-
+ src/services/pools.service.js | 100 ++++++++++++++++++++++++++++++++--
+ 2 files changed, 95 insertions(+), 7 deletions(-)
+
+diff --git a/src/routes/pools.routes.js b/src/routes/pools.routes.js
+index 0d79fbe..3aac535 100755
+--- a/src/routes/pools.routes.js
++++ b/src/routes/pools.routes.js
+@@ -1730,7 +1730,7 @@ router.post('/bcachefs', checkRole(['admin']), async (req, res) => {
+  *                 example: true
+  *               parity:
+  *                 type: array
+- *                 description: Array of parity device paths (max 2 devices)
++ *                 description: Array of parity device paths (max 2 devices), whole disks or partitions. Without format, a disk with a single partition is used through that partition, because that is where an existing parity is
+  *                 items:
+  *                   type: string
+  *                 example: ["/dev/sde", "/dev/sdf"]
+diff --git a/src/services/pools.service.js b/src/services/pools.service.js
+index 1db8c17..d49b200 100755
+--- a/src/services/pools.service.js
++++ b/src/services/pools.service.js
+@@ -1,8 +1,9 @@
+ const fs = require('fs').promises;
+ const path = require('path');
+-const { exec, spawn } = require('child_process');
++const { exec, execFile, spawn } = require('child_process');
+ const util = require('util');
+ const execPromise = util.promisify(exec);
++const execFilePromise = util.promisify(execFile);
+ const os = require('os');
+ const crypto = require('crypto');
+ const { DeviceStrategyFactory } = require('./pools/device-strategy');
+@@ -9285,6 +9286,10 @@ class PoolsService {
+       // Read current pools data
+       const pools = await this._readPools();
+ 
++      // Partitions are often given as /dev/disk/by-id/...-part1, the checks below and the
++      // driver need the kernel name
++      devices = await Promise.all(devices.map(d => this._resolveBlockDevice(d)));
++
+       // nonraid.dat holds the array of the existing pool and is deleted further down
+       const existingNonRaidPool = pools.find(p => p.type === 'nonraid');
+       if (existingNonRaidPool) {
+@@ -9320,7 +9325,10 @@ class PoolsService {
+         if (options.parity.length > 2) {
+           throw new Error('NonRAID pools support a maximum of 2 parity devices');
+         }
+-        parityDevices = options.parity;
++        parityDevices = await Promise.all(options.parity.map(d => this._resolveBlockDevice(d)));
++        if (options.format !== true) {
++          parityDevices = await Promise.all(parityDevices.map(d => this._resolveExistingParity(d, options.parity_valid === true)));
++        }
+       }
+ 
+       // Validate parity devices are not in data devices
+@@ -9341,7 +9349,7 @@ class PoolsService {
+         let largestDataDevice = 0;
+         let largestDataDeviceName = null;
+         for (const device of devices) {
+-          const deviceSize = await this.getDeviceSize(device);
++          const deviceSize = await this._getNonRaidMemberSize(device, options.format === true);
+           if (deviceSize > largestDataDevice) {
+             largestDataDevice = deviceSize;
+             largestDataDeviceName = device;
+@@ -9724,6 +9732,81 @@ class PoolsService {
+     }
+   }
+ 
++  /**
++   * Resolve a device given by the caller to its kernel name
++   * Accepts block devices below /dev only, by-id and similar links are followed
++   * @param {string} device - Device path
++   * @returns {Promise<string>} - Path such as /dev/sdb1; a /dev/mapper/ path stays as it is
++   * @private
++   */
++  async _resolveBlockDevice(device) {
++    if (typeof device !== 'string' || !/^\/dev\/[\w#+\-.:=@/]+$/.test(device) || device.split('/').includes('..')) {
++      throw new Error('Invalid device path, expected a block device below /dev');
++    }
++    let resolved;
++    let isBlockDevice = false;
++    try {
++      resolved = await fs.realpath(device);
++      isBlockDevice = (await fs.stat(resolved)).isBlockDevice();
++    } catch (error) {
++      throw new Error(`Device ${device} not found`);
++    }
++    if (!isBlockDevice || !/^\/dev\/[\w\-./]+$/.test(resolved)) {
++      throw new Error(`${device} is not a block device`);
++    }
++    return /^\/dev\/mapper\/[\w\-.]+$/.test(device) ? device : resolved;
++  }
++
++  /**
++   * Size a data disk has inside the array: arrays are built from partitions, so a whole disk
++   * counts with the partition it holds or is about to get. Comparing the whole disk would
++   * refuse a disk of the same size when the parity is a partition, too.
++   * @param {string} device - Whole disk or partition
++   * @param {boolean} willPartition - Whether _ensurePartition() is going to partition it
++   * @returns {Promise<number>} - Size in bytes
++   * @private
++   */
++  async _getNonRaidMemberSize(device, willPartition) {
++    if (!this._isPartitionPath(await this._realPathOrSelf(device))) {
++      if (willPartition) {
++        // GPT with one partition from 1 MiB to the last full MiB in front of the backup table
++        const MiB = 1024 * 1024;
++        const size = await this.getDeviceSize(device);
++        return Math.floor((size - 33 * 512) / MiB) * MiB - MiB;
++      }
++      const { actualDevice } = await this.checkDeviceFilesystem(device);
++      if (actualDevice) return this.getDeviceSize(actualDevice);
++    }
++    return this.getDeviceSize(device);
++  }
++
++  /**
++   * Find the parity on a disk that is taken over without formatting
++   * Unraid keeps parity in the first partition, arrays created here use the whole disk. Parity of a
++   * whole disk leaves no partition table behind, so a partition means the parity is inside. Using
++   * the whole disk instead would shift every parity block and overwrite the partition table.
++   * @param {string} device - Parity device as passed by the caller
++   * @param {boolean} parityValid - Whether the caller relies on the existing parity
++   * @returns {Promise<string>} - Partition or device to use
++   * @private
++   */
++  async _resolveExistingParity(device, parityValid) {
++    if (this._isPartitionPath(device)) return device;
++
++    const { stdout } = await execFilePromise('lsblk', ['-rno', 'NAME', device]);
++    const partitions = stdout.trim().split('\n')
++      .map(name => `/dev/${name.trim()}`)
++      .filter(partition => partition !== device && this._isPartitionPath(partition));
++    if (partitions.length === 1) {
++      console.log(`Parity device ${device} is partitioned, using ${partitions[0]}`);
++      return partitions[0];
++    }
++    if (partitions.length > 1 && parityValid) {
++      throw new Error(`Parity device ${device} has ${partitions.length} partitions, please pass the partition that holds the parity`);
++    }
++    return device;
++  }
++
+   /**
+    * Get device path from /dev/disk/by-id/ (preferring non wwn-/scsi- entries)
+    * @param {string} device - Device path (e.g., /dev/sda)
+@@ -9732,7 +9815,7 @@ class PoolsService {
+    */
+   async _getDeviceByIdPath(device) {
+     try {
+-      const deviceBasename = path.basename(device);
++      const deviceBasename = path.basename(await this._realPathOrSelf(device));
+       const { stdout } = await execPromise(`ls -l /dev/disk/by-id/ | grep "${deviceBasename}$"`);
+ 
+       const lines = stdout.trim().split('\n');
+@@ -10218,6 +10301,9 @@ class PoolsService {
+       if (!Array.isArray(replacements) || replacements.length === 0) {
+         throw new Error('At least one replacement is required');
+       }
++      replacements = await Promise.all(replacements.map(async replacement => (
++        replacement.newDevice ? { ...replacement, newDevice: await this._resolveBlockDevice(replacement.newDevice) } : replacement
++      )));
+ 
+       // Read pools
+       const pools = await this._readPools();
+@@ -10350,7 +10436,7 @@ class PoolsService {
+ 
+         // Validate new data device size against smallest parity
+         if (smallestParitySize !== Infinity) {
+-          const newDeviceSize = await this.getDeviceSize(newDevice);
++          const newDeviceSize = await this._getNonRaidMemberSize(newDevice, true);
+           if (newDeviceSize > smallestParitySize) {
+             throw new Error(
+               `New data device ${newDevice} (${newDeviceSize} bytes) ` +
+@@ -10564,6 +10650,7 @@ class PoolsService {
+     try {
+       // Validate inputs
+       if (!newDevice) throw new Error('Device path is required');
++      newDevice = await this._resolveBlockDevice(newDevice);
+ 
+       // Find the NonRAID pool (only one can exist)
+       const pools = await this._readPools();
+@@ -10634,7 +10721,7 @@ class PoolsService {
+           }
+         }
+ 
+-        const newDeviceSize = await this.getDeviceSize(newDevice);
++        const newDeviceSize = await this._getNonRaidMemberSize(newDevice, options.format === true);
+         if (smallestParitySize !== Infinity && newDeviceSize > smallestParitySize) {
+           throw new Error(
+             `New data device ${newDevice} (${newDeviceSize} bytes) ` +
+@@ -10930,6 +11017,7 @@ class PoolsService {
+     try {
+       // Validate inputs
+       if (!newDevice) throw new Error('Device path is required');
++      newDevice = await this._resolveBlockDevice(newDevice);
+ 
+       // Find the NonRAID pool (only one can exist)
+       const pools = await this._readPools();

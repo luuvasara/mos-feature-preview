@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 22:15:29 +0200
+Subject: [PATCH] mos-mount_disks: unload the NonRAID driver when the array is
+ not started
+
+---
+ rootfs_files/usr/local/bin/mos-mount_disks | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/rootfs_files/usr/local/bin/mos-mount_disks b/rootfs_files/usr/local/bin/mos-mount_disks
+index 81d3b54..02c7889 100644
+--- a/rootfs_files/usr/local/bin/mos-mount_disks
++++ b/rootfs_files/usr/local/bin/mos-mount_disks
+@@ -562,6 +562,8 @@ do
+       logger "Can't mount nonraid disks, nonraid status: $NONRAID_STATUS"
+       # A disk the superblock names is not there. A start would write it off, the user decides that
+       [ "$NONRAID_STATUS" = "DISABLE_DISK" ] && HELD_BACK="$HELD_BACK|$POOL|"
++      # A loaded driver counts every disk again on the next import, two missing ones then count as four
++      modprobe -r md-nonraid
+       continue
+     fi
+ 

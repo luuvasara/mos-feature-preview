@@ -1,0 +1,1652 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:08:43 +0200
+Subject: [PATCH] Settings files: replace them in one step, one change at a
+ time
+
+fs.writeFile empties a file and then fills it: a reader met an empty file, and a power cut or a
+full disk could leave one. Two changes at once could mix their text or lose one of them.
+
+A helper writes a temporary file next to the old one, syncs and renames it, and keeps mode, owner
+and symlinks. The writers of settings use it, and the read-change-write methods run one at a time.
+---
+ src/config/index.js                   |   7 +-
+ src/services/cron.service.js          |  12 ++-
+ src/services/disks.service.js         |   3 +-
+ src/services/docker.service.js        |  17 +--
+ src/services/dockercompose.service.js |  20 ++--
+ src/services/hub.service.js           |  14 ++-
+ src/services/iscsi.service.js         |  14 ++-
+ src/services/lxc.service.js           |  21 ++--
+ src/services/mos.service.js           |  80 +++++++++-----
+ src/services/notifications.service.js |   9 +-
+ src/services/nut.service.js           |   9 +-
+ src/services/plugins.service.js       |  13 +--
+ src/services/pools.service.js         |  26 ++---
+ src/services/pools/device-strategy.js |   3 +-
+ src/services/remotes.service.js       |   8 +-
+ src/services/shares.service.js        |  10 +-
+ src/services/smart.service.js         |   5 +-
+ src/services/system.service.js        |   5 +-
+ src/services/user.service.js          |  47 ++++----
+ src/services/vm.service.js            |  10 +-
+ src/services/vpools.service.js        |  10 +-
+ src/services/webpush.service.js       |   5 +-
+ src/services/zram.service.js          |   8 +-
+ src/utils/settings-file.js            | 148 ++++++++++++++++++++++++++
+ src/websockets/docker.websocket.js    |  17 +--
+ 25 files changed, 382 insertions(+), 139 deletions(-)
+ create mode 100644 src/utils/settings-file.js
+
+diff --git a/src/config/index.js b/src/config/index.js
+index ac2a1de..5caf928 100755
+--- a/src/config/index.js
++++ b/src/config/index.js
+@@ -1,6 +1,7 @@
+ const fs = require('fs').promises;
+ const path = require('path');
+ const crypto = require('crypto');
++const { writeFileAtomic } = require('../utils/settings-file');
+ 
+ const CONFIG_DIR = '/boot/config/api';
+ const ENV_FILE = path.join(CONFIG_DIR, 'env');
+@@ -95,7 +96,7 @@ class Config {
+           .map(([key, value]) => `${key}=${value}`)
+           .join('\n');
+ 
+-        await fs.writeFile(ENV_FILE, newEnvContent, { mode: 0o600 });
++        await writeFileAtomic(ENV_FILE, newEnvContent, { mode: 0o600 });
+ 
+         if (!fileExists) {
+           console.info('New environment configuration created at:', ENV_FILE);
+@@ -135,7 +136,7 @@ class Config {
+         this.config = { ...defaultConfig, ...JSON.parse(configData) };
+       } catch (error) {
+         this.config = defaultConfig;
+-        await fs.writeFile(configFile, JSON.stringify(defaultConfig, null, 2));
++        await writeFileAtomic(configFile, JSON.stringify(defaultConfig, null, 2));
+       }
+ 
+       // Check and generate boot token if needed
+@@ -167,7 +168,7 @@ class Config {
+         // Only generate new token if file doesn't exist
+         token = crypto.randomBytes(32).toString('hex');
+         await fs.mkdir(path.dirname(tokenFile), { recursive: true });
+-        await fs.writeFile(tokenFile, token, { mode: 0o600 });
++        await writeFileAtomic(tokenFile, token, { mode: 0o600 });
+         console.info('New boot token generated');
+       }
+ 
+diff --git a/src/services/cron.service.js b/src/services/cron.service.js
+index 3d3ab2a..c005ac0 100755
+--- a/src/services/cron.service.js
++++ b/src/services/cron.service.js
+@@ -2,6 +2,7 @@ const fs = require('fs').promises;
+ const path = require('path');
+ const { exec } = require('child_process');
+ const util = require('util');
++const { writeFileAtomic, serialize } = require('../utils/settings-file');
+ const execPromise = util.promisify(exec);
+ 
+ class CronService {
+@@ -60,7 +61,7 @@ class CronService {
+    */
+   async _saveCronJobs(cronJobs) {
+     await this._ensureDirectoryExists();
+-    await fs.writeFile(this.cronFile, JSON.stringify(cronJobs, null, 2), 'utf8');
++    await writeFileAtomic(this.cronFile, JSON.stringify(cronJobs, null, 2), 'utf8');
+   }
+ 
+   /**
+@@ -127,7 +128,7 @@ class CronService {
+       const fullScriptContent = `${scriptContent}`;
+ 
+       // Create script and make it executable
+-      await fs.writeFile(scriptPath, fullScriptContent, 'utf8');
++      await writeFileAtomic(scriptPath, fullScriptContent, 'utf8');
+       await execPromise(`chmod +x "${scriptPath}"`);
+ 
+       // Convert to Unix format if requested
+@@ -678,7 +679,7 @@ class CronService {
+       }
+ 
+       // Update script content
+-      await fs.writeFile(scriptPath, newContent, 'utf8');
++      await writeFileAtomic(scriptPath, newContent, 'utf8');
+ 
+       // Make sure the file is executable
+       await execPromise(`chmod +x "${scriptPath}"`);
+@@ -1138,4 +1139,9 @@ class CronService {
+   }
+ }
+ 
++// One read-change-write of this file at a time
++serialize(CronService.prototype, 'cron jobs', [
++  'createCronJob', 'updateCronJob', 'deleteCronJob', 'enableCronJob', 'disableCronJob'
++]);
++
+ module.exports = new CronService();
+\ No newline at end of file
+diff --git a/src/services/disks.service.js b/src/services/disks.service.js
+index 3238ac6..c4bcfc5 100755
+--- a/src/services/disks.service.js
++++ b/src/services/disks.service.js
+@@ -1,5 +1,6 @@
+ const { exec, spawn } = require('child_process');
+ const util = require('util');
++const { writeFileAtomic } = require('../utils/settings-file');
+ const execPromise = util.promisify(exec);
+ const fs = require('fs').promises;
+ const path = require('path');
+@@ -3546,7 +3547,7 @@ class DisksService {
+   async _saveDescriptions() {
+     try {
+       await fs.mkdir(DISKS_CONFIG_DIR, { recursive: true });
+-      await fs.writeFile(DISKS_CONFIG_PATH, JSON.stringify({ disks: this.descriptions }, null, 2), 'utf8');
++      await writeFileAtomic(DISKS_CONFIG_PATH, JSON.stringify({ disks: this.descriptions }, null, 2), 'utf8');
+     } catch (error) {
+       console.error(`[DisksService] Failed to save disks.json: ${error.message}`);
+     }
+diff --git a/src/services/docker.service.js b/src/services/docker.service.js
+index f185b51..c119be8 100755
+--- a/src/services/docker.service.js
++++ b/src/services/docker.service.js
+@@ -4,6 +4,7 @@ const util = require('util');
+ const path = require('path');
+ const axios = require('axios');
+ const systemService = require('./system.service');
++const { writeFileAtomic, serialize } = require('../utils/settings-file');
+ 
+ // Promisify exec for easier use with async/await
+ const execPromise = util.promisify(exec);
+@@ -51,9 +52,7 @@ class DockerService {
+    * @returns {Promise<void>}
+    */
+   async _writeJsonAtomic(filePath, data) {
+-    const tmpPath = `${filePath}.tmp`;
+-    await fs.writeFile(tmpPath, JSON.stringify(data, null, 2), 'utf8');
+-    await fs.rename(tmpPath, filePath);
++    await writeFileAtomic(filePath, JSON.stringify(data, null, 2), 'utf8');
+   }
+ 
+   /**
+@@ -456,7 +455,7 @@ class DockerService {
+             const templateData = await fs.readFile(templatePath, 'utf8');
+             const template = JSON.parse(templateData);
+             template.no_autoupdate = container.no_autoupdate === true;
+-            await fs.writeFile(templatePath, JSON.stringify(template, null, 2), 'utf8');
++            await writeFileAtomic(templatePath, JSON.stringify(template, null, 2), 'utf8');
+           } catch (err) {
+             // Template file might not exist, non-critical
+           }
+@@ -613,7 +612,7 @@ class DockerService {
+       }
+ 
+       // Write template to file (overwrite if exists)
+-      await fs.writeFile(filePath, JSON.stringify(template, null, 2), 'utf8');
++      await writeFileAtomic(filePath, JSON.stringify(template, null, 2), 'utf8');
+ 
+       // Execute deploy script with recreate_container parameter if template existed
+       const scriptPath = '/usr/local/bin/mos-deploy_docker';
+@@ -1321,7 +1320,7 @@ class DockerService {
+   async _writeGroups(groups) {
+     try {
+       await this._ensureGroupsDirectory();
+-      await fs.writeFile(this._getGroupsFilePath(), JSON.stringify(groups, null, 2));
++      await writeFileAtomic(this._getGroupsFilePath(), JSON.stringify(groups, null, 2));
+     } catch (error) {
+       throw new Error(`Failed to write groups: ${error.message}`);
+     }
+@@ -2490,4 +2489,10 @@ class DockerService {
+   }
+ }
+ 
++// One read-change-write of this file at a time
++serialize(DockerService.prototype, 'docker groups', [
++  'getContainerGroups', 'createContainerGroup', 'deleteContainerGroup', 'addContainersToGroup',
++  'removeContainersFromGroup', 'updateGroup', 'updateGroupOrder'
++]);
++
+ module.exports = new DockerService();
+diff --git a/src/services/dockercompose.service.js b/src/services/dockercompose.service.js
+index cbea18a..afa6c61 100755
+--- a/src/services/dockercompose.service.js
++++ b/src/services/dockercompose.service.js
+@@ -7,6 +7,7 @@ const axios = require('axios');
+ const dockerService = require('./docker.service');
+ const mosService = require('./mos.service');
+ const systemService = require('./system.service');
++const { writeFileAtomic } = require('../utils/settings-file');
+ 
+ const execPromise = util.promisify(exec);
+ 
+@@ -38,7 +39,7 @@ async function createDockerAuthConfig() {
+     const configDir = '/var/mos/docker-auth';
+     const configFile = path.join(configDir, 'config.json');
+     await fs.mkdir(configDir, { recursive: true });
+-    await fs.writeFile(configFile, JSON.stringify({ auths }));
++    await writeFileAtomic(configFile, JSON.stringify({ auths }));
+ 
+     return {
+       configDir,
+@@ -557,10 +558,7 @@ class DockerComposeService {
+       // Ensure directory exists
+       await fs.mkdir(dir, { recursive: true });
+ 
+-      // Atomic write (tmp + rename)
+-      const tmpPath = `${filePath}.tmp`;
+-      await fs.writeFile(tmpPath, JSON.stringify(data, null, 2), 'utf8');
+-      await fs.rename(tmpPath, filePath);
++      await writeFileAtomic(filePath, JSON.stringify(data, null, 2), 'utf8');
+     } catch (error) {
+       throw new Error(`Failed to write compose-containers: ${error.message}`);
+     }
+@@ -941,12 +939,12 @@ class DockerComposeService {
+ 
+       // Save compose.yaml
+       const composePath = path.join(stackPath, 'compose.yaml');
+-      await fs.writeFile(composePath, yamlContent);
++      await writeFileAtomic(composePath, yamlContent);
+ 
+       // Save .env if provided
+       if (envContent) {
+         const envPath = path.join(stackPath, '.env');
+-        await fs.writeFile(envPath, envContent);
++        await writeFileAtomic(envPath, envContent);
+       }
+ 
+       // Get service names (from boot path)
+@@ -959,7 +957,7 @@ class DockerComposeService {
+       // Generate mos.override.yaml
+       const mosOverride = this._generateMosOverride(services, name, iconUrl, noAutoupdate);
+       const mosOverridePath = path.join(stackPath, 'mos.override.yaml');
+-      await fs.writeFile(mosOverridePath, mosOverride);
++      await writeFileAtomic(mosOverridePath, mosOverride);
+ 
+       // Download icon (non-critical - failure should not abort stack creation)
+       let iconPath = null;
+@@ -1343,12 +1341,12 @@ class DockerComposeService {
+       const removeOutput = await this._removeStack(name, false, false);
+ 
+       // Step 1-2: Update files in boot directory
+-      await fs.writeFile(composePath, yamlContent);
++      await writeFileAtomic(composePath, yamlContent);
+ 
+       // Update .env
+       const envPath = path.join(stackPath, '.env');
+       if (envContent) {
+-        await fs.writeFile(envPath, envContent);
++        await writeFileAtomic(envPath, envContent);
+       } else {
+         // Remove .env if not provided
+         try {
+@@ -1379,7 +1377,7 @@ class DockerComposeService {
+       const effectiveNoAutoupdate = noAutoupdate !== null ? noAutoupdate === true : existingNoAutoupdate;
+       const mosOverride = this._generateMosOverride(services, name, iconUrl, effectiveNoAutoupdate);
+       const mosOverridePath = path.join(stackPath, 'mos.override.yaml');
+-      await fs.writeFile(mosOverridePath, mosOverride);
++      await writeFileAtomic(mosOverridePath, mosOverride);
+ 
+       // Update icon if URL provided (non-critical - failure keeps previous icon)
+       let iconPath = null;
+diff --git a/src/services/hub.service.js b/src/services/hub.service.js
+index 1d44075..c93e8ee 100755
+--- a/src/services/hub.service.js
++++ b/src/services/hub.service.js
+@@ -3,6 +3,7 @@ const path = require('path');
+ const os = require('os');
+ const { exec } = require('child_process');
+ const util = require('util');
++const { writeFileAtomic, serialize } = require('../utils/settings-file');
+ const execPromise = util.promisify(exec);
+ const axios = require('axios');
+ 
+@@ -91,7 +92,7 @@ class HubService {
+         await fs.mkdir(dir, { recursive: true });
+ 
+         // Create default config
+-        await fs.writeFile(this.hubConfigPath, JSON.stringify(this._getDefaultConfig(), null, 2), 'utf8');
++        await writeFileAtomic(this.hubConfigPath, JSON.stringify(this._getDefaultConfig(), null, 2), 'utf8');
+       } else {
+         throw error;
+       }
+@@ -131,7 +132,7 @@ class HubService {
+    */
+   async _writeConfig(config) {
+     await this._ensureConfigExists();
+-    await fs.writeFile(this.hubConfigPath, JSON.stringify(config, null, 2), 'utf8');
++    await writeFileAtomic(this.hubConfigPath, JSON.stringify(config, null, 2), 'utf8');
+   }
+ 
+   /**
+@@ -370,7 +371,7 @@ class HubService {
+ 
+     try {
+       await fs.mkdir(path.dirname(this.knownReposPath), { recursive: true });
+-      await fs.writeFile(this.knownReposPath, JSON.stringify(repos, null, 2), 'utf8');
++      await writeFileAtomic(this.knownReposPath, JSON.stringify(repos, null, 2), 'utf8');
+     } catch (error) {
+       console.warn(`Hub: Could not write known repositories cache: ${error.message}`);
+       return false;
+@@ -674,7 +675,7 @@ class HubService {
+       indexData = { results: [], page_entries: config.page_entries || 24, count: 0 };
+     }
+     await fs.mkdir(path.dirname(this.indexPath), { recursive: true });
+-    await fs.writeFile(this.indexPath, JSON.stringify(indexData, null, 2), 'utf8');
++    await writeFileAtomic(this.indexPath, JSON.stringify(indexData, null, 2), 'utf8');
+   }
+ 
+   /**
+@@ -1709,4 +1710,9 @@ class HubService {
+   }
+ }
+ 
++// One read-change-write of this file at a time
++serialize(HubService.prototype, 'hub.json', [
++  'setSettings', 'setRepositories'
++]);
++
+ module.exports = new HubService();
+diff --git a/src/services/iscsi.service.js b/src/services/iscsi.service.js
+index fec0a46..c673d9f 100755
+--- a/src/services/iscsi.service.js
++++ b/src/services/iscsi.service.js
+@@ -2,6 +2,7 @@ const fs = require('fs').promises;
+ const path = require('path');
+ const { exec } = require('child_process');
+ const util = require('util');
++const { writeFileAtomic, serialize } = require('../utils/settings-file');
+ const execAsync = util.promisify(exec);
+ 
+ class IscsiService {
+@@ -315,7 +316,7 @@ class IscsiService {
+       targetsConfig.sort((a, b) => a.id - b.id);
+ 
+       // Save JSON with pretty formatting
+-      await fs.writeFile(this.targetsConfigPath, JSON.stringify(targetsConfig, null, 2));
++      await writeFileAtomic(this.targetsConfigPath, JSON.stringify(targetsConfig, null, 2));
+     } catch (error) {
+       throw new Error(`Error saving targets configuration: ${error.message}`);
+     }
+@@ -916,7 +917,7 @@ class IscsiService {
+       }
+ 
+       // Save JSON with pretty formatting
+-      await fs.writeFile(initiatorConfigPath, JSON.stringify(config, null, 2));
++      await writeFileAtomic(initiatorConfigPath, JSON.stringify(config, null, 2));
+     } catch (error) {
+       throw new Error(`Error saving initiator configuration: ${error.message}`);
+     }
+@@ -1359,4 +1360,13 @@ class IscsiService {
+   }
+ }
+ 
++// One read-change-write of this file at a time
++serialize(IscsiService.prototype, 'iscsi targets', [
++  'createIscsiTarget', 'updateIscsiTarget', 'addLunToTarget', 'removeLunFromTarget', 'updateLunInTarget'
++]);
++
++serialize(IscsiService.prototype, 'iscsi initiator', [
++  'updateInitiatorName', 'addInitiatorTarget', 'updateInitiatorTarget', 'removeInitiatorTarget'
++]);
++
+ module.exports = new IscsiService();
+\ No newline at end of file
+diff --git a/src/services/lxc.service.js b/src/services/lxc.service.js
+index 8358f7c..7c5fda6 100755
+--- a/src/services/lxc.service.js
++++ b/src/services/lxc.service.js
+@@ -1,6 +1,7 @@
+ const { exec, spawn } = require('child_process');
+ const util = require('util');
+ const fs = require('fs');
++const { writeFileAtomic, writeFileAtomicSync } = require('../utils/settings-file');
+ const fsPromises = require('fs').promises;
+ const path = require('path');
+ const https = require('https');
+@@ -751,7 +752,7 @@ class LxcService {
+         return;
+       }
+       configContent = `${configContent.replace(/\s*$/, '')}\nlxc.net.0.hwaddr = ${mac}\n`;
+-      fs.writeFileSync(configPath, configContent);
++      writeFileAtomicSync(configPath, configContent);
+     } catch (error) {
+       throw new Error(`Failed to set MAC address for container ${containerName}: ${error.message}`);
+     }
+@@ -846,7 +847,7 @@ class LxcService {
+       if (entryLines.length) {
+         configContent = `${configContent.replace(/\s*$/, '')}\n${entryLines.join('\n')}\n`;
+       }
+-      fs.writeFileSync(configPath, configContent);
++      writeFileAtomicSync(configPath, configContent);
+       return finalMounts;
+     } catch (error) {
+       throw new Error(`Failed to set mounts for container ${containerName}: ${error.message}`);
+@@ -897,7 +898,7 @@ class LxcService {
+         configContent += `\n${autostartLine}\n`;
+       }
+ 
+-      fs.writeFileSync(configPath, configContent);
++      writeFileAtomicSync(configPath, configContent);
+     } catch (error) {
+       throw new Error(`Failed to set autostart for container ${containerName}: ${error.message}`);
+     }
+@@ -937,7 +938,7 @@ lxc.mount.auto = cgroup:mixed:force
+ 
+       // Append to config
+       configContent += idmapLines;
+-      fs.writeFileSync(configPath, configContent);
++      writeFileAtomicSync(configPath, configContent);
+ 
+       // Set permissions on container directory
+       // chmod 755 /var/lib/lxc/CONTAINERNAME/
+@@ -1054,7 +1055,7 @@ lxc.mount.auto = cgroup:mixed:force
+         // If description is empty and line doesn't exist, do nothing
+       }
+ 
+-      fs.writeFileSync(configPath, configContent);
++      writeFileAtomicSync(configPath, configContent);
+     } catch (error) {
+       throw new Error(`Failed to set description for container ${containerName}: ${error.message}`);
+     }
+@@ -1216,7 +1217,7 @@ lxc.mount.auto = cgroup:mixed:force
+         configContent = lines.join('\n');
+       }
+ 
+-      fs.writeFileSync(configPath, configContent);
++      writeFileAtomicSync(configPath, configContent);
+     } catch (error) {
+       throw new Error(`Failed to set index for container ${containerName}: ${error.message}`);
+     }
+@@ -2822,7 +2823,7 @@ lxc.mount.auto = cgroup:mixed:force
+         `lxc.uts.name = ${newName}`
+       );
+ 
+-      await fsPromises.writeFile(configPath, configContent);
++      await writeFileAtomic(configPath, configContent);
+ 
+       // Handle custom icon
+       const sourceIconPath = `${containerPath}/${sourceContainer}.png`;
+@@ -2950,7 +2951,7 @@ lxc.mount.auto = cgroup:mixed:force
+         /^lxc\.rootfs\.path\s*=\s*dir:.+$/m,
+         `lxc.rootfs.path = btrfs:${rootfsPath}`
+       );
+-      await fsPromises.writeFile(configPath, configContent);
++      await writeFileAtomic(configPath, configContent);
+ 
+       // Remove old rootfs
+       await fsPromises.rm(tempPath, { recursive: true });
+@@ -3339,7 +3340,7 @@ lxc.mount.auto = cgroup:mixed:force
+       // Also update old-style lxc.utsname if present
+       config = config.replace(/^lxc\.utsname\s*=.*/m, `lxc.utsname = ${newName}`);
+ 
+-      await fsPromises.writeFile(configPath, config);
++      await writeFileAtomic(configPath, config);
+ 
+       // Assign next available index
+       try {
+@@ -3402,7 +3403,7 @@ lxc.mount.auto = cgroup:mixed:force
+         // Ensure container name is correct
+         newConfig = newConfig.replace(/^lxc\.uts\.name\s*=.*/m, `lxc.uts.name = ${containerName}`);
+         newConfig = newConfig.replace(/^lxc\.utsname\s*=.*/m, `lxc.utsname = ${containerName}`);
+-        await fsPromises.writeFile(`${containerPath}/config`, newConfig);
++        await writeFileAtomic(`${containerPath}/config`, newConfig);
+       } else {
+         // For directory backing: use lxc-snapshot -r (or manual copy)
+         try {
+diff --git a/src/services/mos.service.js b/src/services/mos.service.js
+index 8a4cf48..9212443 100755
+--- a/src/services/mos.service.js
++++ b/src/services/mos.service.js
+@@ -3,6 +3,7 @@ const path = require('path');
+ const net = require('net');
+ const { exec } = require('child_process');
+ const util = require('util');
++const { writeFileAtomic, serialize } = require('../utils/settings-file');
+ const execPromise = util.promisify(exec);
+ const crypto = require('crypto');
+ const axios = require('axios');
+@@ -326,7 +327,7 @@ class MosService {
+       reindexed.view = existingConfig.view;
+     }
+ 
+-    await fs.writeFile(
++    await writeFileAtomic(
+       this.sensorsConfigPath,
+       JSON.stringify(reindexed, null, 2),
+       'utf8'
+@@ -547,7 +548,7 @@ class MosService {
+    */
+   async _saveFullSensorsConfig(config) {
+     await this._ensureSensorsConfigDir();
+-    await fs.writeFile(this.sensorsConfigPath, JSON.stringify(config, null, 2));
++    await writeFileAtomic(this.sensorsConfigPath, JSON.stringify(config, null, 2));
+     // Invalidate cache
+     this._sensorsConfigCache = null;
+   }
+@@ -1575,7 +1576,7 @@ class MosService {
+       }
+ 
+       // Write the file
+-      await fs.writeFile(this.settingsPath, JSON.stringify(current, null, 2), 'utf8');
++      await writeFileAtomic(this.settingsPath, JSON.stringify(current, null, 2), 'utf8');
+ 
+       // Docker service stop/start on configuration changes
+       try {
+@@ -1597,7 +1598,7 @@ class MosService {
+             // Service could already be stopped
+           }
+           current.enabled = false;
+-          await fs.writeFile(this.settingsPath, JSON.stringify(current, null, 2), 'utf8');
++          await writeFileAtomic(this.settingsPath, JSON.stringify(current, null, 2), 'utf8');
+           throw new Error(`Error starting docker service: ${error.message}`);
+         }
+       } else if (await this._isDockerRunning()) {
+@@ -1798,7 +1799,7 @@ class MosService {
+       }
+ 
+       // Write the file
+-      await fs.writeFile('/boot/config/lxc.json', JSON.stringify(current, null, 2), 'utf8');
++      await writeFileAtomic('/boot/config/lxc.json', JSON.stringify(current, null, 2), 'utf8');
+ 
+       // Delete container index cache if lxc_registry changed
+       const registryChanged = updates.lxc_registry !== undefined && updates.lxc_registry !== previousRegistry;
+@@ -2103,7 +2104,7 @@ class MosService {
+       const hugepagesChanged = hugepagesEnabledChanged || hugepagesTotalChanged;
+ 
+       // Write the file
+-      await fs.writeFile('/boot/config/vm.json', JSON.stringify(current, null, 2), 'utf8');
++      await writeFileAtomic('/boot/config/vm.json', JSON.stringify(current, null, 2), 'utf8');
+ 
+       // Apply hugepages via sysctl if changed
+       if (hugepagesChanged) {
+@@ -2194,7 +2195,7 @@ class MosService {
+     sysSettings.webui.listen_interfaces = [...activeListenIfaces, ...keptTunIfaces];
+ 
+     if (oldList !== JSON.stringify(sysSettings.webui.listen_interfaces)) {
+-      await fs.writeFile('/boot/config/system.json', JSON.stringify(sysSettings, null, 2), 'utf8');
++      await writeFileAtomic('/boot/config/system.json', JSON.stringify(sysSettings, null, 2), 'utf8');
+       try {
+         await execPromise('/etc/init.d/nginx restart');
+       } catch (nginxErr) {
+@@ -2266,7 +2267,7 @@ class MosService {
+   async _rollbackNetworkConfig() {
+     try {
+       if (this._networkBackupConfig !== null) {
+-        await fs.writeFile('/boot/config/network.json', this._networkBackupConfig, 'utf8');
++        await writeFileAtomic('/boot/config/network.json', this._networkBackupConfig, 'utf8');
+       } else {
+         // Backup was null (file didn't exist before) — remove file
+         try {
+@@ -2277,7 +2278,7 @@ class MosService {
+       // Restore system.json (listen_interfaces) if we have a backup
+       let needNginxRestart = false;
+       if (this._systemJsonBackup !== null && this._systemJsonBackup !== undefined) {
+-        await fs.writeFile('/boot/config/system.json', this._systemJsonBackup, 'utf8');
++        await writeFileAtomic('/boot/config/system.json', this._systemJsonBackup, 'utf8');
+         // Only restart nginx if the backed-up listen_interfaces was non-empty
+         try {
+           const backedUp = JSON.parse(this._systemJsonBackup);
+@@ -3147,7 +3148,7 @@ class MosService {
+ 
+       // Write back if changes were made
+       if (changes.length > 0) {
+-        await fs.writeFile('/boot/config/network.json', JSON.stringify(current, null, 2), 'utf8');
++        await writeFileAtomic('/boot/config/network.json', JSON.stringify(current, null, 2), 'utf8');
+       }
+ 
+       return { interfaces: current.interfaces, changes };
+@@ -3527,7 +3528,7 @@ class MosService {
+       }
+ 
+       // Write updated settings
+-      await fs.writeFile('/boot/config/network.json', JSON.stringify(current, null, 2), 'utf8');
++      await writeFileAtomic('/boot/config/network.json', JSON.stringify(current, null, 2), 'utf8');
+ 
+       // Update LXC default.conf if interfaces or primary interface have changed
+       if (interfacesChanged || primaryInterfaceChanged) {
+@@ -3644,7 +3645,7 @@ class MosService {
+       await this._backupNetworkConfig();
+ 
+       // Write updated settings
+-      await fs.writeFile('/boot/config/network.json', JSON.stringify(current, null, 2), 'utf8');
++      await writeFileAtomic('/boot/config/network.json', JSON.stringify(current, null, 2), 'utf8');
+ 
+       // Restart networking
+       await execPromise('/etc/init.d/networking restart');
+@@ -3708,7 +3709,7 @@ class MosService {
+       await this._backupNetworkConfig();
+ 
+       // Write updated settings
+-      await fs.writeFile('/boot/config/network.json', JSON.stringify(current, null, 2), 'utf8');
++      await writeFileAtomic('/boot/config/network.json', JSON.stringify(current, null, 2), 'utf8');
+ 
+       // Restart networking
+       await execPromise('/etc/init.d/networking restart');
+@@ -3914,7 +3915,7 @@ class MosService {
+       }
+ 
+       // Write updated settings
+-      await fs.writeFile('/boot/config/network.json', JSON.stringify(current, null, 2), 'utf8');
++      await writeFileAtomic('/boot/config/network.json', JSON.stringify(current, null, 2), 'utf8');
+ 
+       // Handle remote mounting changes
+       if (remoteMountingChanged && !remoteMountingValue) {
+@@ -4804,7 +4805,7 @@ class MosService {
+       }
+ 
+       // Write file
+-      await fs.writeFile('/boot/config/system.json', JSON.stringify(current, null, 2), 'utf8');
++      await writeFileAtomic('/boot/config/system.json', JSON.stringify(current, null, 2), 'utf8');
+ 
+       // Re-validate supporter key immediately so the cached status stays in sync
+       if (supporterKeyChanged) {
+@@ -4963,7 +4964,7 @@ class MosService {
+           current.swapfile = updatedSwapfile;
+ 
+           // Write updated config back to file (with new swapfile settings)
+-          await fs.writeFile('/boot/config/system.json', JSON.stringify(current, null, 2), 'utf8');
++          await writeFileAtomic('/boot/config/system.json', JSON.stringify(current, null, 2), 'utf8');
+         } catch (error) {
+           throw new Error(`Swapfile configuration failed: ${error.message}`);
+         }
+@@ -5248,7 +5249,7 @@ lxc.net.0.hwaddr = 00:16:3e:xx:xx:xx
+       await fs.mkdir('/boot/config/system/lxc', { recursive: true });
+ 
+       // Write the updated configuration
+-      await fs.writeFile(confPath, confContent, 'utf8');
++      await writeFileAtomic(confPath, confContent, 'utf8');
+ 
+       console.log(`LXC default.conf updated: lxc.net.0.type = ${networkType}, lxc.net.0.link = ${primaryInterface}`);
+     } catch (error) {
+@@ -6896,15 +6897,19 @@ lxc.net.0.hwaddr = 00:16:3e:xx:xx:xx
+       }
+ 
+       // Create backup if requested
++      // Files of the file browser keep their hard links and attributes; settings on the boot
++      // device are replaced in one step
++      const write = path.resolve(filePath).startsWith('/boot/') ? writeFileAtomic : fs.writeFile;
++
+       let backupPath = null;
+       if (createBackup) {
+         backupPath = `${filePath}.backup`;
+         const originalContent = await fs.readFile(filePath, 'utf8');
+-        await fs.writeFile(backupPath, originalContent, 'utf8');
++        await write(backupPath, originalContent, 'utf8');
+       }
+ 
+       // Write new content to file
+-      await fs.writeFile(filePath, content, 'utf8');
++      await write(filePath, content, 'utf8');
+ 
+       return {
+         success: true,
+@@ -7092,7 +7097,7 @@ lxc.net.0.hwaddr = 00:16:3e:xx:xx:xx
+       };
+ 
+       // Write to file
+-      await fs.writeFile(this.dashboardPath, JSON.stringify(normalizedLayout, null, 2), 'utf8');
++      await writeFileAtomic(this.dashboardPath, JSON.stringify(normalizedLayout, null, 2), 'utf8');
+ 
+       return normalizedLayout;
+     } catch (error) {
+@@ -7150,7 +7155,7 @@ lxc.net.0.hwaddr = 00:16:3e:xx:xx:xx
+       layout.interface = interfaceName;
+ 
+       // Write to file
+-      await fs.writeFile(this.dashboardPath, JSON.stringify(layout, null, 2), 'utf8');
++      await writeFileAtomic(this.dashboardPath, JSON.stringify(layout, null, 2), 'utf8');
+ 
+       return { interface: interfaceName };
+     } catch (error) {
+@@ -7253,7 +7258,7 @@ lxc.net.0.hwaddr = 00:16:3e:xx:xx:xx
+     } catch (error) {
+       if (error.code !== 'EEXIST') throw error;
+     }
+-    await fs.writeFile(this.fsBookmarksPath, JSON.stringify(bookmarks, null, 2), 'utf8');
++    await writeFileAtomic(this.fsBookmarksPath, JSON.stringify(bookmarks, null, 2), 'utf8');
+   }
+ 
+   /**
+@@ -7754,7 +7759,7 @@ lxc.net.0.hwaddr = 00:16:3e:xx:xx:xx
+         }
+       }
+ 
+-      await fs.writeFile(
++      await writeFileAtomic(
+         this.tokensPath,
+         JSON.stringify(existingConfig, null, 2),
+         'utf8'
+@@ -8507,7 +8512,7 @@ lxc.net.0.hwaddr = 00:16:3e:xx:xx:xx
+ 
+     if (merged.method) merged.method = merged.method.toUpperCase();
+ 
+-    await fs.writeFile(filePath, JSON.stringify(merged, null, 2), 'utf8');
++    await writeFileAtomic(filePath, JSON.stringify(merged, null, 2), 'utf8');
+ 
+     try {
+       await execPromise('/etc/init.d/notify restart');
+@@ -8560,7 +8565,7 @@ lxc.net.0.hwaddr = 00:16:3e:xx:xx:xx
+       return current;
+     }
+ 
+-    await fs.writeFile(filePath, JSON.stringify(current, null, 2), 'utf8');
++    await writeFileAtomic(filePath, JSON.stringify(current, null, 2), 'utf8');
+ 
+     try {
+       await execPromise('/etc/init.d/notify restart');
+@@ -8731,7 +8736,7 @@ lxc.net.0.hwaddr = 00:16:3e:xx:xx:xx
+       }
+     }
+ 
+-    await fs.writeFile(filePath, JSON.stringify(current, null, 2), 'utf8');
++    await writeFileAtomic(filePath, JSON.stringify(current, null, 2), 'utf8');
+ 
+     try {
+       await execPromise('/etc/init.d/notify restart');
+@@ -8805,4 +8810,27 @@ lxc.net.0.hwaddr = 00:16:3e:xx:xx:xx
+   }
+ }
+ 
++// One read-change-write of a settings file at a time. A network change takes 'network.json' and then
++// 'system.json', never the other way round.
++serialize(MosService.prototype, 'sensors.json', [
++  'updateSensorsView', 'createSensorMapping', 'updateSensorMapping', 'deleteSensorMapping',
++  'replaceSensorsConfig'
++]);
++serialize(MosService.prototype, 'docker.json', ['updateDockerSettings']);
++serialize(MosService.prototype, 'lxc.json', ['updateLxcSettings']);
++serialize(MosService.prototype, 'vm.json', ['updateVmSettings']);
++serialize(MosService.prototype, 'network.json', [
++  'reconcileInterfaces', 'updateNetworkInterfaces', 'addVlan', 'deleteVlan', 'updateNetworkServices',
++  '_rollbackNetworkConfig'
++]);
++serialize(MosService.prototype, 'system.json', ['_syncListenInterfaces', 'updateSystemSettings']);
++serialize(MosService.prototype, 'dashboard.json', ['updateDashboardLayout', 'updateDashboardInterface']);
++serialize(MosService.prototype, 'fs bookmarks', [
++  'addFsBookmark', 'deleteFsBookmark', 'setFsBookmarks', 'clearAllFsBookmarks'
++]);
++serialize(MosService.prototype, 'tokens.json', ['updateTokens']);
++serialize(MosService.prototype, 'notification providers', [
++  'createNotificationProvider', 'updateNotificationProvider', 'updateEmailProvider'
++]);
++
+ module.exports = new MosService();
+diff --git a/src/services/notifications.service.js b/src/services/notifications.service.js
+index 8c221a4..1c06621 100755
+--- a/src/services/notifications.service.js
++++ b/src/services/notifications.service.js
+@@ -1,6 +1,7 @@
+ const fs = require('fs').promises;
+ const fsSync = require('fs');
+ const path = require('path');
++const { writeFileAtomic, serialize } = require('../utils/settings-file');
+ 
+ class NotificationsService {
+   constructor() {
+@@ -398,7 +399,7 @@ class NotificationsService {
+       await fs.mkdir(dir, { recursive: true });
+ 
+       // Write the notifications to the file
+-      await fs.writeFile(
++      await writeFileAtomic(
+         this.notificationsPath,
+         JSON.stringify(notifications, null, 2),
+         'utf8'
+@@ -443,4 +444,10 @@ class NotificationsService {
+   }
+ }
+ 
++// One read-change-write of this file at a time
++serialize(NotificationsService.prototype, 'notifications.json', [
++  'deleteNotification', 'deleteAllNotifications', 'markNotificationAsRead', 'markMultipleNotificationsAsRead',
++  'markAllNotificationsAsRead'
++]);
++
+ module.exports = new NotificationsService();
+diff --git a/src/services/nut.service.js b/src/services/nut.service.js
+index 38ade79..cb82aa8 100755
+--- a/src/services/nut.service.js
++++ b/src/services/nut.service.js
+@@ -2,6 +2,7 @@ const fs = require('fs').promises;
+ const net = require('net');
+ const { exec } = require('child_process');
+ const util = require('util');
++const { writeFileAtomic } = require('../utils/settings-file');
+ const execPromise = util.promisify(exec);
+ 
+ const NUT_JSON = '/boot/config/system/nut.json';
+@@ -160,14 +161,12 @@ class NutService {
+   }
+ 
+   /**
+-   * Write the model to nut.json atomically (tmp file + rename)
++   * Write the model to nut.json
+    * @param {Object} model - NUT model
+    * @returns {Promise<void>}
+    */
+   async _writeModel(model) {
+-    const tmp = `${NUT_JSON}.tmp`;
+-    await fs.writeFile(tmp, JSON.stringify(model, null, 2), 'utf8');
+-    await fs.rename(tmp, NUT_JSON);
++    await writeFileAtomic(NUT_JSON, JSON.stringify(model, null, 2), 'utf8');
+   }
+ 
+   // ============================================================
+@@ -386,7 +385,7 @@ class NutService {
+     };
+ 
+     await fs.mkdir(STATE_DIR, { recursive: true });
+-    await fs.writeFile(STATE_FILE, JSON.stringify(state, null, 2), 'utf8');
++    await writeFileAtomic(STATE_FILE, JSON.stringify(state, null, 2), 'utf8');
+ 
+     const tasks = [];
+     for (const n of state.docker) tasks.push(execPromise(`docker stop ${n}`).catch(() => {}));
+diff --git a/src/services/plugins.service.js b/src/services/plugins.service.js
+index 0c7dabe..84067bd 100755
+--- a/src/services/plugins.service.js
++++ b/src/services/plugins.service.js
+@@ -2,6 +2,7 @@ const fs = require('fs').promises;
+ const path = require('path');
+ const { exec } = require('child_process');
+ const util = require('util');
++const { writeFileAtomic } = require('../utils/settings-file');
+ const execPromise = util.promisify(exec);
+ const net = require('net');
+ const crypto = require('crypto');
+@@ -939,7 +940,7 @@ async function installPlugin(templatePath, tag) {
+       homepage: hubHomepage,
+       installed_at: new Date().toISOString()
+     };
+-    await fs.writeFile(path.join(pluginBaseDir, 'template.json'), JSON.stringify(templateInfo, null, 2), 'utf8');
++    await writeFileAtomic(path.join(pluginBaseDir, 'template.json'), JSON.stringify(templateInfo, null, 2), 'utf8');
+ 
+     // Copy .deb and .deb.md5 to tag dir
+     const targetDebPath = path.join(pluginTagDir, debAsset.name);
+@@ -1109,7 +1110,7 @@ async function setPluginSettings(pluginName, settings) {
+   }
+ 
+   // Write settings
+-  await fs.writeFile(settingsPath, JSON.stringify(settings, null, 2), 'utf8');
++  await writeFileAtomic(settingsPath, JSON.stringify(settings, null, 2), 'utf8');
+ 
+   return settings;
+ }
+@@ -1130,7 +1131,7 @@ async function checkUpdates(options = {}) {
+     await fs.access(PLUGINS_CONFIG_DIR);
+   } catch {
+     await fs.mkdir(PLUGINS_CACHE_DIR, { recursive: true });
+-    await fs.writeFile(versionsPath, '[]', 'utf8');
++    await writeFileAtomic(versionsPath, '[]', 'utf8');
+     return [];
+   }
+ 
+@@ -1177,7 +1178,7 @@ async function checkUpdates(options = {}) {
+ 
+   // Save to versions.json
+   await fs.mkdir(PLUGINS_CACHE_DIR, { recursive: true });
+-  await fs.writeFile(versionsPath, JSON.stringify(results, null, 2), 'utf8');
++  await writeFileAtomic(versionsPath, JSON.stringify(results, null, 2), 'utf8');
+ 
+   // Send notification if updates found and notify flag is set
+   if (options.notify) {
+@@ -1364,7 +1365,7 @@ async function updatePlugins(pluginName = null) {
+         if (iconMatch) template.icon = iconMatch[1];
+         if (authorMatch) template.author = authorMatch[1];
+         if (descriptionMatch) template.description = descriptionMatch[1];
+-        await fs.writeFile(path.join(PLUGINS_CONFIG_DIR, plugin.plugin, 'template.json'), JSON.stringify(template, null, 2), 'utf8');
++        await writeFileAtomic(path.join(PLUGINS_CONFIG_DIR, plugin.plugin, 'template.json'), JSON.stringify(template, null, 2), 'utf8');
+ 
+         // Install .deb (force to handle downgrades and same version reinstalls)
+         await execPromise(`dpkg -i --force-downgrade "${path.join(newTagDir, debAsset.name)}"`, { timeout: 300000 });
+@@ -1797,7 +1798,7 @@ async function setPluginSettings(pluginName, settings) {
+   }
+ 
+   // Write settings
+-  await fs.writeFile(settingsPath, JSON.stringify(settings, null, 2), 'utf8');
++  await writeFileAtomic(settingsPath, JSON.stringify(settings, null, 2), 'utf8');
+ 
+   return settings;
+ }
+diff --git a/src/services/pools.service.js b/src/services/pools.service.js
+index 7d61d2a..e03c281 100755
+--- a/src/services/pools.service.js
++++ b/src/services/pools.service.js
+@@ -2,6 +2,7 @@ const fs = require('fs').promises;
+ const path = require('path');
+ const { exec, execFile, spawn } = require('child_process');
+ const util = require('util');
++const { writeFileAtomic } = require('../utils/settings-file');
+ const execPromise = util.promisify(exec);
+ const execFilePromise = util.promisify(execFile);
+ const os = require('os');
+@@ -24,7 +25,6 @@ const DF_EXCLUDE_REMOTE = ['nfs', 'nfs3', 'nfs4', 'cifs', 'smb3', 'smbfs',
+ class PoolsService {
+   constructor(eventEmitter = null) {
+     this.poolsFile = '/boot/config/pools.json';
+-    this._poolsWrites = 0;
+     this.mountBasePath = '/mnt';
+     this.mergerfsBasePath = '/var/mergerfs';
+     this.snapraidBasePath = '/var/snapraid';
+@@ -790,7 +790,7 @@ class PoolsService {
+       }
+ 
+       // Create empty pools file
+-      await fs.writeFile(this.poolsFile, JSON.stringify([], null, 2));
++      await writeFileAtomic(this.poolsFile, JSON.stringify([], null, 2));
+     }
+   }
+ 
+@@ -880,21 +880,7 @@ class PoolsService {
+       return this._normalizeDeviceFields(cleanPool);
+     });
+ 
+-    // Replaced in one step: a reader, or a power cut, never meets half a list
+-    const tmpPath = `${this.poolsFile}.${process.pid}.${++this._poolsWrites}.tmp`;
+-    try {
+-      const file = await fs.open(tmpPath, 'w');
+-      try {
+-        await file.writeFile(JSON.stringify(cleanedPools, null, 2));
+-        await file.sync();
+-      } finally {
+-        await file.close();
+-      }
+-      await fs.rename(tmpPath, this.poolsFile);
+-    } catch (error) {
+-      await fs.rm(tmpPath, { force: true });
+-      throw error;
+-    }
++    await writeFileAtomic(this.poolsFile, JSON.stringify(cleanedPools, null, 2));
+ 
+     // Emit event for pool data changes
+     this._emitEvent('pools:updated', { pools: poolsData });
+@@ -2928,7 +2914,7 @@ class PoolsService {
+     const state = { docker, lxc, vms, timestamp: new Date().toISOString() };
+ 
+     await fs.mkdir(path.dirname(this._snapraidAppsStateFile(poolName)), { recursive: true });
+-    await fs.writeFile(this._snapraidAppsStateFile(poolName), JSON.stringify(state, null, 2), 'utf8');
++    await writeFileAtomic(this._snapraidAppsStateFile(poolName), JSON.stringify(state, null, 2), 'utf8');
+ 
+     const tasks = [
+       ...docker.map(n => execPromise(`docker stop ${n}`).catch(() => {})),
+@@ -3320,7 +3306,7 @@ class PoolsService {
+     snapraidConfig += `exclude swapfile.sys\n`;
+ 
+     // Write the updated config file
+-    await fs.writeFile(snapraidConfigPath, snapraidConfig);
++    await writeFileAtomic(snapraidConfigPath, snapraidConfig);
+   }
+ 
+   /**
+@@ -9290,7 +9276,7 @@ class PoolsService {
+         snapraidConfig += `exclude swapfile.sys\n`;
+ 
+         // Write the configuration file
+-        await fs.writeFile(snapraidConfigPath, snapraidConfig);
++        await writeFileAtomic(snapraidConfigPath, snapraidConfig);
+       }
+ 
+       // Don't persist dynamic status info to pools.json
+diff --git a/src/services/pools/device-strategy.js b/src/services/pools/device-strategy.js
+index 4a908eb..7634621 100755
+--- a/src/services/pools/device-strategy.js
++++ b/src/services/pools/device-strategy.js
+@@ -1,5 +1,6 @@
+ const { exec, spawn } = require('child_process');
+ const util = require('util');
++const { writeFileAtomic } = require('../../utils/settings-file');
+ const fs = require('fs').promises;
+ const path = require('path');
+ const execPromise = util.promisify(exec);
+@@ -324,7 +325,7 @@ class LuksDeviceStrategy extends DeviceStrategy {
+           // Keyfile doesn't exist, create it
+           const crypto = require('crypto');
+           const base64Key = crypto.randomBytes(32).toString('base64');
+-          await fs.writeFile(keyfilePath, base64Key, { mode: 0o600 });
++          await writeFileAtomic(keyfilePath, base64Key, { mode: 0o600 });
+           console.log(`Created new keyfile for pool '${poolName}' at ${keyfilePath}`);
+         }
+       }
+diff --git a/src/services/remotes.service.js b/src/services/remotes.service.js
+index 2027560..d6bcbbf 100755
+--- a/src/services/remotes.service.js
++++ b/src/services/remotes.service.js
+@@ -2,6 +2,7 @@ const fs = require('fs').promises;
+ const path = require('path');
+ const { exec } = require('child_process');
+ const util = require('util');
++const { writeFileAtomic, serialize } = require('../utils/settings-file');
+ const execPromise = util.promisify(exec);
+ const crypto = require('crypto');
+ const dns = require('dns');
+@@ -261,7 +262,7 @@ class RemotesService {
+   async _saveRemotes(remotes) {
+     try {
+       await fs.mkdir(path.dirname(this.remotesFile), { recursive: true });
+-      await fs.writeFile(this.remotesFile, JSON.stringify(remotes, null, 2));
++      await writeFileAtomic(this.remotesFile, JSON.stringify(remotes, null, 2));
+     } catch (error) {
+       throw new Error(`Failed to save remotes: ${error.message}`);
+     }
+@@ -935,4 +936,9 @@ class RemotesService {
+   }
+ }
+ 
++// One read-change-write of this file at a time
++serialize(RemotesService.prototype, 'remotes.json', [
++  'createRemote', 'updateRemote', 'deleteRemote'
++]);
++
+ module.exports = RemotesService;
+diff --git a/src/services/shares.service.js b/src/services/shares.service.js
+index 70b228b..3d86997 100755
+--- a/src/services/shares.service.js
++++ b/src/services/shares.service.js
+@@ -2,6 +2,7 @@ const fs = require('fs').promises;
+ const path = require('path');
+ const { exec } = require('child_process');
+ const util = require('util');
++const { writeFileAtomic, serialize } = require('../utils/settings-file');
+ const execAsync = util.promisify(exec);
+ const PoolsService = require('./pools.service');
+ 
+@@ -919,7 +920,7 @@ class SharesService {
+       await fs.mkdir(path.dirname(this.sharesConfigPath), { recursive: true });
+ 
+       // Save JSON with pretty formatting
+-      await fs.writeFile(this.sharesConfigPath, JSON.stringify(sharesConfig, null, 2));
++      await writeFileAtomic(this.sharesConfigPath, JSON.stringify(sharesConfig, null, 2));
+     } catch (error) {
+       throw new Error(`Error saving shares configuration: ${error.message}`);
+     }
+@@ -1319,7 +1320,7 @@ class SharesService {
+       await fs.mkdir(path.dirname(this.poolsConfigPath), { recursive: true });
+ 
+       // Save JSON with pretty formatting
+-      await fs.writeFile(this.poolsConfigPath, JSON.stringify(poolsConfig, null, 2));
++      await writeFileAtomic(this.poolsConfigPath, JSON.stringify(poolsConfig, null, 2));
+     } catch (error) {
+       throw new Error(`Error saving pools configuration: ${error.message}`);
+     }
+@@ -1683,4 +1684,9 @@ class SharesService {
+   }
+ }
+ 
++// One read-change-write of this file at a time
++serialize(SharesService.prototype, 'shares.json', [
++  'createSmbShare', 'createNfsShare', 'deleteShare', 'updateShare'
++]);
++
+ module.exports = new SharesService();
+diff --git a/src/services/smart.service.js b/src/services/smart.service.js
+index 39401bf..237bdd1 100755
+--- a/src/services/smart.service.js
++++ b/src/services/smart.service.js
+@@ -4,6 +4,7 @@ const path = require('path');
+ const crypto = require('crypto');
+ const { exec } = require('child_process');
+ const util = require('util');
++const { writeFileAtomic } = require('../utils/settings-file');
+ const execPromise = util.promisify(exec);
+ const net = require('net');
+ 
+@@ -236,7 +237,7 @@ class SmartService {
+   async _saveConfig() {
+     try {
+       await fs.mkdir(SMART_CONFIG_DIR, { recursive: true });
+-      await fs.writeFile(SMART_CONFIG_PATH, JSON.stringify(this.config, null, 2), 'utf8');
++      await writeFileAtomic(SMART_CONFIG_PATH, JSON.stringify(this.config, null, 2), 'utf8');
+     } catch (error) {
+       console.error(`[SmartService] Failed to save smart.json: ${error.message}`);
+     }
+@@ -1411,7 +1412,7 @@ class SmartService {
+         // File doesn't exist yet → write it
+       }
+ 
+-      await fs.writeFile(SMARTD_CONF_PATH, newContent, 'utf8');
++      await writeFileAtomic(SMARTD_CONF_PATH, newContent, 'utf8');
+       await this._reloadSmartd();
+     } catch (error) {
+       console.warn(`[SmartService] Failed to generate smartd.conf: ${error.message}`);
+diff --git a/src/services/system.service.js b/src/services/system.service.js
+index 01228bc..22b9701 100755
+--- a/src/services/system.service.js
++++ b/src/services/system.service.js
+@@ -1,6 +1,7 @@
+ const si = require('systeminformation');
+ const { exec } = require('child_process');
+ const util = require('util');
++const { writeFileAtomic } = require('../utils/settings-file');
+ const execAsync = util.promisify(exec);
+ 
+ class SystemService {
+@@ -1525,7 +1526,7 @@ class SystemService {
+       }
+ 
+       // Write back to file
+-      await fs.writeFile(envPath, lines.join('\n'), { mode: 0o600 });
++      await writeFileAtomic(envPath, lines.join('\n'), { mode: 0o600 });
+ 
+       return this.getFormatSettings();
+     } catch (error) {
+@@ -1599,7 +1600,7 @@ class SystemService {
+       }
+ 
+       // Write updated settings
+-      await fs.writeFile(proxyPath, JSON.stringify(updatedSettings, null, 2), { mode: 0o600 });
++      await writeFileAtomic(proxyPath, JSON.stringify(updatedSettings, null, 2), { mode: 0o600 });
+ 
+       return updatedSettings;
+     } catch (error) {
+diff --git a/src/services/user.service.js b/src/services/user.service.js
+index eb1c14d..bc5e437 100755
+--- a/src/services/user.service.js
++++ b/src/services/user.service.js
+@@ -8,6 +8,7 @@ const util = require('util');
+ const { generateSecret, generateURI, verifySync } = require('otplib');
+ const QRCode = require('qrcode');
+ const config = require('../config');
++const { writeFileAtomic, copyFileAtomic, serialize } = require('../utils/settings-file');
+ 
+ const execAsync = util.promisify(exec);
+ const ENV_FILE = '/boot/config/api/env';
+@@ -28,28 +29,28 @@ class UserService {
+   async ensureUserFile() {
+     try {
+       await fs.access(config.usersFilePath);
+-      // Check if file is empty or invalid
++      // Check if file is empty. An empty list is left alone: a user added in between would be lost
+       const data = await fs.readFile(config.usersFilePath, 'utf8');
+-      if (!data.trim() || data.trim() === '[]') {
+-        await fs.writeFile(config.usersFilePath, JSON.stringify([], null, 2));
++      if (!data.trim()) {
++        await writeFileAtomic(config.usersFilePath, JSON.stringify([], null, 2));
+       }
+     } catch {
+       // Create file with empty array if it doesn't exist
+-      await fs.writeFile(config.usersFilePath, JSON.stringify([], null, 2));
++      await writeFileAtomic(config.usersFilePath, JSON.stringify([], null, 2));
+     }
+   }
+ 
+   async ensureAdminTokenFile() {
+     try {
+       await fs.access(config.adminTokensFilePath);
+-      // Check if file is empty or invalid
++      // Check if file is empty. An empty list is left alone: a user added in between would be lost
+       const data = await fs.readFile(config.adminTokensFilePath, 'utf8');
+-      if (!data.trim() || data.trim() === '[]') {
+-        await fs.writeFile(config.adminTokensFilePath, JSON.stringify([], null, 2));
++      if (!data.trim()) {
++        await writeFileAtomic(config.adminTokensFilePath, JSON.stringify([], null, 2));
+       }
+     } catch {
+       // Create file with empty array if it doesn't exist
+-      await fs.writeFile(config.adminTokensFilePath, JSON.stringify([], null, 2), { mode: 0o600 });
++      await writeFileAtomic(config.adminTokensFilePath, JSON.stringify([], null, 2), { mode: 0o600 });
+     }
+   }
+ 
+@@ -109,7 +110,7 @@ class UserService {
+ 
+   async saveUsers(users) {
+     try {
+-      await fs.writeFile(config.usersFilePath, JSON.stringify(users, null, 2));
++      await writeFileAtomic(config.usersFilePath, JSON.stringify(users, null, 2));
+       this.users = users;
+       this.lastLoad = Date.now();
+     } catch (error) {
+@@ -120,7 +121,7 @@ class UserService {
+ 
+   async saveAdminTokens(tokens) {
+     try {
+-      await fs.writeFile(config.adminTokensFilePath, JSON.stringify(tokens, null, 2), { mode: 0o600 });
++      await writeFileAtomic(config.adminTokensFilePath, JSON.stringify(tokens, null, 2), { mode: 0o600 });
+       this.adminTokens = tokens;
+       this.adminTokensLoaded = true;
+     } catch (error) {
+@@ -317,7 +318,7 @@ class UserService {
+       try {
+         // Clear the token file directly without checking (we know it exists since we used it)
+         const tokenFile = config.tokenFilePath;
+-        await fs.writeFile(tokenFile, '', { mode: 0o600 });
++        await writeFileAtomic(tokenFile, '', { mode: 0o600 });
+         console.log('Boot token deleted after user creation');
+       } catch (error) {
+         console.warn('Failed to delete boot token after user creation:', error.message);
+@@ -598,8 +599,8 @@ class UserService {
+       const systemConfigPath = '/boot/config/system';
+       try {
+         await fs.mkdir(systemConfigPath, { recursive: true });
+-        await execAsync(`cp /etc/passwd ${systemConfigPath}/passwd`);
+-        await execAsync(`cp /etc/shadow ${systemConfigPath}/shadow`);
++        await copyFileAtomic('/etc/passwd', `${systemConfigPath}/passwd`);
++        await copyFileAtomic('/etc/shadow', `${systemConfigPath}/shadow`);
+       } catch (copyError) {
+         console.error(`Error copying system files: ${copyError.message}`);
+       }
+@@ -678,7 +679,7 @@ class UserService {
+         .map(([key, value]) => `${key}=${value}`)
+         .join('\n');
+ 
+-      await fs.writeFile(ENV_FILE, envContent, { mode: 0o600 });
++      await writeFileAtomic(ENV_FILE, envContent, { mode: 0o600 });
+ 
+       // Update process.env immediately
+       process.env.JWT_EXPIRY_DAYS = days.toString();
+@@ -887,9 +888,9 @@ class UserService {
+       await fs.mkdir(this.systemConfigPath, { recursive: true });
+ 
+       // Kopiere /etc/passwd und /etc/shadow und /etc/samba/smbpasswd
+-      await execAsync(`cp /etc/passwd ${this.systemConfigPath}/passwd`);
+-      await execAsync(`cp /etc/shadow ${this.systemConfigPath}/shadow`);
+-      await execAsync(`cp /etc/samba/smbpasswd ${this.systemConfigPath}/smbpasswd`);
++      await copyFileAtomic('/etc/passwd', `${this.systemConfigPath}/passwd`);
++      await copyFileAtomic('/etc/shadow', `${this.systemConfigPath}/shadow`);
++      await copyFileAtomic('/etc/samba/smbpasswd', `${this.systemConfigPath}/smbpasswd`);
+ 
+       return true;
+     } catch (error) {
+@@ -1148,7 +1149,7 @@ class UserService {
+       }
+ 
+       // Clear the token file (write empty string)
+-      await fs.writeFile(tokenFile, '', { mode: 0o600 });
++      await writeFileAtomic(tokenFile, '', { mode: 0o600 });
+ 
+       console.log('Boot token file cleared');
+       return true;
+@@ -1439,4 +1440,14 @@ class UserService {
+   }
+ }
+ 
++// One read-change-write of this file at a time
++serialize(UserService.prototype, 'users.json', [
++  'createUser', 'updateUser', 'deleteUser', 'confirmMfa', 'verifyMfa', 'disableMfa'
++]);
++
++serialize(UserService.prototype, 'admin-tokens.json', [
++  'createAdminToken', 'updateAdminTokenPermissions', 'deactivateAdminToken',
++  'deleteAdminToken'
++]);
++
+ module.exports = new UserService();
+diff --git a/src/services/vm.service.js b/src/services/vm.service.js
+index 3cbc029..0666b29 100755
+--- a/src/services/vm.service.js
++++ b/src/services/vm.service.js
+@@ -1,6 +1,7 @@
+ const { exec, spawn } = require('child_process');
+ const util = require('util');
+ const fsSync = require('fs');
++const { writeFileAtomic, serialize } = require('../utils/settings-file');
+ const fs = fsSync.promises;
+ const path = require('path');
+ const net = require('net');
+@@ -249,7 +250,7 @@ class VmService {
+     } catch (e) {
+       await fs.mkdir(dir, { recursive: true });
+     }
+-    await fs.writeFile(VM_INDEX_PATH, JSON.stringify(indexData, null, 2), 'utf8');
++    await writeFileAtomic(VM_INDEX_PATH, JSON.stringify(indexData, null, 2), 'utf8');
+   }
+ 
+   /**
+@@ -1738,7 +1739,7 @@ class VmService {
+ 
+       // Write XML to libvirt directory
+       const xmlPath = path.join(this.LIBVIRT_QEMU_PATH, `${config.name}.xml`);
+-      await fs.writeFile(xmlPath, xml, 'utf8');
++      await writeFileAtomic(xmlPath, xml, 'utf8');
+ 
+       try {
+         // Define the VM using virsh
+@@ -2983,4 +2984,9 @@ class VmService {
+   }
+ }
+ 
++// One read-change-write of this file at a time
++serialize(VmService.prototype, 'vm index', [
++  'syncVmIndex', 'updateVmIndex', 'addVmToIndex', 'removeVmFromIndex'
++]);
++
+ module.exports = new VmService();
+diff --git a/src/services/vpools.service.js b/src/services/vpools.service.js
+index 557ef99..300ce96 100755
+--- a/src/services/vpools.service.js
++++ b/src/services/vpools.service.js
+@@ -2,6 +2,7 @@ const fs = require('fs').promises;
+ const path = require('path');
+ const { exec } = require('child_process');
+ const util = require('util');
++const { writeFileAtomic, serialize } = require('../utils/settings-file');
+ const execPromise = util.promisify(exec);
+ const PoolHelpers = require('./pools/pool-helpers');
+ 
+@@ -59,7 +60,7 @@ class VpoolsService {
+       } catch (err) {
+         // Directory might already exist
+       }
+-      await fs.writeFile(this.vpoolsFile, JSON.stringify([], null, 2));
++      await writeFileAtomic(this.vpoolsFile, JSON.stringify([], null, 2));
+     }
+   }
+ 
+@@ -94,7 +95,7 @@ class VpoolsService {
+       return cleanVpool;
+     });
+ 
+-    await fs.writeFile(this.vpoolsFile, JSON.stringify(cleanedVpools, null, 2));
++    await writeFileAtomic(this.vpoolsFile, JSON.stringify(cleanedVpools, null, 2));
+ 
+     this._emitEvent('vpools:updated', { vpools: vpoolsData });
+   }
+@@ -519,4 +520,9 @@ class VpoolsService {
+   }
+ }
+ 
++// One read-change-write of this file at a time
++serialize(VpoolsService.prototype, 'vpools.json', [
++  'createVpool', 'removeVpoolById', 'toggleAutomountById', 'updateVpoolsOrder'
++]);
++
+ module.exports = VpoolsService;
+diff --git a/src/services/webpush.service.js b/src/services/webpush.service.js
+index bcac8a8..47ef535 100755
+--- a/src/services/webpush.service.js
++++ b/src/services/webpush.service.js
+@@ -1,6 +1,7 @@
+ const fs = require('fs').promises;
+ const path = require('path');
+ const webpush = require('web-push');
++const { writeFileAtomic } = require('../utils/settings-file');
+ 
+ const VAPID_PATH = '/boot/config/api/vapid.json';
+ const SUBSCRIPTIONS_PATH = '/boot/config/api/push-subscriptions.json';
+@@ -165,7 +166,7 @@ class WebPushService {
+ 
+   async _saveVapidKeys(keys) {
+     await fs.mkdir(path.dirname(VAPID_PATH), { recursive: true });
+-    await fs.writeFile(VAPID_PATH, JSON.stringify(keys, null, 2), { mode: 0o600 });
++    await writeFileAtomic(VAPID_PATH, JSON.stringify(keys, null, 2), { mode: 0o600 });
+   }
+ 
+   async _loadSubscriptions() {
+@@ -186,7 +187,7 @@ class WebPushService {
+   async _persistSubscriptions() {
+     this._dirty = false;
+     await fs.mkdir(path.dirname(SUBSCRIPTIONS_PATH), { recursive: true });
+-    await fs.writeFile(SUBSCRIPTIONS_PATH, JSON.stringify(this.subscriptions, null, 2), { mode: 0o600 });
++    await writeFileAtomic(SUBSCRIPTIONS_PATH, JSON.stringify(this.subscriptions, null, 2), { mode: 0o600 });
+   }
+ }
+ 
+diff --git a/src/services/zram.service.js b/src/services/zram.service.js
+index 6b7a123..7868e3a 100755
+--- a/src/services/zram.service.js
++++ b/src/services/zram.service.js
+@@ -2,6 +2,7 @@ const fs = require('fs').promises;
+ const path = require('path');
+ const { exec } = require('child_process');
+ const util = require('util');
++const { writeFileAtomic, serialize } = require('../utils/settings-file');
+ const execPromise = util.promisify(exec);
+ 
+ // Unique ID-Generator with counter to prevent duplicates in rapid succession
+@@ -70,7 +71,7 @@ class ZramService {
+     await this._ensureConfigDir();
+     // Update zram_devices count
+     config.zram_devices = config.devices.length;
+-    await fs.writeFile(this.configPath, JSON.stringify(config, null, 2), 'utf8');
++    await writeFileAtomic(this.configPath, JSON.stringify(config, null, 2), 'utf8');
+     return config;
+   }
+ 
+@@ -892,4 +893,9 @@ class ZramService {
+   }
+ }
+ 
++// One read-change-write of this file at a time
++serialize(ZramService.prototype, '/boot/config/zram.json', [
++  'updateConfig', 'addDevice', 'updateDevice', 'deleteDevice'
++]);
++
+ module.exports = new ZramService();
+diff --git a/src/utils/settings-file.js b/src/utils/settings-file.js
+new file mode 100644
+index 0000000..c502c4e
+--- /dev/null
++++ b/src/utils/settings-file.js
+@@ -0,0 +1,148 @@
++// Settings files are never written over themselves. fs.writeFile() empties a file and then fills it: a
++// reader in between gets nothing or half a list, and a power cut or a full disk leaves it that way.
++// Here the new text goes to a temporary file in the same folder, is synced, and is renamed over the old
++// one. This also works on FAT (/boot): rename replaces an existing file and a folder can be synced. FAT
++// has no journal though, so after a power cut it is less safe than ext4.
++const fs = require('fs');
++const fsp = require('fs').promises;
++const path = require('path');
++const crypto = require('crypto');
++const { AsyncLocalStorage } = require('async_hooks');
++
++// Filesystems that cannot do this at all say so with one of these
++const UNSUPPORTED = ['EPERM', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'EINVAL'];
++const ignoreUnsupported = error => { if (!UNSUPPORTED.includes(error.code)) throw error; };
++
++// The file a write to filePath would change: a symlink stays a symlink
++function targetOf(filePath) {
++  let target = filePath;
++  for (let hops = 0; hops < 40; hops++) {
++    let link;
++    try {
++      link = fs.readlinkSync(target);
++    } catch (error) {
++      if (error.code === 'EINVAL' || error.code === 'ENOENT') return target; // no link, or new
++      throw error;
++    }
++    target = path.resolve(fs.realpathSync(path.dirname(target)), link);
++  }
++  throw Object.assign(new Error(`ELOOP: too many symbolic links, open '${filePath}'`), { code: 'ELOOP' });
++}
++
++// Unique per write. The name is cut so that a long file name still fits in 255 bytes
++const tmpName = target => path.join(path.dirname(target),
++  `.${Buffer.from(path.basename(target)).subarray(0, 200).toString()}.${crypto.randomBytes(6).toString('hex')}.tmp`);
++
++const modeOf = options => (typeof options === 'object' && options && options.mode) || 0o666;
++const encodingOf = options => (typeof options === 'string' ? options : options && options.encoding) || 'utf8';
++
++function writeSync(filePath, data, options) {
++  const target = targetOf(filePath);
++  const old = fs.statSync(target, { throwIfNoEntry: false });
++  // A device or a folder: nothing to replace, fail or succeed as before
++  if (old && !old.isFile()) return fs.writeFileSync(target, data, options);
++
++  const tmp = tmpName(target);
++  // As writeFile: an existing file keeps its mode and owner, options.mode counts for a new one
++  const fd = fs.openSync(tmp, 'wx', old ? 0o600 : modeOf(options));
++  try {
++    try {
++      fs.writeFileSync(fd, data, encodingOf(options));
++      if (old) {
++        const now = fs.fstatSync(fd);
++        if (now.uid !== old.uid || now.gid !== old.gid) {
++          try { fs.fchownSync(fd, old.uid, old.gid); } catch (error) { ignoreUnsupported(error); }
++        }
++        if ((fs.fstatSync(fd).mode & 0o7777) !== (old.mode & 0o7777)) {
++          try { fs.fchmodSync(fd, old.mode & 0o7777); } catch (error) { ignoreUnsupported(error); }
++        }
++      }
++      fs.fsyncSync(fd);
++    } finally {
++      fs.closeSync(fd);
++    }
++    fs.renameSync(tmp, target);
++  } catch (error) {
++    fs.rmSync(tmp, { force: true });
++    throw error;
++  }
++  const dir = fs.openSync(path.dirname(target), 'r');
++  try { fs.fsyncSync(dir); } catch (error) { ignoreUnsupported(error); } finally { fs.closeSync(dir); }
++}
++
++// The same without blocking the event loop while the disk works
++async function write(filePath, data, options) {
++  const target = targetOf(filePath);
++  const old = await fsp.stat(target).catch(error => { if (error.code !== 'ENOENT') throw error; });
++  if (old && !old.isFile()) return fsp.writeFile(target, data, options);
++
++  const tmp = tmpName(target);
++  const file = await fsp.open(tmp, 'wx', old ? 0o600 : modeOf(options));
++  try {
++    try {
++      await file.writeFile(data, encodingOf(options));
++      if (old) {
++        const now = await file.stat();
++        if (now.uid !== old.uid || now.gid !== old.gid) await file.chown(old.uid, old.gid).catch(ignoreUnsupported);
++        if (((await file.stat()).mode & 0o7777) !== (old.mode & 0o7777)) {
++          await file.chmod(old.mode & 0o7777).catch(ignoreUnsupported);
++        }
++      }
++      await file.sync();
++    } finally {
++      await file.close();
++    }
++    await fsp.rename(tmp, target);
++  } catch (error) {
++    await fsp.rm(tmp, { force: true });
++    throw error;
++  }
++  const dir = await fsp.open(path.dirname(target), 'r');
++  try { await dir.sync().catch(ignoreUnsupported); } finally { await dir.close(); }
++}
++
++// One after the other per key, in the order of the calls
++const queues = new Map();
++function inTurn(key, fn) {
++  const run = (queues.get(key) || Promise.resolve()).then(fn);
++  const done = run.then(() => {}, () => {}).then(() => { if (queues.get(key) === done) queues.delete(key); });
++  queues.set(key, done);
++  return run;
++}
++
++// Writes of one file never overtake each other: the last call wins
++const writeFileAtomic = (filePath, data, options) =>
++  inTurn(`write:${path.resolve(filePath)}`, () => write(filePath, data, options));
++
++// cp over a settings file
++async function copyFileAtomic(source, destination) {
++  const { mode } = await fsp.stat(source);
++  await writeFileAtomic(destination, await fsp.readFile(source), { mode: mode & 0o777 });
++}
++
++// One read-change-write at a time, within this process. Reentrant: a locked method may call another
++// one with the same key. Work started inside and still running afterwards takes the lock anew.
++const held = new AsyncLocalStorage();
++function withLock(key, fn) {
++  const mine = held.getStore();
++  if (mine && mine.get(key)?.active) return fn();
++  return inTurn(`lock:${key}`, () => {
++    const token = { active: true };
++    return held.run(new Map(mine).set(key, token), async () => {
++      try { return await fn(); } finally { token.active = false; }
++    });
++  });
++}
++
++// Puts the named async methods of a class under one lock
++function serialize(prototype, key, names) {
++  for (const name of names) {
++    const method = prototype[name];
++    if (typeof method !== 'function') throw new Error(`serialize: no method ${name}`);
++    prototype[name] = function (...args) {
++      return withLock(key, () => method.apply(this, args));
++    };
++  }
++}
++
++module.exports = { writeFileAtomic, writeFileAtomicSync: writeSync, copyFileAtomic, withLock, serialize };
+diff --git a/src/websockets/docker.websocket.js b/src/websockets/docker.websocket.js
+index 17e9984..8e4e233 100755
+--- a/src/websockets/docker.websocket.js
++++ b/src/websockets/docker.websocket.js
+@@ -1,6 +1,7 @@
+ const { spawn } = require('child_process');
+ const EventEmitter = require('events');
+ const axios = require('axios');
++const { writeFileAtomic } = require('../utils/settings-file');
+ const fs = require('fs').promises;
+ const path = require('path');
+ const os = require('os');
+@@ -28,7 +29,7 @@ async function createDockerAuthConfig() {
+     const configDir = '/var/mos/docker-auth';
+     const configFile = path.join(configDir, 'config.json');
+     await fs.mkdir(configDir, { recursive: true });
+-    await fs.writeFile(configFile, JSON.stringify({ auths }));
++    await writeFileAtomic(configFile, JSON.stringify({ auths }));
+ 
+     return {
+       configDir,
+@@ -792,7 +793,7 @@ class DockerWebSocketManager extends EventEmitter {
+         // Template doesn't exist yet
+       }
+ 
+-      await fs.writeFile(filePath, JSON.stringify(template, null, 2), 'utf8');
++      await writeFileAtomic(filePath, JSON.stringify(template, null, 2), 'utf8');
+ 
+       const args = [fileName];
+       if (templateExists) {
+@@ -1093,7 +1094,7 @@ class DockerWebSocketManager extends EventEmitter {
+ 
+       // Save compose.yaml
+       const composePath = path.join(stackPath, 'compose.yaml');
+-      await fs.writeFile(composePath, yaml);
++      await writeFileAtomic(composePath, yaml);
+ 
+       this.sendUpdate(null, operationId, 'running', {
+         output: `Saved compose.yaml\n`,
+@@ -1103,7 +1104,7 @@ class DockerWebSocketManager extends EventEmitter {
+       // Save .env if provided
+       if (env) {
+         const envPath = path.join(stackPath, '.env');
+-        await fs.writeFile(envPath, env);
++        await writeFileAtomic(envPath, env);
+         this.sendUpdate(null, operationId, 'running', {
+           output: `Saved .env file\n`,
+           stream: 'stdout'
+@@ -1125,7 +1126,7 @@ class DockerWebSocketManager extends EventEmitter {
+       // Generate mos.override.yaml
+       const mosOverride = this.dockerComposeService._generateMosOverride(services, name, icon, noAutoupdate);
+       const mosOverridePath = path.join(stackPath, 'mos.override.yaml');
+-      await fs.writeFile(mosOverridePath, mosOverride);
++      await writeFileAtomic(mosOverridePath, mosOverride);
+ 
+       this.sendUpdate(null, operationId, 'running', {
+         output: `Generated mos.override.yaml\n`,
+@@ -1403,7 +1404,7 @@ class DockerWebSocketManager extends EventEmitter {
+       );
+ 
+       // Update compose.yaml
+-      await fs.writeFile(composePath, yaml);
++      await writeFileAtomic(composePath, yaml);
+ 
+       this.sendUpdate(null, operationId, 'running', {
+         output: `Updated compose.yaml\n`,
+@@ -1413,7 +1414,7 @@ class DockerWebSocketManager extends EventEmitter {
+       // Update .env
+       const envPath = path.join(stackPath, '.env');
+       if (env) {
+-        await fs.writeFile(envPath, env);
++        await writeFileAtomic(envPath, env);
+         this.sendUpdate(null, operationId, 'running', {
+           output: `Updated .env file\n`,
+           stream: 'stdout'
+@@ -1455,7 +1456,7 @@ class DockerWebSocketManager extends EventEmitter {
+       }
+       const mosOverride = this.dockerComposeService._generateMosOverride(services, name, icon, effectiveNoAutoupdate);
+       const mosOverridePath = path.join(stackPath, 'mos.override.yaml');
+-      await fs.writeFile(mosOverridePath, mosOverride);
++      await writeFileAtomic(mosOverridePath, mosOverride);
+ 
+       // Update icon if provided
+       let iconPath = null;

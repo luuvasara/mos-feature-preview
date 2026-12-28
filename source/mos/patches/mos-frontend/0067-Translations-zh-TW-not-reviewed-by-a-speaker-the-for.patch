@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 13:11:36 +0200
+Subject: [PATCH] Translations (zh-TW, not reviewed by a speaker): the form and
+ apply bar strings
+
+---
+ src/locales/zh-TW.json | 63 +++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 62 insertions(+), 1 deletion(-)
+
+diff --git a/src/locales/zh-TW.json b/src/locales/zh-TW.json
+index 654593a..f50a02e 100644
+--- a/src/locales/zh-TW.json
++++ b/src/locales/zh-TW.json
+@@ -1948,5 +1948,66 @@
+   "or add more repositories to expand your selection": "或新增更多儲存庫，以增加可選項目",
+   "manage repositories": "管理儲存庫",
+   "spaces in the container name are removed automatically": "容器名稱中的空格會被自動移除",
+-  "items selected": "項已選擇"
++  "items selected": "項已選擇",
++  "form": {
++    "back": "返回",
++    "sections": "區段",
++    "changed": "已變更",
++    "apply": "套用",
++    "discard": "捨棄變更",
++    "apply_region": "尚未套用的變更",
++    "one_change": "1 項變更尚未套用：",
++    "changes": "{count} 項變更尚未套用：",
++    "leave_title": "不套用就離開？",
++    "stay": "留在此頁",
++    "leave": "離開並捨棄變更",
++    "ntp_servers": "NTP 伺服器",
++    "preset_kernel": "手動更新中的核心",
++    "auto_kernel": "自動更新中的核心",
++    "intro": {
++      "system": "此伺服器的名稱、鍵盤與時鐘，以及重新啟動後保留的內容。",
++      "webui": "存取這些頁面的方式：加密、連接埠以及使用哪些網路連線。",
++      "time": "伺服器時鐘，手動設定或由時間伺服器 (NTP) 同步。",
++      "updates": "檢查新版本，以及你啟動的更新包含哪些內容。",
++      "auto": "依排程自動安裝更新，無需你操作。",
++      "swap": "儲存池上的一個檔案，記憶體用滿時接替使用。",
++      "logs": "紀錄保存在記憶體中，重新啟動後遺失。",
++      "display": "連接在伺服器上的螢幕。",
++      "sounds": "伺服器蜂鳴器發出的提示音。",
++      "binfmt": "執行為其他處理器建置的程式。",
++      "proxy": "適用於只能透過 Proxy 連上網際網路的網路。否則請留空。",
++      "checks": "何時檢查磁碟，以及多久通知你一次。"
++    },
++    "effect": {
++      "webui": "將重新啟動網頁伺服器：此頁面可能暫時無法存取，或移到新位址。",
++      "certificates": "產生新憑證：瀏覽器會再次詢問是否信任。",
++      "ntp": "將重新啟動或停止時間服務。",
++      "logs": "調整記憶體中紀錄資料夾的大小。",
++      "swap": "重新設定交換檔案。",
++      "binfmt_off": "關閉 binfmt 在重新啟動後生效。",
++      "smart": "磁碟監控程式 (smartd) 重新讀取設定。",
++      "docker": "儲存會停止並重新啟動 Docker：執行中的容器會被中斷。",
++      "lxc": "將重新啟動 LXC 服務：執行中的容器會停止。",
++      "vm": "將重新啟動虛擬機器服務：執行中的虛擬機器會受影響。",
++      "hub": "重寫更新排程 (cron)。",
++      "rsync": "如果 rsync 服務正在執行，將重新啟動它。",
++      "network": "啟動、停止或重新啟動你變更的服務；經由它們的連線會中斷。",
++      "nut": "將重新啟動 UPS 服務 (NUT)：短時間內不監控 UPS。",
++      "interfaces": "套用時會重新啟動網路。你需要在短時間內確認，否則恢復原本的設定。"
++    },
++    "checks": "檢查與通知",
++    "add_network": "新增網路",
++    "refresh_log": "重新讀取",
++    "general": "通用",
++    "add_provider": "新增供應商",
++    "add_cron": "新增排程工作",
++    "add_user": "新增使用者",
++    "add_zram": "新增 ZRAM 裝置",
++    "add_driver": "安裝驅動程式",
++    "add_initiator": "新增目標",
++    "add_target": "新增目標",
++    "edit_view": "編輯檢視",
++    "create_sensor": "建立感測器",
++    "security": "安全"
++  }
+ }

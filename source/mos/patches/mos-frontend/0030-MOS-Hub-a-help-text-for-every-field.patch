@@ -1,0 +1,122 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:37:04 +0200
+Subject: [PATCH] MOS Hub: a help text for every field
+
+The repository field says that its keeper decides what gets installed. Icon buttons have a name.
+---
+ src/locales/en.json  |  5 ++++
+ src/views/mosHub.vue | 61 ++++++++++++++++++++++++--------------------
+ 2 files changed, 39 insertions(+), 27 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index c740b24..ac308f3 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -267,6 +267,11 @@
+       "domain": "The Windows domain or workgroup of the account. Leave empty at home.",
+       "version": "The SMB protocol version. 3.0 is the default and right for current servers. 1.0 and 2.0 are for old devices; 1.0 has no protection against tampering.",
+       "automount": "Connects this share when MOS starts. Off: you mount it here when you need it."
++    },
++    "hub": {
++      "search": "Looks for this text in the name, maintainer and description of the hub's templates. Press Enter to search.",
++      "repository": "The web address of a git repository with templates. Whoever keeps it decides what your server installs from it: add only those you trust.",
++      "release": "The version of the plugin to install, from the releases of its repository. The newest is chosen to start with."
+     }
+   },
+   "mos slogan": "Your private NAS",
+diff --git a/src/views/mosHub.vue b/src/views/mosHub.vue
+index d35de98..a4f745a 100644
+--- a/src/views/mosHub.vue
++++ b/src/views/mosHub.vue
+@@ -10,22 +10,24 @@
+       <v-container fluid class="pa-0">
+         <v-card fluid style="margin-bottom: 80px" class="pa-0">
+           <v-card-text class="pa-0">
+-            <v-text-field
+-              v-model="searchOnlineTemplate"
+-              :label="$t('search templates')"
+-              clearable
+-              append-inner-icon="mdi-magnify"
+-              outlined
+-              density="comfortable"
+-              hide-details
+-              class="ma-4"
+-              @click:append-inner="getMosHub(searchOnlineTemplate)"
+-              @click:clear="
+-                searchOnlineTemplate = '';
+-                getMosHub(searchOnlineTemplate);
+-              "
+-              @keyup.enter="getMosHub(searchOnlineTemplate)"
+-            ></v-text-field>
++            <helpTip :text="$t('pageHelp.hub.search')">
++              <v-text-field
++                v-model="searchOnlineTemplate"
++                :label="$t('search templates')"
++                clearable
++                append-inner-icon="mdi-magnify"
++                outlined
++                density="comfortable"
++                hide-details
++                class="ma-4"
++                @click:append-inner="getMosHub(searchOnlineTemplate)"
++                @click:clear="
++                  searchOnlineTemplate = '';
++                  getMosHub(searchOnlineTemplate);
++                "
++                @keyup.enter="getMosHub(searchOnlineTemplate)"
++              ></v-text-field>
++            </helpTip>
+             <v-menu offset-y>
+               <template #activator="{ props }">
+                 <v-btn v-bind="props" color="secondary" density="comfortable" variant="outlined" class="ma-2 ml-4" style="min-width: 150px">
+@@ -302,18 +304,20 @@
+       <v-card-text class="py-0" style="max-height: 60vh; overflow-y: auto">
+         <v-row class="pa-0 pt-2 pb-4">
+           <v-col cols="12" v-for="(repo, index) in mosHubRepositoriesDialog.repositories" :key="index" class="d-flex align-center pa-0 gap-2">
+-            <v-text-field
+-              v-model="mosHubRepositoriesDialog.repositories[index]"
+-              :label="$t('repository') + ' ' + (index + 1)"
+-              outlined
+-              density="comfortable"
+-              class="flex-grow-1"
+-              hide-details="auto"
+-            ></v-text-field>
+-            <v-btn color="red" size="small" density="comfortable" variant="plain" icon @click="mosHubRepositoriesDialog.repositories.splice(index, 1)">
++            <helpTip class="flex-grow-1" :text="$t('pageHelp.hub.repository')">
++              <v-text-field
++                v-model="mosHubRepositoriesDialog.repositories[index]"
++                :label="$t('repository') + ' ' + (index + 1)"
++                outlined
++                density="comfortable"
++                class="flex-grow-1"
++                hide-details="auto"
++              ></v-text-field>
++            </helpTip>
++            <v-btn color="red" size="small" density="comfortable" variant="plain" icon @click="mosHubRepositoriesDialog.repositories.splice(index, 1)" :aria-label="$t('remove')" :title="$t('remove')">
+               <v-icon size="18">mdi-delete</v-icon>
+             </v-btn>
+-            <v-btn color="green" size="small" density="comfortable" variant="plain" icon @click="mosHubRepositoriesDialog.repositories.splice(index + 1, 0, '')">
++            <v-btn color="green" size="small" density="comfortable" variant="plain" icon @click="mosHubRepositoriesDialog.repositories.splice(index + 1, 0, '')" :aria-label="$t('add')" :title="$t('add')">
+               <v-icon size="18">mdi-plus</v-icon>
+             </v-btn>
+           </v-col>
+@@ -385,7 +389,9 @@
+                 </v-list-item-title>
+               </v-list-item>
+               <v-list-item v-if="installDialog.tpl?.type === 'plugin'">
+-                <v-select v-model="installDialog.release" :items="releasesItems" density="compact" :loading="releasesLoading" label="Release" class="mt-2" clearable></v-select>
++                <helpTip :text="$t('pageHelp.hub.release')">
++                  <v-select v-model="installDialog.release" :items="releasesItems" density="compact" :loading="releasesLoading" label="Release" class="mt-2" clearable></v-select>
++                </helpTip>
+               </v-list-item>
+               <v-list-item v-if="installDialog.tpl?.readme_url" :href="installDialog.tpl?.readme_url" target="_blank" rel="noopener noreferrer" class="text-truncate" style="text-transform: none">
+                 <template #prepend>
+@@ -502,6 +508,7 @@ import { onMounted, ref, reactive, nextTick, inject, computed } from 'vue';
+ import { useI18n } from 'vue-i18n';
+ import { useApi } from '@/composables/useApi';
+ import { useRouter } from 'vue-router';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const $router = useRouter();
+ const props = defineProps({

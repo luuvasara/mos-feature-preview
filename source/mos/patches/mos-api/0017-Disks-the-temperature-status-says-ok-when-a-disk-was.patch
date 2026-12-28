@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:26:46 +0200
+Subject: [PATCH] Disks: the temperature status says ok when a disk was read
+ and is below its limits
+
+null stays for no reading and standby, so that the two can be told apart.
+---
+ src/routes/pools.routes.js    | 4 ++--
+ src/services/smart.service.js | 4 ++--
+ 2 files changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/src/routes/pools.routes.js b/src/routes/pools.routes.js
+index f580859..2019901 100755
+--- a/src/routes/pools.routes.js
++++ b/src/routes/pools.routes.js
+@@ -93,8 +93,8 @@ router.use('/vpools', require('./vpools.routes'));
+  *               temperatureStatus:
+  *                 type: string
+  *                 nullable: true
+- *                 enum: [null, warning, critical]
+- *                 description: Temperature threshold status (null=no data/OK, warning=warning threshold exceeded, critical=critical threshold exceeded)
++ *                 enum: [null, ok, warning, critical]
++ *                 description: Temperature threshold status (null=no reading, ok=below the limits, warning=warning threshold exceeded, critical=critical threshold exceeded)
+  *         parity_devices:
+  *           type: array
+  *           description: Parity devices in the pool
+diff --git a/src/services/smart.service.js b/src/services/smart.service.js
+index 237bdd1..5f8e96f 100755
+--- a/src/services/smart.service.js
++++ b/src/services/smart.service.js
+@@ -1599,7 +1599,7 @@ class SmartService {
+    * Get temperature status for a disk by serial number (for external use, e.g. pools)
+    * @param {string} serial - Disk serial number
+    * @param {string} [powerStatus] - Current disk power status, "standby" returns null since cached temperature is stale
+-   * @returns {null|"warning"|"critical"} null if no temp data, "warning" or "critical" if thresholds exceeded
++   * @returns {null|"ok"|"warning"|"critical"} null if there is no reading (no data, or standby), "ok" below the limits
+    */
+   getDiskTemperatureStatus(serial, powerStatus) {
+     if (!serial || !this.config) return null;
+@@ -1611,7 +1611,7 @@ class SmartService {
+     const temp = state.temperatureCurrent;
+     if (diskConf.temperatureCritical && temp >= diskConf.temperatureCritical) return 'critical';
+     if (diskConf.temperatureWarning && temp >= diskConf.temperatureWarning) return 'warning';
+-    return null;
++    return 'ok';
+   }
+ 
+   /**

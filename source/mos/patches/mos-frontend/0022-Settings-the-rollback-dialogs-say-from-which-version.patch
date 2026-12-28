@@ -1,0 +1,385 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:14:57 +0200
+Subject: [PATCH] Settings: the rollback dialogs say from which version to
+ which
+
+"Rollback Kernel" only asked whether to go back to the previous version.
+It now names the running kernel and the stored one, says what happens and
+why one would do it, and offers no OK when nothing is stored. A "Rollback
+MOS" entry does the same for MOS, with the choice to keep the kernel.
+Needs GET /mos/rollback of mos-api.
+---
+ src/components/rollbackDialog.vue | 222 ++++++++++++++++++++++++++++++
+ src/locales/en.json               |  39 +++++-
+ src/views/mosSettings.vue         |  52 ++-----
+ 3 files changed, 274 insertions(+), 39 deletions(-)
+ create mode 100644 src/components/rollbackDialog.vue
+
+diff --git a/src/components/rollbackDialog.vue b/src/components/rollbackDialog.vue
+new file mode 100644
+index 0000000..99f5c1e
+--- /dev/null
++++ b/src/components/rollbackDialog.vue
+@@ -0,0 +1,222 @@
++<template>
++  <v-dialog :model-value="modelValue" max-width="600" @update:model-value="close">
++    <v-card prepend-icon="mdi-undo" :title="isOs ? t('rollback mos') : t('rollback kernel')" class="pa-0">
++      <v-card-text style="max-height: 65vh; overflow-y: auto">
++        <v-progress-linear v-if="loading" indeterminate />
++        <v-alert v-else-if="error" type="error" variant="tonal">{{ t('rollback facts could not be read') }} {{ error }}</v-alert>
++        <template v-else-if="target">
++          <v-alert v-if="!target.available" type="info" variant="tonal" class="mb-3">{{ reason }}</v-alert>
++
++          <dl class="rollback-facts mb-4">
++            <template v-if="isOs">
++              <dt>{{ t('mos now') }}</dt>
++              <dd>
++                {{ mosName(now) }}, {{ t('kernel {version}', { version: now.kernel }) }}
++                <helpTip v-if="tell" :text="t('mos build explained')" />
++              </dd>
++            </template>
++            <template v-else>
++              <dt>{{ t('kernel now') }}</dt>
++              <dd>{{ now.kernel }}</dd>
++            </template>
++            <template v-if="now.installed_kernel && now.installed_kernel !== now.kernel">
++              <dt>{{ t('kernel on the boot device') }}</dt>
++              <dd>{{ t('{version}, starts at the next restart', { version: now.installed_kernel }) }}</dd>
++            </template>
++            <template v-if="now.pending.length">
++              <dt>{{ t('waiting for a restart') }}</dt>
++              <dd>{{ now.pending.join(', ') }}</dd>
++            </template>
++            <template v-if="target.available">
++              <dt>{{ t('goes back to') }}</dt>
++              <dd class="font-weight-bold">
++                <template v-if="isOs">MOS {{ mosName(target) }}, {{ t('kernel {version}', { version: kernelThen }) }}</template>
++                <template v-else>{{ kernelName(target) }}</template>
++              </dd>
++              <template v-if="target.replaced_at">
++                <dt>{{ t('replaced on') }}</dt>
++                <dd>{{ date(target.replaced_at) }}</dd>
++              </template>
++            </template>
++          </dl>
++
++          <template v-if="target.available">
++            <v-alert v-if="isOs && target.imported_array" type="warning" variant="tonal" class="mb-3">
++              <p>{{ t('the stored mos cannot mount the imported array', { array: target.imported_array.name }) }}</p>
++              <p v-if="target.imported_array.pools.length" class="mt-2">
++                {{ t('it also leaves pools unmounted', { array: target.imported_array.name, pools: target.imported_array.pools.join(', ') }) }}
++              </p>
++              <p class="mt-2">{{ t('the files stay, upgrading again mounts them') }}</p>
++            </v-alert>
++            <v-switch
++              v-if="isOs && target.kernel"
++              v-model="withKernel"
++              :disabled="!target.kernel.drivers"
++              :label="t('roll back the kernel too')"
++              color="green"
++              density="compact"
++              inset
++              hide-details
++              class="mb-2"
++            />
++            <p v-for="line in lines" :key="line" class="mb-3">{{ line }}</p>
++          </template>
++        </template>
++      </v-card-text>
++      <v-divider />
++      <v-card-actions>
++        <v-btn color="onPrimary" :text="target?.available ? t('cancel') : t('close')" @click="close"></v-btn>
++        <v-btn v-if="target?.available" color="red" :text="t('ok')" @click="rollback"></v-btn>
++      </v-card-actions>
++    </v-card>
++  </v-dialog>
++</template>
++
++<script setup>
++// The confirmation of "rollback kernel" and "rollback MOS": from which version to which, as GET /mos/rollback reads it.
++import { computed, ref, watch } from 'vue';
++import { useI18n } from 'vue-i18n';
++import helpTip from '@/components/helpTip.vue';
++import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
++import { useOverlay } from '@/composables/useOverlay';
++
++const props = defineProps({
++  modelValue: Boolean,
++  type: { type: String, default: 'kernel' }, // 'kernel' or 'os'
++});
++const emit = defineEmits(['update:modelValue']);
++const { t } = useI18n();
++const { overlay } = useOverlay();
++
++const facts = ref(null);
++const loading = ref(false);
++const error = ref('');
++const withKernel = ref(true);
++
++const isOs = computed(() => props.type === 'os');
++const now = computed(() => facts.value?.current);
++const target = computed(() => facts.value?.[props.type]);
++
++const headers = () => ({ Authorization: 'Bearer ' + localStorage.getItem('authToken') });
++const date = (value) => new Date(value).toLocaleString();
++const kernelName = (image) => image.version || t('version not known (kernel file of {date})', { date: date(image.date) });
++
++// The version alone does not tell two builds of one release apart: then the build is shown, and the name of
++// an image that is not MOS's own.
++const tell = computed(() => {
++  const stored = isOs.value && target.value?.available ? target.value : null;
++  if (!stored) return false;
++  return !!(now.value.name || stored.name) || (stored.version === now.value.version && stored.build !== now.value.build);
++});
++const mosName = (mos) => {
++  const version = mos.version || t('version not known');
++  if (!tell.value) return version;
++  return [version, mos.name, mos.build && t('build {build}', { build: mos.build })].filter(Boolean).join(', ');
++};
++
++const reason = computed(() => {
++  if (target.value.reason === 'incomplete') return t('rollback reason incomplete');
++  if (target.value.reason === 'with_mos') return t('rollback reason with mos');
++  return isOs.value ? t('rollback reason no mos') : t('rollback reason no kernel');
++});
++
++const kernelThen = computed(() => (target.value.kernel && withKernel.value ? kernelName(target.value.kernel) : now.value.installed_kernel || now.value.kernel));
++
++const lines = computed(() => {
++  // what is removed is what lies on the boot device, which after an update without restart is not what runs
++  const kernel = now.value.installed_kernel || now.value.kernel;
++  const stored = target.value;
++  if (!isOs.value) {
++    return [
++      t('the kernel rollback takes effect at the next restart'),
++      t('kernel {version} is removed from the boot device', { version: kernel }),
++      t('add-on drivers are per kernel', { version: kernel }),
++      t('why roll back the kernel'),
++    ];
++  }
++  const release = stored.version || t('version not known');
++  const recommended = stored.recommended_kernel || t('version not known');
++  // "Update system" offers MOS's releases only, so it cannot bring a named image back
++  const removed = now.value.name ? 'mos {version} is removed, it is not a release' : 'mos {version} is removed from the boot device';
++  const out = [t('the mos rollback takes effect at the next restart'), t(removed, { version: mosName(now.value) })];
++  if (!stored.kernel) {
++    out.push(t('the last mos update kept the kernel', { kernel, release, recommended }));
++  } else if (!withKernel.value) {
++    out.push(t('mos without its kernel', { kernel, release, recommended, stored: kernelName(stored.kernel) }));
++    if (!stored.kernel.drivers) out.push(t('stored kernel without drivers'));
++  }
++  if (stored.drops_kernel_rollback) out.push(t('the kernel rollback is lost too'));
++  out.push(t('why roll back mos'));
++  return out;
++});
++
++watch(
++  () => props.modelValue,
++  async (open) => {
++    if (!open) return;
++    facts.value = null;
++    error.value = '';
++    loading.value = true;
++    try {
++      const res = await fetch('/api/v1/mos/rollback', { headers: headers() });
++      const data = await res.json();
++      if (!res.ok) throw new Error(data.error || t('unknown error'));
++      facts.value = data;
++      withKernel.value = data.os.kernel?.drivers !== false;
++    } catch (e) {
++      error.value = e.message;
++    } finally {
++      loading.value = false;
++    }
++  },
++  { immediate: true },
++);
++
++const close = () => emit('update:modelValue', false);
++
++const rollback = async () => {
++  const failed = isOs.value ? t('mos rollback could not be initiated') : t('kernel rollback could not be initiated');
++  try {
++    overlay.value = true;
++    const res = await fetch(isOs.value ? '/api/v1/mos/rollbackos' : '/api/v1/mos/rollbackkernel', {
++      method: 'POST',
++      headers: { ...headers(), 'Content-Type': 'application/json' },
++      body: JSON.stringify(isOs.value ? { kernel_rollback: withKernel.value } : {}),
++    });
++    if (!res.ok) {
++      const data = await res.json();
++      throw new Error(data.error || t('unknown error'));
++    }
++    showSnackbarSuccess(isOs.value ? t('mos rollback done, restart to use it') : t('kernel rollback done, restart to use it'));
++    close();
++  } catch (e) {
++    showSnackbarError(failed, e.message);
++  } finally {
++    overlay.value = false;
++  }
++};
++</script>
++
++<style scoped>
++.rollback-facts {
++  display: grid;
++  grid-template-columns: max-content minmax(0, 1fr);
++  gap: 4px 16px;
++}
++.rollback-facts dt {
++  opacity: 0.7;
++}
++.rollback-facts dd {
++  margin: 0;
++  overflow-wrap: anywhere;
++}
++@media (max-width: 500px) {
++  .rollback-facts {
++    grid-template-columns: minmax(0, 1fr);
++    gap: 0;
++  }
++  .rollback-facts dd {
++    margin-bottom: 8px;
++  }
++}
++</style>
+diff --git a/src/locales/en.json b/src/locales/en.json
+index f063f87..aa08be9 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -2301,5 +2301,42 @@
+       "kernel_release": "The Linux kernel to install; it takes effect after a restart. recommended is the one this MOS version was tested with; others can be unstable.",
+       "support_code": "The code you got after donating. It only unlocks a supporter banner; MOS works fully without it."
+     }
+-  }
++  },
++  "rollback mos": "Rollback MOS",
++  "rollback facts could not be read": "It could not be read what a rollback would go back to, so none is offered.",
++  "mos now": "MOS now",
++  "kernel now": "Kernel now",
++  "kernel {version}": "kernel {version}",
++  "kernel on the boot device": "On the boot device",
++  "{version}, starts at the next restart": "{version}, starts at the next restart",
++  "waiting for a restart": "Waiting for a restart",
++  "goes back to": "Goes back to",
++  "replaced on": "Replaced on",
++  "version not known": "version not known",
++  "version not known (kernel file of {date})": "version not known (kernel file of {date})",
++  "roll back the kernel too": "Roll back the kernel too",
++  "rollback reason no kernel": "There is no previous kernel to go back to. One is kept on the boot device when the kernel is changed with \"Update kernel\".",
++  "rollback reason no mos": "There is no previous MOS version to go back to. One is kept on the boot device when MOS is changed with \"Update system\".",
++  "rollback reason with mos": "No kernel is kept for this. The kernel replaced by the last MOS update is kept with that MOS version: use \"Rollback MOS\" with the kernel to get it.",
++  "rollback reason incomplete": "The stored kernel has no drivers file next to it, so it would start without its drivers. Download a kernel with \"Update kernel\" instead.",
++  "the kernel rollback takes effect at the next restart": "Takes effect at the next restart. The drivers and microcode of that kernel go back with it.",
++  "kernel {version} is removed from the boot device": "Kernel {version} is removed from the boot device. To come forward again, download it with \"Update kernel\" (needs internet).",
++  "add-on drivers are per kernel": "Add-on drivers are installed per kernel version: one installed only for {version} is not loaded after the rollback.",
++  "why roll back the kernel": "Reason to do this: something stopped working with a new kernel, for example a network card or disk controller is no longer found.",
++  "the mos rollback takes effect at the next restart": "Takes effect at the next restart. Settings on the boot device are not rolled back.",
++  "mos {version} is removed from the boot device": "MOS {version} is removed from the boot device. To come forward again, pick it with \"Update system\" (needs internet).",
++  "the stored mos cannot mount the imported array": "The MOS it goes back to cannot mount {array}, an array taken over from another system: it looks for the disks under names they do not have.",
++  "it also leaves pools unmounted": "It then also mounts none of these pools, listed after {array}: {pools}. Its start script stops at the parity disk it does not find.",
++  "the files stay, upgrading again mounts them": "The files on all of them stay as they are. Upgrading to this image again mounts them.",
++  "mos {version} is removed, it is not a release": "MOS {version} is removed from the boot device. It is not one of MOS's releases, so \"Update system\" does not bring it back: run the upgrade.sh of this build again.",
++  "build {build}": "build {build}",
++  "mos build explained": "The version alone does not tell these apart. The build says when MOS was built, for example 20261001-1200. An image that MOS did not release also has a name.",
++  "the last mos update kept the kernel": "The last MOS update did not change the kernel, so kernel {kernel} stays. MOS {release} was released with kernel {recommended}.",
++  "mos without its kernel": "Without the kernel, MOS {release} runs with kernel {kernel} although it was released with {recommended}. Drivers stay with kernel {kernel}, so hardware support does not change, but a kernel other than the recommended one can be unstable. The stored kernel {stored} is deleted.",
++  "stored kernel without drivers": "The stored kernel has no drivers file next to it, so it cannot be rolled back.",
++  "the kernel rollback is lost too": "The kernel kept for \"Rollback kernel\" is deleted as well.",
++  "why roll back mos": "Reason to do this: something that worked before the update no longer does, for example a service does not start.",
++  "mos rollback could not be initiated": "MOS Rollback could not be initiated",
++  "mos rollback done, restart to use it": "MOS rolled back. Restart to use it.",
++  "kernel rollback done, restart to use it": "Kernel rolled back. Restart to use it."
+ }
+diff --git a/src/views/mosSettings.vue b/src/views/mosSettings.vue
+index 6cfc176..14cf29e 100644
+--- a/src/views/mosSettings.vue
++++ b/src/views/mosSettings.vue
+@@ -38,6 +38,15 @@
+                       <v-icon size="small" color="medium-emphasis">mdi-chevron-right</v-icon>
+                     </template>
+                   </v-list-item>
++                  <v-list-item rounded="lg" @click="rollbackOsDialog = true" color="primary">
++                    <template v-slot:prepend>
++                      <v-icon icon="mdi-package-down" class="mr-3"></v-icon>
++                    </template>
++                    <v-list-item-title class="font-weight-medium">{{ $t('rollback mos') }}</v-list-item-title>
++                    <template v-slot:append>
++                      <v-icon size="small" color="medium-emphasis">mdi-chevron-right</v-icon>
++                    </template>
++                  </v-list-item>
+                   <v-list-item rounded="lg" @click="rollbackKernelDialog = true" color="primary">
+                     <template v-slot:prepend>
+                       <v-icon icon="mdi-undo" class="mr-3"></v-icon>
+@@ -503,19 +512,9 @@
+     </v-card>
+   </v-dialog>
+ 
+-  <!-- Rollback Kernel Dialog -->
+-  <v-dialog v-model="rollbackKernelDialog" max-width="600">
+-    <v-card max-width="600" prepend-icon="mdi-undo" :title="t('rollback kernel')" class="pa-0">
+-      <v-card-text>
+-        <p class="mb-4">{{ t('are you sure you want to rollback to the previous kernel version?') }}</p>
+-      </v-card-text>
+-      <v-divider />
+-      <v-card-actions>
+-        <v-btn color="onPrimary" :text="t('cancel')" @click="rollbackKernelDialog = false"></v-btn>
+-        <v-btn color="red" :text="t('ok')" @click="rollbackKernel()"></v-btn>
+-      </v-card-actions>
+-    </v-card>
+-  </v-dialog>
++  <!-- Rollback dialogs -->
++  <rollback-dialog v-model="rollbackKernelDialog" type="kernel" />
++  <rollback-dialog v-model="rollbackOsDialog" type="os" />
+ 
+   <!-- Thanks Dialog -->
+   <v-dialog v-model="thanksDialog" max-width="500">
+@@ -781,6 +780,7 @@ import { useOverlay } from '@/composables/useOverlay';
+ import { useServerInfo } from '@/composables/useServerInfo';
+ import { useHelp } from '@/composables/useHelp';
+ import helpTip from '@/components/helpTip.vue';
++import RollbackDialog from '@/components/rollbackDialog.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const mosReleases = ref({});
+@@ -798,6 +798,7 @@ const supportDialog = reactive({
+   supportCode: '',
+ });
+ const rollbackKernelDialog = ref(false);
++const rollbackOsDialog = ref(false);
+ const rebootDialog = ref(false);
+ const shutdownDialog = ref(false);
+ const showSpecialActions = ref(0);
+@@ -950,31 +951,6 @@ const updateKernel = async (kernelVersion) => {
+   }
+ };
+ 
+-const rollbackKernel = async () => {
+-  try {
+-    overlay.value = true;
+-    const res = await fetch('/api/v1/mos/rollbackkernel', {
+-      method: 'POST',
+-      headers: {
+-        Authorization: 'Bearer ' + localStorage.getItem('authToken'),
+-      },
+-    });
+-
+-    if (!res.ok) {
+-      const error = await res.json();
+-      throw new Error(`${t('kernel rollback could not be initiated')}|$| ${error.error || t('unknown error')}`);
+-    }
+-
+-    showSnackbarSuccess(t('kernel rollback initiated successfully'));
+-    rollbackKernelDialog.value = false;
+-  } catch (e) {
+-    const [userMessage, apiErrorMessage] = e.message.split('|$|');
+-    showSnackbarError(userMessage, apiErrorMessage);
+-  } finally {
+-    overlay.value = false;
+-  }
+-};
+-
+ const rebootOS = async () => {
+   try {
+     overlay.value = true;

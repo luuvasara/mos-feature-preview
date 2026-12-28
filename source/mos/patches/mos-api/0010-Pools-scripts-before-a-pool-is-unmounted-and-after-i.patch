@@ -1,0 +1,120 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 01:18:19 +0200
+Subject: [PATCH] Pools: scripts before a pool is unmounted and after it is
+ mounted
+
+/boot/optional/scripts/pool-unmount.sh and pool-mounted.sh, with the name of the
+pool. mos-start has such scripts for the start only, so what a plugin or the user
+mounts on top of a pool keeps it busy, and an unmount stops half way. A failing
+pool-unmount.sh refuses the unmount before anything is unmounted. pool-mounted.sh
+runs also when a new NonRAID disk is cleared, formatted and joined to the pool.
+---
+ src/services/pools.service.js | 50 ++++++++++++++++++++++++++++++++++-
+ 1 file changed, 49 insertions(+), 1 deletion(-)
+
+diff --git a/src/services/pools.service.js b/src/services/pools.service.js
+index 5e76e17..0440c04 100755
+--- a/src/services/pools.service.js
++++ b/src/services/pools.service.js
+@@ -5337,6 +5337,44 @@ class PoolsService {
+     }
+   }
+ 
++  /**
++   * Run a script of the user or a plugin around the mount of a pool or of a disk added to it, like the start scripts of mos-start
++   * @param {string} name - pool-mounted.sh or pool-unmount.sh in /boot/optional/scripts
++   * @param {Object} pool - Pool, the script gets its name
++   * @returns {Promise<boolean>} - false if there is no such script
++   * @private
++   */
++  async _runPoolScript(name, pool) {
++    const script = `/boot/optional/scripts/${name}`;
++    if (!await fs.access(script).then(() => true, () => false)) return false;
++    try {
++      await execFilePromise('bash', [script, pool.name], { timeout: 120000 });
++    } catch (error) {
++      throw new Error((error.stderr || error.message).trim());
++    }
++    return true;
++  }
++
++  // The pool is mounted either way, so a script that fails is only reported
++  async _runPoolMountedScript(pool) {
++    await this._runPoolScript('pool-mounted.sh', pool).catch(error => {
++      console.warn(`pool-mounted.sh failed for ${pool.name}: ${error.message}`);
++      sendNotification('pools', `The script after mounting pool ${pool.name} failed: ${error.message}`, 'warning')
++        .catch(err => console.warn(`Failed to send notification: ${err.message}`));
++    });
++  }
++
++  // Whatever the script stands for can still use the pool, so a failure stops the unmount before it begins
++  async _runPoolUnmountScript(pool, force) {
++    try {
++      return await this._runPoolScript('pool-unmount.sh', pool);
++    } catch (error) {
++      if (!force) throw error;
++      console.warn(`pool-unmount.sh failed for ${pool.name}, unmounting anyway: ${error.message}`);
++      return true;
++    }
++  }
++
+   /**
+    * Mount a pool by ID
+    * @param {string} poolId - Pool ID
+@@ -5473,6 +5511,8 @@ class PoolsService {
+       // Clear any previous offline alerts for devices in this pool (disk came back)
+       PoolsService._udevAlertedDevices.clear();
+ 
++      await this._runPoolMountedScript(pool);
++
+       return result;
+     } catch (error) {
+       throw new Error(`Error mounting pool: ${error.message}`);
+@@ -5717,9 +5757,11 @@ class PoolsService {
+    * Unmount a pool by ID
+    */
+   async unmountPoolById(poolId, options = {}) {
++    let pool = null;
++    let scriptRan = false;
+     try {
+       const pools = await this._readPools();
+-      const pool = pools.find(p => p.id === poolId);
++      pool = pools.find(p => p.id === poolId);
+ 
+       if (!pool) {
+         throw new Error(`Pool with ID "${poolId}" not found`);
+@@ -5740,6 +5782,8 @@ class PoolsService {
+         }
+       }
+ 
++      scriptRan = await this._runPoolUnmountScript(pool, options.force);
++
+       let result;
+ 
+       // For single device pools
+@@ -5781,6 +5825,7 @@ class PoolsService {
+         ...(result || {})
+       };
+     } catch (error) {
++      if (scriptRan) await this._runPoolMountedScript(pool);
+       throw new Error(`Error unmounting pool: ${error.message}`);
+     }
+   }
+@@ -5814,6 +5859,8 @@ class PoolsService {
+         }
+       }
+ 
++      await this._runPoolUnmountScript(pool, options.force);
++
+       // Perform pool-type-specific unmounting
+       await this._performCompletePoolUnmount(pool, options);
+ 
+@@ -10412,6 +10459,7 @@ class PoolsService {
+         await execPromise(`setfattr -n user.mergerfs.branches -v "+>${diskMountPoint}" ${mountPoint}/.mergerfs`);
+         // LUKS stays open while the disk is part of the pool
+         prepared = null;
++        await this._runPoolMountedScript(pool);
+       } catch (error) {
+         // A leftover mount would make the next pool mount fail on this slot
+         if (diskMounted) {

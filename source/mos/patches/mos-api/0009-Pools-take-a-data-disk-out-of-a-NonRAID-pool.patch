@@ -1,0 +1,214 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 01:15:14 +0200
+Subject: [PATCH] Pools: take a data disk out of a NonRAID pool
+
+The array is started as a new one without the disk, the other disks keep their
+slots and files and the parity is built again. The disk is not erased. Refused
+while a data disk is missing or failed, its files exist in the parity only.
+---
+ src/routes/pools.routes.js    |  62 ++++++++++++++++++
+ src/services/pools.service.js | 117 ++++++++++++++++++++++++++++++++++
+ 2 files changed, 179 insertions(+)
+
+diff --git a/src/routes/pools.routes.js b/src/routes/pools.routes.js
+index 82f92b1..8e01e9a 100755
+--- a/src/routes/pools.routes.js
++++ b/src/routes/pools.routes.js
+@@ -2348,6 +2348,68 @@ router.post('/nonraid/addparity', checkRole(['admin']), async (req, res) => {
+   }
+ });
+ 
++/**
++ * @swagger
++ * /pools/nonraid/removedevice:
++ *   post:
++ *     summary: Take a data device out of the NonRAID pool
++ *     description: |
++ *       Take a data device out of the NonRAID pool (admin only). The device is not erased,
++ *       its files stay on it and are no longer part of the pool.
++ *
++ *       **Important:**
++ *       - Pool must be unmounted before removing a device
++ *       - Not possible while a parity operation (check, clear, rebuild) is running
++ *       - Not possible while a data device is missing or failed, its files exist in the parity only
++ *       - The parity is built again, until then a failed disk cannot be rebuilt
++ *       - Pool is mounted automatically afterwards, the other disks keep their slots
++ *     tags: [Pools]
++ *     security:
++ *       - bearerAuth: []
++ *     requestBody:
++ *       required: true
++ *       content:
++ *         application/json:
++ *           schema:
++ *             type: object
++ *             required:
++ *               - slot
++ *             properties:
++ *               slot:
++ *                 type: integer
++ *                 description: Slot of the data device (1-28)
++ *                 example: 3
++ *               passphrase:
++ *                 type: string
++ *                 description: Passphrase for encrypted pools without keyfile (needed for the mount)
++ *     responses:
++ *       200:
++ *         description: Data device removed successfully
++ *       400:
++ *         description: Bad request
++ *       404:
++ *         description: NonRAID pool not found
++ */
++router.post('/nonraid/removedevice', checkRole(['admin']), async (req, res) => {
++  try {
++    const { slot, passphrase } = req.body;
++
++    if (slot === undefined || slot === null) {
++      return res.status(400).json({ error: 'slot is required' });
++    }
++
++    const result = await poolsService.removeDataDeviceFromNonRaidPool(slot, { passphrase });
++
++    res.json(result);
++  } catch (error) {
++    console.error(error);
++    if (error.message.includes('not found')) {
++      return res.status(404).json({ error: error.message });
++    }
++    res.status(400).json({ error: error.message });
++  }
++});
++
+ /**
+  * @swagger
+  * /pools/{id}/mount:
+diff --git a/src/services/pools.service.js b/src/services/pools.service.js
+index 61ed80f..5e76e17 100755
+--- a/src/services/pools.service.js
++++ b/src/services/pools.service.js
+@@ -11389,6 +11389,123 @@ class PoolsService {
+     }
+   }
+ 
++  /**
++   * Take a data device out of a NonRAID pool, the device keeps its files
++   * The driver cannot forget a disk, so the array is started as a new one without it. The other
++   * disks keep their slots and files, the parity is built again.
++   * @param {number|string} slot - Data slot (1-28)
++   * @param {Object} options - Options including passphrase
++   * @returns {Promise<Object>} - Result object
++   */
++  async removeDataDeviceFromNonRaidPool(slot, options = {}) {
++    const superblock = '/boot/config/system/nonraid.dat';
++    let deviceChangeLocked = false;
++    let moduleLoaded = false;
++    let backupPath = null;
++    let committed = false;
++    let pool = null;
++
++    try {
++      const pools = await this._readPools();
++      const poolIndex = pools.findIndex(p => p.type === 'nonraid');
++      if (poolIndex === -1) throw new Error('No NonRAID pool found on this system');
++      pool = pools[poolIndex];
++
++      const device = pool.data_devices.find(d => String(d.slot) === String(slot));
++      if (!device) throw new Error(`Pool ${pool.name} has no data device in slot ${slot}`);
++      if (pool.data_devices.length === 1) {
++        throw new Error(`disk${slot} is the only data device of pool ${pool.name}. Please remove the pool instead.`);
++      }
++
++      await this._assertNoNonRaidParityOperation(pool);
++      if (await this._isMounted(path.join(this.mountBasePath, pool.name))) {
++        throw new Error('Pool must be unmounted before removing devices. Please unmount the pool first.');
++      }
++      if (pool.config?.encrypted && !options.passphrase?.trim() && !await this._hasLuksKeyfile(pool.name)) {
++        throw new Error(`No keyfile found for encrypted pool ${pool.name}. Please provide a passphrase.`);
++      }
++
++      await this._lockNonRaidDeviceChange(pool);
++      deviceChangeLocked = true;
++      await this._refreshNonRaidDeviceSymlinks(pool);
++
++      // The files of a missing or failed disk exist in the parity only, which is about to be replaced
++      const members = [];
++      for (const member of pool.data_devices) {
++        const physicalDevice = await this._resolveNonRaidDataDevice(pool, member);
++        if (!physicalDevice) {
++          throw new Error(`disk${member.slot} is missing. Its files can only be rebuilt from the parity, please replace it first.`);
++        }
++        if (member !== device) members.push([parseInt(member.slot), member, physicalDevice]);
++      }
++      for (const parity of pool.parity_devices || []) {
++        members.push([parseInt(parity.slot) === 1 ? 0 : 29, parity, await this._getNonRaidMemberPath(parity, true)]);
++      }
++
++      await this._reloadNonRaidModule();
++      moduleLoaded = true;
++      const nmdstat = await this._readNmdstat();
++      const invalid = pool.data_devices.find(d => (Number(nmdstat?.[`diskState.${d.slot}`]) & 1) !== 1);
++      if (invalid) {
++        throw new Error(`The array does not list disk${invalid.slot} as valid. Its files may only be complete in the parity, please replace it first.`);
++      }
++
++      // Without a superblock the driver takes the imported disks as a new array
++      await execPromise('modprobe -r md-nonraid');
++      moduleLoaded = false;
++      backupPath = `${superblock}.bak-${new Date().toISOString().replace(/[:.]/g, '-')}`;
++      await fs.rename(superblock, backupPath);
++      await execPromise(`modprobe md-nonraid super=${superblock}`);
++      moduleLoaded = true;
++
++      for (const [arraySlot, member, physicalDevice] of members) {
++        await this._importNonRaidMember(arraySlot, member, physicalDevice);
++      }
++      const state = (await this._readNmdstat())?.mdState;
++      if (state !== 'NEW_ARRAY') throw new Error(`Unexpected state of the array: ${state}`);
++
++      // The parity slots start as invalid, so nothing trusts the old parity
++      await this._writeNonRaidCommand('set invalidslot 0 29');
++      await this._startNonRaidArray();
++      await this._setNonRaidWriteMode(pool.config?.md_writemode || 'normal');
++
++      pool.data_devices = pool.data_devices.filter(d => d !== device);
++      pools[poolIndex] = pool;
++      await this._writePools(pools);
++      committed = true;
++
++      const hasParity = (pool.parity_devices || []).length > 0;
++      const syncStarted = hasParity && await this._startNonRaidResync(pool.name);
++      const mountError = await this._mountNonRaidPoolAfterDeviceChange(pool, options.passphrase || null);
++
++      let message = `disk${slot} is no longer part of NonRAID pool "${pool.name}". Its files are still on it.`;
++      if (syncStarted) message += ' The parity is being built again, until then a failed disk cannot be rebuilt.';
++      else if (hasParity) message += ' Building the parity again could not be started, please run a parity check with correction.';
++      if (mountError) message += ` Mounting the pool failed: ${mountError}`;
++
++      return { success: true, message, pool, slot: parseInt(slot), mounted: !mountError };
++    } catch (error) {
++      console.error(`Error removing data device from NonRAID pool: ${error.message}`);
++
++      if (!committed) {
++        if (moduleLoaded) {
++          await this._writeNonRaidCommand('nocheck CANCEL').catch(() => {});
++          await this._writeNonRaidCommand('stop').catch(() => {});
++          await execPromise('modprobe -r md-nonraid').catch(e => console.warn(`Failed to unload md-nonraid: ${e.message}`));
++        }
++        // Nothing was written to the disks yet, the array is the old one again
++        if (backupPath) {
++          await fs.copyFile(backupPath, superblock)
++            .catch(e => console.error(`Could not restore ${superblock} from ${backupPath}: ${e.message}`));
++        }
++      }
++
++      throw new Error(`Error removing data device from NonRAID pool: ${error.message}`);
++    } finally {
++      if (deviceChangeLocked) PoolsService._nonRaidDeviceChangeActive = false;
++    }
++  }
++
+   /**
+    * Add parity devices to a MergerFS pool
+    * @param {string} poolId - Pool ID

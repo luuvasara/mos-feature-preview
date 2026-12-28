@@ -1,0 +1,183 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 02:20:11 +0200
+Subject: [PATCH] Pools: MergerFS members may have different file systems
+
+mergerfs joins folders, so an ext4 or btrfs disk works beside an xfs one. Adding such a disk was refused with the
+advice to use format: true, which erases it. A disk now joins with its own file system and its files. With format the
+new file system can be chosen with "filesystem".
+
+Replacing a disk took the old one out first and looked at the new one afterwards: a disk that cannot join left the
+pool without either. It is checked first now.
+---
+ src/routes/pools.routes.js    | 21 ++++++++++++---
+ src/services/pools.service.js | 48 +++++++++++++++++++++++++----------
+ 2 files changed, 52 insertions(+), 17 deletions(-)
+
+diff --git a/src/routes/pools.routes.js b/src/routes/pools.routes.js
+index 8e01e9a..f580859 100755
+--- a/src/routes/pools.routes.js
++++ b/src/routes/pools.routes.js
+@@ -3295,6 +3295,13 @@ router.post('/:id/devices/remove', checkRole(['admin']), async (req, res) => {
+  *                 description: Whether to force format the devices before adding. Must be true for bcachefs pools
+  *                 default: false
+  *                 example: false
++ *               filesystem:
++ *                 type: string
++ *                 enum: [xfs, ext4, btrfs]
++ *                 description: |
++ *                   MergerFS pools with `format` true: the new file system. Default: the one of the first member.
++ *                   Without `format` a device keeps its own file system and its files, members may differ.
++ *                 example: "ext4"
+  *               passphrase:
+  *                 type: string
+  *                 description: Passphrase for encrypted pools
+@@ -3399,6 +3406,13 @@ router.post('/:id/devices/remove', checkRole(['admin']), async (req, res) => {
+  *                 description: Whether to format the new device. Must be true for bcachefs pools
+  *                 default: false
+  *                 example: true
++ *               filesystem:
++ *                 type: string
++ *                 enum: [xfs, ext4, btrfs]
++ *                 description: |
++ *                   MergerFS pools with `format` true: the new file system. Default: the one of the first member.
++ *                   Without `format` the device keeps its own file system, members may differ.
++ *                 example: "ext4"
+  *               passphrase:
+  *                 type: string
+  *                 description: Passphrase for encrypted pools
+@@ -3434,7 +3448,7 @@ router.post('/:id/devices/remove', checkRole(['admin']), async (req, res) => {
+ // Replace device in pool (admin only)
+ router.post('/:id/devices/replace', checkRole(['admin']), async (req, res) => {
+   try {
+-    const { oldDevice, newDevice, format = false } = req.body;
++    const { oldDevice, newDevice, format = false, filesystem } = req.body;
+ 
+     if (!oldDevice || !newDevice) {
+       return res.status(400).json({ error: 'Both oldDevice and newDevice are required' });
+@@ -3442,6 +3456,7 @@ router.post('/:id/devices/replace', checkRole(['admin']), async (req, res) => {
+ 
+     const options = {
+       format,
++      filesystem,
+       passphrase: req.body.passphrase
+     };
+ 
+@@ -3459,7 +3474,7 @@ router.post('/:id/devices/replace', checkRole(['admin']), async (req, res) => {
+ // Add devices to an existing pool (admin only)
+ router.post('/:id/devices/add', checkRole(['admin']), async (req, res) => {
+   try {
+-    const { devices, format = false, passphrase, group } = req.body;
++    const { devices, format = false, filesystem, passphrase, group } = req.body;
+ 
+     if (!Array.isArray(devices) || devices.length === 0) {
+       return res.status(400).json({ error: 'At least one device is required' });
+@@ -3474,7 +3489,7 @@ router.post('/:id/devices/add', checkRole(['admin']), async (req, res) => {
+     }
+ 
+     // Get the appropriate service and add devices
+-    const result = await poolsService.addDevicesToPool(req.params.id, devices, { format, passphrase, group });
++    const result = await poolsService.addDevicesToPool(req.params.id, devices, { format, filesystem, passphrase, group });
+ 
+     res.json(result);
+   } catch (error) {
+diff --git a/src/services/pools.service.js b/src/services/pools.service.js
+index 0440c04..616c34c 100755
+--- a/src/services/pools.service.js
++++ b/src/services/pools.service.js
+@@ -4223,8 +4223,8 @@ class PoolsService {
+     const shouldRemount = options.remount !== undefined ? options.remount : currentlyMounted;
+ 
+     try {
+-      // Determine filesystem from existing devices
+-      const existingFilesystem = pool.data_devices.length > 0 ? pool.data_devices[0].filesystem : 'xfs';
++      // For a new file system: the one asked for, else the one of the first member
++      const newFilesystem = options.filesystem || pool.data_devices[0]?.filesystem || 'xfs';
+ 
+       await this._injectRealDevicePaths(pool);
+ 
+@@ -4245,12 +4245,7 @@ class PoolsService {
+           throw new Error(`Device ${device} is already mounted at ${mountStatus.mountPoint}. Please unmount it first before adding to pool.`);
+         }
+ 
+-        if (options.format !== true) {
+-          const deviceInfo = await this.checkDeviceFilesystem(device);
+-          if (!deviceInfo.isFormatted) {
+-            throw new Error(`Device ${device} is not formatted. Use format: true to format the device with ${existingFilesystem}.`);
+-          }
+-        }
++        await this._checkMergerFSMember(pool, device, options);
+       }
+ 
+       // Check data device sizes against parity devices BEFORE doing anything (SnapRAID requirement)
+@@ -4384,10 +4379,10 @@ class PoolsService {
+       let actualDevice = deviceToCheck;
+       if (!deviceInfo.isFormatted && options.format !== true) {
+         // Device is not formatted - require explicit format option
+-        throw new Error(`Device ${deviceToCheck} is not formatted. Use format: true to format the device with ${existingFilesystem}.`);
++        throw new Error(`Device ${deviceToCheck} is not formatted. Use format: true to format the device with ${newFilesystem}.`);
+       } else if (options.format === true || !deviceInfo.isFormatted) {
+         // Explicit format requested - reformat the device
+-        const formatResult = await this.formatDevice(deviceToCheck, existingFilesystem);
++        const formatResult = await this.formatDevice(deviceToCheck, newFilesystem);
+         actualDevice = formatResult.device; // Use the partition created by formatDevice
+ 
+         // For encrypted pools, get UUID from physical device using Strategy
+@@ -4402,14 +4397,14 @@ class PoolsService {
+         formattedDevices.push({
+           originalDevice,
+           device: actualDevice,
+-          filesystem: existingFilesystem,
++          filesystem: newFilesystem,
+           uuid,
+           isUsingPartition: actualDevice !== deviceToCheck
+         });
+-      } else if (deviceInfo.filesystem !== existingFilesystem) {
+-        const deviceDisplayName = isUsingPartition ? `${deviceToCheck} (partition ${actualDeviceToUse})` : deviceToCheck;
+-        throw new Error(`Device ${deviceDisplayName} has filesystem ${deviceInfo.filesystem}, expected ${existingFilesystem}. Use format: true to reformat.`);
+       } else {
++        // An encrypted member is open by now, so this looks at the file system inside
++        await this._checkMergerFSMember(pool, deviceToCheck, options);
++
+         // Always get UUID from the actual device being used to ensure we have the correct one
+         let uuid = await this.getDeviceUuid(actualDeviceToUse);
+         if (!uuid) {
+@@ -8581,6 +8576,9 @@ class PoolsService {
+         const poolMountPoint = path.join(this.mountBasePath, pool.name);
+         const wasMounted = await this._isMounted(poolMountPoint);
+ 
++        // The old device leaves first, so a device that cannot join has to be refused here
++        await this._checkMergerFSMember(pool, newDevice, options);
++
+         try {
+           // Step 1: Remove old device first
+           // Skip SnapRAID sync on remove - we'll do a fix instead after adding the new device
+@@ -8631,6 +8629,28 @@ class PoolsService {
+     }
+   }
+ 
++  /**
++   * mergerfs joins folders, so every member may have a file system of its own.
++   * Refuses a device that cannot become a member, before anything is changed.
++   * @private
++   */
++  async _checkMergerFSMember(pool, device, options = {}) {
++    const usable = ['xfs', 'ext4', 'btrfs'];
++    if (options.filesystem && !usable.includes(options.filesystem)) {
++      throw new Error(`Filesystem ${options.filesystem} cannot be used in a MergerFS pool, only ${usable.join(', ')}.`);
++    }
++    if (options.format === true) return;
++
++    const info = await this.checkDeviceFilesystem(device);
++    if (!info.isFormatted || ['dos', 'gpt', 'mbr'].includes(info.filesystem)) {
++      throw new Error(`Device ${device} is not formatted. Use format: true to format it.`);
++    }
++    // The file system of an encrypted member is inside, it is checked after opening
++    if (!usable.includes(info.filesystem) && !(pool.config?.encrypted && info.filesystem === 'crypto_LUKS')) {
++      throw new Error(`Device ${device} has filesystem ${info.filesystem}. A MergerFS pool takes ${usable.join(', ')}; format: true would erase the device.`);
++    }
++  }
++
+   /**
+    * Replace bcachefs device
+    * bcachefs has no in-place replace: the new member joins first so redundancy never drops,

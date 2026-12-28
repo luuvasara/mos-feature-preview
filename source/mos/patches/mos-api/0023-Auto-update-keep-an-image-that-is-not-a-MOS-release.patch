@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 20:57:44 +0200
+Subject: [PATCH] Auto update: keep an image that is not a MOS release
+
+The automatic update replaced it by the released MOS and restarted the server, with nobody there to be
+told first. An image that names itself (mos.name in mos-release.json) is now skipped before anything is
+downloaded. Without a name, and with a release file that is missing or unreadable, nothing changes.
+---
+ src/services/mos.service.js | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/src/services/mos.service.js b/src/services/mos.service.js
+index 5a28248..dd1bfa2 100755
+--- a/src/services/mos.service.js
++++ b/src/services/mos.service.js
+@@ -6102,13 +6102,21 @@ lxc.net.0.hwaddr = 00:16:3e:xx:xx:xx
+     }
+ 
+     let channel = 'stable';
++    let name = null;
+     try {
+       const release = JSON.parse(await fs.readFile('/etc/mos-release.json', 'utf8'));
+       channel = release.mos.channel || 'stable';
++      name = release.mos.name || null;
+     } catch (error) {
+       console.warn('Auto update: could not read /etc/mos-release.json:', error.message);
+     }
+ 
++    // An image that is not a MOS release names itself (mos.name). The update would replace it with the release
++    // and restart, with nobody there to be told first, so it is kept. A manual update is not touched.
++    if (name) {
++      return { skipped: true, reason: `this build (${name}) is not a MOS release and is kept, "Update system" installs MOS ${version} by hand` };
++    }
++
+     await this._notify('MOS Auto Update', `Auto update to MOS version ${version} starting`);
+ 
+     const updateKernel = autoUpdate.update_kernel !== false;

@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 02:25:26 +0200
+Subject: [PATCH] mos-docker_autostart: start Compose stacks with their
+ mos.override.yaml
+
+The path was made from $stack, which is INDEX:NAME, so the file was never
+found: at every boot the containers of a stack were made anew without the
+labels the API gives them (mos.backend, mos.stack.name, mos.no_autoupdate).
+---
+ rootfs_files/usr/local/bin/mos-docker_autostart | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/rootfs_files/usr/local/bin/mos-docker_autostart b/rootfs_files/usr/local/bin/mos-docker_autostart
+index e1d5951..42540ca 100644
+--- a/rootfs_files/usr/local/bin/mos-docker_autostart
++++ b/rootfs_files/usr/local/bin/mos-docker_autostart
+@@ -43,7 +43,7 @@ if [ ! -z "$COMPOSE_STACKS" ] && [ "$COMPOSE_STACKS" != "null" ] ; then
+     if [ "$AUTOSTART_STACK" = "true" ] ; then
+       if [ -d "$DOCKER_APPDATA/compose_$STACK" ] ; then
+         cd $DOCKER_APPDATA/compose_$STACK
+-        if [ -f "$DOCKER_APPDATA/compose_$stack/mos.override.yaml" ] ; then
++        if [ -f "$DOCKER_APPDATA/compose_$STACK/mos.override.yaml" ] ; then
+           COMPOSE_ARGS="-f compose.yaml -f mos.override.yaml"
+         else
+           COMPOSE_ARGS="-f compose.yaml"

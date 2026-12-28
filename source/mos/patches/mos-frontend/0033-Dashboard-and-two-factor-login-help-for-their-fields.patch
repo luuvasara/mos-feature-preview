@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:37:04 +0200
+Subject: [PATCH] Dashboard and two-factor login: help for their fields
+
+---
+ src/locales/en.json     | 4 ++++
+ src/views/dashboard.vue | 4 +++-
+ src/views/mfa.vue       | 5 ++++-
+ 3 files changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 73d25db..25be4f0 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -294,6 +294,10 @@
+       "destination": "The folder to put it in. Example: /mnt/tank/media.",
+       "conflict": "What happens when the name exists at the destination. Fail (default): nothing is done. Overwrite: the file there is replaced and lost. Skip: it is kept, and the source file stays.",
+       "new_name": "The new name, without a path. A name in use is refused, except when only capitals differ: then the other file of that name is replaced."
++    },
++    "other": {
++      "visibility": "Ticked boxes are shown on the dashboard. Unticking one only hides it.",
++      "totp": "The six digit code your authenticator app shows for this server, new every half minute. Without the app, enter one of your recovery codes."
+     }
+   },
+   "mos slogan": "Your private NAS",
+diff --git a/src/views/dashboard.vue b/src/views/dashboard.vue
+index e329da1..626e38a 100644
+--- a/src/views/dashboard.vue
++++ b/src/views/dashboard.vue
+@@ -45,11 +45,12 @@
+   <!-- Settings Dialog -->
+   <v-dialog v-model="settingsDialog" max-width="460">
+     <v-card class="pa-0">
+-      <v-card-title class="text-h6">{{ t('visibility') }}</v-card-title>
++      <v-card-title class="text-h6">{{ t('visibility') }} <helpTip :text="t('pageHelp.other.visibility')" /></v-card-title>
+       <v-card-text style="overflow: auto">
+         <v-row class="pa-0" style="gap: 0">
+           <v-col cols="12" v-for="name in ALL_WIDGETS" :key="name" class="pa-0" style="padding: 0; margin: 0">
+             <v-checkbox
++              data-help="header"
+               hide-details="auto"
+               :label="labelFor(name)"
+               v-model="visibility[name]"
+@@ -104,6 +105,7 @@ import PSU from '../components/cards/psu.vue';
+ import Other from '../components/cards/other.vue';
+ import Nut from '../components/cards/nut.vue';
+ import LoadHistory from '../components/cards/loadHistory.vue';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const i18n = useI18n();
+diff --git a/src/views/mfa.vue b/src/views/mfa.vue
+index 19e63b1..07e4aec 100644
+--- a/src/views/mfa.vue
++++ b/src/views/mfa.vue
+@@ -25,7 +25,9 @@
+                 {{ t('enter your totp code') }}
+               </p>
+               <v-form ref="formRef" v-model="isValid" @submit.prevent="onSubmit" @keydown.enter="onSubmit">
+-                <v-text-field v-model="totpCode" :label="t('authenticator code')" autocomplete="one-time-code" variant="outlined" density="comfortable" :rules="[rules.required]" class="mb-4" />
++                <helpTip :text="$t('pageHelp.other.totp')">
++                  <v-text-field v-model="totpCode" :label="t('authenticator code')" autocomplete="one-time-code" variant="outlined" density="comfortable" :rules="[rules.required]" class="mb-4" />
++                </helpTip>
+                 <v-btn type="submit" block size="large" :disabled="!isValid || overlay">
+                   {{ t('verify') }}
+                 </v-btn>
+@@ -49,6 +51,7 @@ import mosWhite from '/mos_white.png';
+ import { useOverlay } from '@/composables/useOverlay';
+ import { useAuth } from '@/composables/useAuth';
+ import { useAppearance } from '@/composables/useAppearance';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const { t } = useI18n();
+ const theme = useTheme();

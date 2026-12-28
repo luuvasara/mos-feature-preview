@@ -1,0 +1,946 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 13:10:09 +0200
+Subject: [PATCH] Named buttons: flat, the variant that reaches 4.5:1 on light
+ and dark
+
+---
+ src/views/dashboard.vue                     |  2 +-
+ src/views/disks.vue                         |  4 +--
+ src/views/docker.vue                        |  4 +--
+ src/views/docker/dockerChange.vue           | 22 ++++++------
+ src/views/docker/dockerCreate.vue           | 22 ++++++------
+ src/views/lxc.vue                           |  6 ++--
+ src/views/lxc/lxcBackups.vue                |  4 +--
+ src/views/mosHub.vue                        |  6 ++--
+ src/views/mosSettings.vue                   |  6 ++--
+ src/views/mosSettings/boot.vue              |  4 +--
+ src/views/mosSettings/cron.vue              |  2 +-
+ src/views/mosSettings/dockerService.vue     |  2 +-
+ src/views/mosSettings/drivers.vue           |  2 +-
+ src/views/mosSettings/iscsiInitiators.vue   |  4 +--
+ src/views/mosSettings/iscsiTargets.vue      | 10 +++---
+ src/views/mosSettings/logs.vue              |  2 +-
+ src/views/mosSettings/networkInterfaces.vue |  2 +-
+ src/views/mosSettings/nut.vue               | 14 ++++----
+ src/views/mosSettings/rsync.vue             |  2 +-
+ src/views/mosSettings/sensors.vue           |  4 +--
+ src/views/mosSettings/system.vue            |  2 +-
+ src/views/mosSettings/users.vue             |  2 +-
+ src/views/mosSettings/zram.vue              |  2 +-
+ src/views/notifications.vue                 |  2 +-
+ src/views/plugins.vue                       |  4 +--
+ src/views/pools.vue                         | 38 ++++++++++-----------
+ src/views/remoteMounting.vue                |  2 +-
+ src/views/shares.vue                        |  4 +--
+ src/views/vm.vue                            | 22 ++++++------
+ 29 files changed, 101 insertions(+), 101 deletions(-)
+
+diff --git a/src/views/dashboard.vue b/src/views/dashboard.vue
+index 37b7ffb..28e9db4 100644
+--- a/src/views/dashboard.vue
++++ b/src/views/dashboard.vue
+@@ -5,7 +5,7 @@
+         <div class="d-flex align-center flex-wrap ga-3 mb-4">
+           <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+           <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ t('dashboard') }}</h2>
+-          <v-btn color="primary" variant="tonal" prepend-icon="mdi-tune" @click="settingsDialog = true">{{ $t('visibility') }}</v-btn>
++          <v-btn color="primary" variant="flat" prepend-icon="mdi-tune" @click="settingsDialog = true">{{ $t('visibility') }}</v-btn>
+         </div>
+       </v-container>
+ 
+diff --git a/src/views/disks.vue b/src/views/disks.vue
+index 7bdfdc5..f30f2d6 100644
+--- a/src/views/disks.vue
++++ b/src/views/disks.vue
+@@ -5,8 +5,8 @@
+         <div class="d-flex align-center flex-wrap ga-3 mb-4">
+           <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+           <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ t('disks') }}</h2>
+-          <v-btn color="primary" variant="tonal" prepend-icon="mdi-sleep" @click="sleepAll()">{{ $t('sleep all') }}</v-btn>
+-          <v-btn variant="tonal" prepend-icon="mdi-sleep-off" @click="wakeAll()">{{ $t('wake all') }}</v-btn>
++          <v-btn color="primary" variant="flat" prepend-icon="mdi-sleep" @click="sleepAll()">{{ $t('sleep all') }}</v-btn>
++          <v-btn variant="flat" prepend-icon="mdi-sleep-off" @click="wakeAll()">{{ $t('wake all') }}</v-btn>
+         </div>
+       </v-container>
+       <v-container fluid class="pa-0">
+diff --git a/src/views/docker.vue b/src/views/docker.vue
+index 58bedbf..166d965 100644
+--- a/src/views/docker.vue
++++ b/src/views/docker.vue
+@@ -6,10 +6,10 @@
+           <div class="d-flex align-center flex-wrap ga-3 mb-4">
+             <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+             <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ t('docker containers') }}</h2>
+-            <v-btn color="primary" variant="tonal" prepend-icon="mdi-docker" to="/docker/create">{{ $t('create docker container') }}</v-btn>
++            <v-btn color="primary" variant="flat" prepend-icon="mdi-docker" to="/docker/create">{{ $t('create docker container') }}</v-btn>
+             <v-menu>
+               <template #activator="{ props }">
+-                <v-btn v-bind="props" variant="tonal" append-icon="mdi-menu-down">{{ $t('actions') }}</v-btn>
++                <v-btn v-bind="props" variant="flat" append-icon="mdi-menu-down">{{ $t('actions') }}</v-btn>
+               </template>
+               <v-list>
+                 <v-list-item to="/docker/compose">
+diff --git a/src/views/docker/dockerChange.vue b/src/views/docker/dockerChange.vue
+index 26c3be6..94429e9 100644
+--- a/src/views/docker/dockerChange.vue
++++ b/src/views/docker/dockerChange.vue
+@@ -106,7 +106,7 @@
+       </formSection>
+       <formSection :title="$t('paths')">
+         <template #actions>
+-          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus"
++          <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-plus"
+             @click="form.paths.push({ _uid: uid(), name: '', mode: '', host: '', container: '' })"
+           >
+             {{ $t('add path') }}
+@@ -141,7 +141,7 @@
+             <v-btn
+               icon
+               size="x-small"
+-              color="green"
++              color="primary"
+               class="pa-0"
+               style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
+               @click="form.paths.splice(i + 1, 0, { _uid: uid(), name: '', mode: '', host: '', container: '' })"
+@@ -158,10 +158,10 @@
+       </formSection>
+       <formSection :title="$t('ports')">
+         <template #actions>
+-          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-eye" @click="sidePanel.open = true" title="inspect" aria-label="inspect">
++          <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-eye" @click="sidePanel.open = true" title="inspect" aria-label="inspect">
+             {{ $t('inspect') }}
+           </v-btn>
+-          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus"
++          <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-plus"
+             @click="form.ports.push({ _uid: uid(), name: '', protocol: '', host: '', container: '' })"
+           >
+             {{ $t('add port') }}
+@@ -187,7 +187,7 @@
+             <v-btn
+               icon
+               size="x-small"
+-              color="green"
++              color="primary"
+               class="pa-0"
+               style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
+               @click="form.ports.splice(i + 1, 0, { _uid: uid(), name: '', protocol: '', host: '', container: '' })"
+@@ -204,7 +204,7 @@
+       </formSection>
+       <formSection :title="$t('devices')">
+         <template #actions>
+-          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus"
++          <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-plus"
+             @click="form.devices.push({ _uid: uid(), name: '', host: '', container: '' })"
+           >
+             {{ $t('add device') }}
+@@ -227,7 +227,7 @@
+             <v-btn
+               icon
+               size="x-small"
+-              color="green"
++              color="primary"
+               class="pa-0"
+               style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
+               @click="form.devices.splice(i + 1, 0, { _uid: uid(), name: '', host: '', container: '' })"
+@@ -244,7 +244,7 @@
+       </formSection>
+       <formSection :title="$t('variables')">
+         <template #actions>
+-          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus"
++          <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-plus"
+             @click="form.variables.push({ _uid: uid(), name: '', key: '', value: '', mask: false })"
+           >
+             {{ $t('add variable') }}
+@@ -270,7 +270,7 @@
+             <v-btn
+               icon
+               size="x-small"
+-              color="green"
++              color="primary"
+               class="pa-0"
+               style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
+               @click="form.variables.splice(i + 1, 0, { _uid: uid(), name: '', key: '', value: '', mask: false })"
+@@ -296,7 +296,7 @@
+       </formSection>
+       <formSection :title="$t('labels')">
+         <template #actions>
+-          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus"
++          <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-plus"
+             @click="form.labels.push({ _uid: uid(), name: '', key: '', value: '', mask: false })"
+           >
+             {{ $t('add label') }}
+@@ -322,7 +322,7 @@
+             <v-btn
+               icon
+               size="x-small"
+-              color="green"
++              color="primary"
+               class="pa-0"
+               style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
+               @click="form.labels.splice(i + 1, 0, { _uid: uid(), name: '', key: '', value: '', mask: false })"
+diff --git a/src/views/docker/dockerCreate.vue b/src/views/docker/dockerCreate.vue
+index b7c66ee..08d3366 100644
+--- a/src/views/docker/dockerCreate.vue
++++ b/src/views/docker/dockerCreate.vue
+@@ -124,7 +124,7 @@
+       </formSection>
+       <formSection :title="$t('paths')">
+         <template #actions>
+-          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus"
++          <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-plus"
+             @click="form.paths.push({ name: '', mode: '', host: '', container: '', _uid: uid() })"
+           >
+             {{ $t('add path') }}
+@@ -159,7 +159,7 @@
+             <v-btn
+               icon
+               size="x-small"
+-              color="green"
++              color="primary"
+               class="pa-0"
+               style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
+               @click="form.paths.splice(i + 1, 0, { name: '', mode: '', host: '', container: '', _uid: uid() })"
+@@ -176,10 +176,10 @@
+       </formSection>
+       <formSection :title="$t('ports')">
+         <template #actions>
+-          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-eye" @click="sidePanel.open = true" title="inspect" aria-label="inspect">
++          <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-eye" @click="sidePanel.open = true" title="inspect" aria-label="inspect">
+             {{ $t('inspect') }}
+           </v-btn>
+-          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus"
++          <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-plus"
+             @click="form.ports.push({ name: '', protocol: '', host: '', container: '', _uid: uid() })"
+           >
+             {{ $t('add port') }}
+@@ -205,7 +205,7 @@
+             <v-btn
+               icon
+               size="x-small"
+-              color="green"
++              color="primary"
+               class="pa-0"
+               style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
+               @click="form.ports.splice(i + 1, 0, { name: '', protocol: '', host: '', container: '', _uid: uid() })"
+@@ -222,7 +222,7 @@
+       </formSection>
+       <formSection :title="$t('devices')">
+         <template #actions>
+-          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus"
++          <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-plus"
+             @click="form.devices.push({ name: '', host: '', container: '', _uid: uid() })"
+           >
+             {{ $t('add device') }}
+@@ -245,7 +245,7 @@
+             <v-btn
+               icon
+               size="x-small"
+-              color="green"
++              color="primary"
+               class="pa-0"
+               style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
+               @click="form.devices.splice(i + 1, 0, { name: '', host: '', container: '', _uid: uid() })"
+@@ -262,7 +262,7 @@
+       </formSection>
+       <formSection :title="$t('variables')">
+         <template #actions>
+-          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus"
++          <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-plus"
+             @click="form.variables.push({ name: '', key: '', value: '', mask: false, _uid: uid() })"
+           >
+             {{ $t('add variable') }}
+@@ -288,7 +288,7 @@
+             <v-btn
+               icon
+               size="x-small"
+-              color="green"
++              color="primary"
+               class="pa-0"
+               style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
+               @click="form.variables.splice(i + 1, 0, { name: '', key: '', value: '', mask: false, _uid: uid() })"
+@@ -314,7 +314,7 @@
+       </formSection>
+       <formSection :title="$t('labels')">
+         <template #actions>
+-          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus"
++          <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-plus"
+             @click="form.labels.push({ name: '', key: '', value: '', mask: false, _uid: uid() })"
+           >
+             {{ $t('add label') }}
+@@ -340,7 +340,7 @@
+             <v-btn
+               icon
+               size="x-small"
+-              color="green"
++              color="primary"
+               class="pa-0"
+               style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
+               @click="form.labels.splice(i + 1, 0, { name: '', key: '', value: '', mask: false, _uid: uid() })"
+diff --git a/src/views/lxc.vue b/src/views/lxc.vue
+index 45cbc7f..e11ab01 100644
+--- a/src/views/lxc.vue
++++ b/src/views/lxc.vue
+@@ -6,7 +6,7 @@
+           <div class="d-flex align-center flex-wrap ga-3 mb-4">
+             <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+             <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ t('lxc containers') }}</h2>
+-            <v-btn color="primary" variant="tonal" prepend-icon="mdi-plus" @click="openCreateDialog()">{{ $t('create lxc container') }}</v-btn>
++            <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="openCreateDialog()">{{ $t('create lxc container') }}</v-btn>
+             <v-spacer />
+             <helpTip class="flex-grow-1" :text="$t('pageHelp.lxc.search')">
+               <v-text-field v-model="searchTerm" :aria-label="t('search')" :placeholder="t('search')" density="compact" hide-details clearable class="search-field" prepend-inner-icon="mdi-magnify" />
+@@ -193,7 +193,7 @@
+ 
+         <div class="d-flex align-center justify-space-between mb-2">
+           <span class="text-subtitle-2">{{ $t('mounts') }}</span>
+-          <v-btn variant="text" color="success" size="small" prepend-icon="mdi-plus" @click="createDialog.mounts.push({ source: '', destination: '', readonly: false, type: 'file' })">
++          <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-plus" @click="createDialog.mounts.push({ source: '', destination: '', readonly: false, type: 'file' })">
+             {{ $t('add mount') }}
+           </v-btn>
+         </div>
+@@ -277,7 +277,7 @@
+       <v-card-text class="f-dialog">
+         <div class="d-flex align-center justify-space-between mb-2">
+           <span class="text-subtitle-2"></span>
+-          <v-btn variant="text" color="success" size="small" prepend-icon="mdi-plus" @click="mountsDialog.lxc?.mounts?.push({ source: '', destination: '', readonly: false, type: 'file' })">
++          <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-plus" @click="mountsDialog.lxc?.mounts?.push({ source: '', destination: '', readonly: false, type: 'file' })">
+             {{ $t('add mount') }}
+           </v-btn>
+         </div>
+diff --git a/src/views/lxc/lxcBackups.vue b/src/views/lxc/lxcBackups.vue
+index 1d0ce3e..c91500d 100644
+--- a/src/views/lxc/lxcBackups.vue
++++ b/src/views/lxc/lxcBackups.vue
+@@ -11,8 +11,8 @@
+             <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ props.lxc }}</h2>
+           </div>
+           <div class="d-flex flex-wrap align-center ga-3 mb-4 px-3">
+-            <v-btn color="primary" variant="tonal" prepend-icon="mdi-plus" @click="openCreateBackupDialog()">{{ $t('create backup') }}</v-btn>
+-            <v-btn variant="tonal" prepend-icon="mdi-camera-plus" @click="openCreateSnapshotDialog()">{{ $t('create snapshot') }}</v-btn>
++            <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="openCreateBackupDialog()">{{ $t('create backup') }}</v-btn>
++            <v-btn variant="flat" prepend-icon="mdi-camera-plus" @click="openCreateSnapshotDialog()">{{ $t('create snapshot') }}</v-btn>
+           </div>
+         </v-row>
+       </v-container>
+diff --git a/src/views/mosHub.vue b/src/views/mosHub.vue
+index 2b7f8f4..fca1adc 100644
+--- a/src/views/mosHub.vue
++++ b/src/views/mosHub.vue
+@@ -5,8 +5,8 @@
+         <div class="d-flex align-center flex-wrap ga-3 mb-4">
+           <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+           <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ t('mos hub') }}</h2>
+-          <v-btn color="primary" variant="tonal" prepend-icon="mdi-source-repository" @click="openHubRepositoriesDialog()">{{ $t('repositories') }}</v-btn>
+-          <v-btn variant="tonal" prepend-icon="mdi-refresh" @click="refreshRepositories()">{{ $t('refresh repositories') }}</v-btn>
++          <v-btn color="primary" variant="flat" prepend-icon="mdi-source-repository" @click="openHubRepositoriesDialog()">{{ $t('repositories') }}</v-btn>
++          <v-btn variant="flat" prepend-icon="mdi-refresh" @click="refreshRepositories()">{{ $t('refresh repositories') }}</v-btn>
+         </div>
+       </v-container>
+       <v-container fluid class="pa-0">
+@@ -319,7 +319,7 @@
+             <v-btn color="red" size="small" density="comfortable" variant="plain" icon @click="mosHubRepositoriesDialog.repositories.splice(index, 1)" :aria-label="$t('remove')" :title="$t('remove')">
+               <v-icon size="18">mdi-delete</v-icon>
+             </v-btn>
+-            <v-btn color="green" size="small" density="comfortable" variant="plain" icon @click="mosHubRepositoriesDialog.repositories.splice(index + 1, 0, '')" :aria-label="$t('add repository')" :title="$t('add repository')">
++            <v-btn color="primary" size="small" density="comfortable" variant="plain" icon @click="mosHubRepositoriesDialog.repositories.splice(index + 1, 0, '')" :aria-label="$t('add repository')" :title="$t('add repository')">
+               <v-icon size="18">mdi-plus</v-icon>
+             </v-btn>
+           </v-col>
+diff --git a/src/views/mosSettings.vue b/src/views/mosSettings.vue
+index a8139bd..9642029 100644
+--- a/src/views/mosSettings.vue
++++ b/src/views/mosSettings.vue
+@@ -569,13 +569,13 @@
+         <v-card-text class="py-2">
+           <div class="font-weight-bold mb-2">{{ $t('official channels') }}:</div>
+           <div class="f-buttons">
+-            <v-btn icon href="https://discord.gg/fcTMbuygTV" target="_blank" rel="noopener" :aria-label="'Discord'" title="Discord" variant="tonal">
++            <v-btn icon href="https://discord.gg/fcTMbuygTV" target="_blank" rel="noopener" :aria-label="'Discord'" title="Discord" variant="flat">
+               <v-icon color="#7289DA">mdi-headphones</v-icon>
+             </v-btn>
+-            <v-btn icon href="https://www.reddit.com/r/MOS_official_net" target="_blank" rel="noopener" :aria-label="'Reddit'" title="Reddit" variant="tonal">
++            <v-btn icon href="https://www.reddit.com/r/MOS_official_net" target="_blank" rel="noopener" :aria-label="'Reddit'" title="Reddit" variant="flat">
+               <v-icon color="#FF4500">mdi-reddit</v-icon>
+             </v-btn>
+-            <v-btn icon href="https://x.com/mos_offi" target="_blank" rel="noopener" :aria-label="'X'" title="X" variant="tonal">
++            <v-btn icon href="https://x.com/mos_offi" target="_blank" rel="noopener" :aria-label="'X'" title="X" variant="flat">
+               <v-icon color="#1DA1F2">mdi-twitter</v-icon>
+             </v-btn>
+           </div>
+diff --git a/src/views/mosSettings/boot.vue b/src/views/mosSettings/boot.vue
+index a335709..6af85ee 100644
+--- a/src/views/mosSettings/boot.vue
++++ b/src/views/mosSettings/boot.vue
+@@ -3,13 +3,13 @@
+     <formSection :title="$t('install to disk')">
+       <p class="text-body-2 text-medium-emphasis mt-1 mb-3">{{ $t('transfer usb data to disk device') }}</p>
+       <div class="f-buttons">
+-        <v-btn color="primary" prepend-icon="mdi-harddisk-plus" @click="openInstallToDiskDialog()" variant="tonal">{{ $t('install to disk') }}</v-btn>
++        <v-btn color="primary" prepend-icon="mdi-harddisk-plus" @click="openInstallToDiskDialog()" variant="flat">{{ $t('install to disk') }}</v-btn>
+       </div>
+     </formSection>
+     <formSection :title="$t('grub')">
+       <p class="text-body-2 text-medium-emphasis mt-1 mb-3">{{ $t('edit grub.cfg') }}</p>
+       <div class="f-buttons">
+-        <v-btn color="primary" prepend-icon="mdi-file-document-edit-outline" @click="openFileEditor('/boot/grub/grub.cfg')" variant="tonal">{{ $t('edit grub.cfg') }}</v-btn>
++        <v-btn color="primary" prepend-icon="mdi-file-document-edit-outline" @click="openFileEditor('/boot/grub/grub.cfg')" variant="flat">{{ $t('edit grub.cfg') }}</v-btn>
+       </div>
+     </formSection>
+   </formPage>
+diff --git a/src/views/mosSettings/cron.vue b/src/views/mosSettings/cron.vue
+index f46995d..4ad0f76 100644
+--- a/src/views/mosSettings/cron.vue
++++ b/src/views/mosSettings/cron.vue
+@@ -1,7 +1,7 @@
+ <template>
+   <div class="list-page">
+     <pageHead :title="$t('cron jobs')" back>
+-      <v-btn color="primary" variant="tonal" prepend-icon="mdi-plus" @click="openCreateCronJobDialog()">{{ $t('form.add_cron') }}</v-btn>
++      <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="openCreateCronJobDialog()">{{ $t('form.add_cron') }}</v-btn>
+     </pageHead>
+     <div class="list-page__body">
+       <v-card v-if="cronJobs.length === 0" fluid class="mb-4 ml-0 mr-0 pa-0">
+diff --git a/src/views/mosSettings/dockerService.vue b/src/views/mosSettings/dockerService.vue
+index 0b44a2b..3a50888 100644
+--- a/src/views/mosSettings/dockerService.vue
++++ b/src/views/mosSettings/dockerService.vue
+@@ -57,7 +57,7 @@
+         </formSection>
+         <formSection :title="$t('docker networks')">
+           <template #actions>
+-            <v-btn :disabled="!settingsDocker.enabled" color="primary" variant="tonal" prepend-icon="mdi-plus" @click="openCreateNetworkDialog()">{{ $t('form.add_network') }}</v-btn>
++            <v-btn :disabled="!settingsDocker.enabled" color="primary" variant="flat" prepend-icon="mdi-plus" @click="openCreateNetworkDialog()">{{ $t('form.add_network') }}</v-btn>
+           </template>
+           <v-skeleton-loader :loading="dockerNetworksLoading" type="table" class="w-100 mt-2">
+             <v-table class="bg-transparent mt-2" density="compact">
+diff --git a/src/views/mosSettings/drivers.vue b/src/views/mosSettings/drivers.vue
+index 0e20016..6e17460 100644
+--- a/src/views/mosSettings/drivers.vue
++++ b/src/views/mosSettings/drivers.vue
+@@ -1,7 +1,7 @@
+ <template>
+   <div class="list-page">
+     <pageHead :title="$t('drivers')" back>
+-      <v-btn color="primary" variant="tonal" prepend-icon="mdi-plus" @click="openUpdateDriversDialog()">{{ $t('form.add_driver') }}</v-btn>
++      <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="openUpdateDriversDialog()">{{ $t('form.add_driver') }}</v-btn>
+     </pageHead>
+     <div class="list-page__body">
+       <div v-for="(categories, driverType) in installedDrivers" :key="driverType">
+diff --git a/src/views/mosSettings/iscsiInitiators.vue b/src/views/mosSettings/iscsiInitiators.vue
+index 4ea3ab9..f94a7ef 100644
+--- a/src/views/mosSettings/iscsiInitiators.vue
++++ b/src/views/mosSettings/iscsiInitiators.vue
+@@ -1,7 +1,7 @@
+ <template>
+   <div class="list-page">
+     <pageHead :title="$t('iscsi initiator')" back>
+-      <v-btn color="primary" variant="tonal" prepend-icon="mdi-plus" @click="openAddDialog()">{{ $t('form.add_initiator') }}</v-btn>
++      <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="openAddDialog()">{{ $t('form.add_initiator') }}</v-btn>
+     </pageHead>
+     <div class="list-page__body">
+       <!-- Initiator IQN -->
+@@ -11,7 +11,7 @@
+             <v-text-field :id="id" v-model="initiatorName" placeholder="iqn.2025-01.com.example:initiator" hide-details="auto"></v-text-field>
+           </formRow>
+         <div class="f-buttons">
+-          <v-btn color="primary" variant="tonal" :disabled="!initiatorName" @click="saveInitiator()">{{ $t('save') }}</v-btn>
++          <v-btn color="primary" variant="flat" :disabled="!initiatorName" @click="saveInitiator()">{{ $t('save') }}</v-btn>
+         </div>
+         <v-divider class="my-4" />
+         <!-- Targets -->
+diff --git a/src/views/mosSettings/iscsiTargets.vue b/src/views/mosSettings/iscsiTargets.vue
+index 6988fc8..014166e 100644
+--- a/src/views/mosSettings/iscsiTargets.vue
++++ b/src/views/mosSettings/iscsiTargets.vue
+@@ -1,7 +1,7 @@
+ <template>
+   <div class="list-page">
+     <pageHead :title="$t('iscsi target')" back>
+-      <v-btn color="primary" variant="tonal" prepend-icon="mdi-plus" @click="openAddDialog()">{{ $t('form.add_target') }}</v-btn>
++      <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="openAddDialog()">{{ $t('form.add_target') }}</v-btn>
+     </pageHead>
+     <div class="list-page__body">
+       <v-card v-if="targets.length === 0" fluid class="mb-4 ml-0 mr-0 pa-0">
+@@ -90,7 +90,7 @@
+         <v-divider class="my-4"></v-divider>
+         <div class="d-flex align-center justify-space-between mb-2">
+           <span class="font-weight-medium">{{ $t('luns') }}</span>
+-          <v-btn size="small" variant="text" color="green" prepend-icon="mdi-plus" @click="addLun(createDialog)">{{ $t('add lun') }}</v-btn>
++          <v-btn size="small" variant="flat" color="primary" prepend-icon="mdi-plus" @click="addLun(createDialog)">{{ $t('add lun') }}</v-btn>
+         </div>
+         <div style="overflow-x: auto">
+           <v-table v-if="createDialog.luns.length > 0" density="compact" class="rounded border dialog-table" style="min-width: 600px">
+@@ -148,7 +148,7 @@
+         <v-divider class="my-4"></v-divider>
+         <div class="d-flex align-center justify-space-between mb-2">
+           <span class="font-weight-medium">{{ $t('allowed initiators') }}</span>
+-          <v-btn size="small" variant="text" color="green" prepend-icon="mdi-plus" @click="createDialog.initiators.push({ iqn: '', authentication: { method: 'none' } })">{{ $t('add initiator') }}</v-btn>
++          <v-btn size="small" variant="flat" color="primary" prepend-icon="mdi-plus" @click="createDialog.initiators.push({ iqn: '', authentication: { method: 'none' } })">{{ $t('add initiator') }}</v-btn>
+         </div>
+         <v-table v-if="createDialog.initiators.length > 0" density="compact" class="rounded border dialog-table">
+           <thead>
+@@ -222,7 +222,7 @@
+         <v-divider class="my-4"></v-divider>
+         <div class="d-flex align-center justify-space-between mb-2">
+           <span class="font-weight-medium">{{ $t('luns') }}</span>
+-          <v-btn size="small" variant="text" color="green" prepend-icon="mdi-plus" @click="addLun(editDialog)">{{ $t('add lun') }}</v-btn>
++          <v-btn size="small" variant="flat" color="primary" prepend-icon="mdi-plus" @click="addLun(editDialog)">{{ $t('add lun') }}</v-btn>
+         </div>
+         <div style="overflow-x: auto">
+           <v-table v-if="editDialog.luns.length > 0" density="compact" class="rounded border dialog-table" style="min-width: 600px">
+@@ -280,7 +280,7 @@
+         <v-divider class="my-4"></v-divider>
+         <div class="d-flex align-center justify-space-between mb-2">
+           <span class="font-weight-medium">{{ $t('allowed initiators') }}</span>
+-          <v-btn size="small" variant="text" color="green" prepend-icon="mdi-plus" @click="editDialog.initiators.push({ iqn: '', authentication: { method: 'none' } })">{{ $t('add initiator') }}</v-btn>
++          <v-btn size="small" variant="flat" color="primary" prepend-icon="mdi-plus" @click="editDialog.initiators.push({ iqn: '', authentication: { method: 'none' } })">{{ $t('add initiator') }}</v-btn>
+         </div>
+         <v-table v-if="editDialog.initiators.length > 0" density="compact" class="rounded border dialog-table">
+           <thead>
+diff --git a/src/views/mosSettings/logs.vue b/src/views/mosSettings/logs.vue
+index 7a81186..98ebf19 100644
+--- a/src/views/mosSettings/logs.vue
++++ b/src/views/mosSettings/logs.vue
+@@ -1,7 +1,7 @@
+ <template>
+   <formPage :title="$t('logs')">
+     <template #head>
+-      <v-btn color="primary" variant="tonal" prepend-icon="mdi-refresh" :disabled="!selectedLog" @click="getLogFileContent(selectedLog)">{{ $t('form.refresh_log') }}</v-btn>
++      <v-btn color="primary" variant="flat" prepend-icon="mdi-refresh" :disabled="!selectedLog" @click="getLogFileContent(selectedLog)">{{ $t('form.refresh_log') }}</v-btn>
+     </template>
+     <formSection :title="$t('logs')">
+       <formRow :label="$t('select log file')" :help="$t('helpText.logs.file')" width="s" v-slot="{ id }">
+diff --git a/src/views/mosSettings/networkInterfaces.vue b/src/views/mosSettings/networkInterfaces.vue
+index 3697f51..9480c95 100644
+--- a/src/views/mosSettings/networkInterfaces.vue
++++ b/src/views/mosSettings/networkInterfaces.vue
+@@ -241,7 +241,7 @@
+           <v-row>
+             <v-col cols="12" class="d-flex align-center justify-space-between">
+               <span class="text-title-medium font-weight-medium">{{ $t('vlan') }}</span>
+-              <v-btn variant="text" size="small" color="green" class="ma-1 pa-0 float-right" style="min-width: 0" @click="openVlanDialog(iface)" :title="$t('add vlan')" :aria-label="$t('add vlan')">
++              <v-btn variant="flat" size="small" color="primary" class="ma-1 pa-0 float-right" style="min-width: 0" @click="openVlanDialog(iface)" :title="$t('add vlan')" :aria-label="$t('add vlan')">
+                 <v-icon size="18" class="mr-1">mdi-plus</v-icon>
+                 {{ $t('add vlan') }}
+               </v-btn>
+diff --git a/src/views/mosSettings/nut.vue b/src/views/mosSettings/nut.vue
+index ef846e6..78179d5 100644
+--- a/src/views/mosSettings/nut.vue
++++ b/src/views/mosSettings/nut.vue
+@@ -74,7 +74,7 @@
+       <v-alert type="info" variant="tonal" class="mt-4 mb-4" border="start">
+         <div class="d-flex align-center justify-space-between flex-wrap ga-2">
+           <span>{{ $t('enabling/disabling nut service is located on the network settings page') }}.</span>
+-          <v-btn color="onPrimary" size="small" variant="outlined" prepend-icon="mdi-arrow-right" @click="$router.push('/mosSettings/networkServices')">{{ $t('network settings') }}</v-btn>
++          <v-btn color="primary" size="small" variant="flat" prepend-icon="mdi-arrow-right" @click="$router.push('/mosSettings/networkServices')">{{ $t('network settings') }}</v-btn>
+         </div>
+       </v-alert>
+       <!-- Mode Selection -->
+@@ -102,13 +102,13 @@
+             <v-text-field :id="id" type="number" v-model="nutSettings.server.listen[i].port" hide-details="auto"></v-text-field>
+           </formRow>
+           <div class="f-item__remove">
+-            <v-btn color="red" variant="tonal" icon size="small" :aria-label="$t('remove this address')" :title="$t('remove this address')" @click="nutSettings.server.listen.splice(i, 1)">
++            <v-btn color="red" variant="flat" icon size="small" :aria-label="$t('remove this address')" :title="$t('remove this address')" @click="nutSettings.server.listen.splice(i, 1)">
+               <v-icon>mdi-delete</v-icon>
+             </v-btn>
+           </div>
+         </div>
+         <div class="f-buttons">
+-          <v-btn prepend-icon="mdi-plus" @click="nutSettings.server.listen.push({ address: '0.0.0.0', port: 3493 })" variant="tonal" color="primary">{{ $t('add listen address') }}</v-btn>
++          <v-btn prepend-icon="mdi-plus" @click="nutSettings.server.listen.push({ address: '0.0.0.0', port: 3493 })" variant="flat" color="primary">{{ $t('add listen address') }}</v-btn>
+         </div>
+         <!-- UPS Configuration -->
+         <h3 class="f-sub">{{ $t('ups configuration') }}</h3>
+@@ -135,13 +135,13 @@
+               <v-text-field :id="id" :model-value="entry.value" @update:model-value="(newValue) => (nutSettings.server.ups.extra[entry.key] = newValue)" hide-details="auto"></v-text-field>
+             </formRow>
+             <div class="f-item__remove">
+-              <v-btn color="red" variant="tonal" icon size="small" :aria-label="$t('remove this setting')" :title="$t('remove this setting')" @click="deleteExtraConfig(entry.key)">
++              <v-btn color="red" variant="flat" icon size="small" :aria-label="$t('remove this setting')" :title="$t('remove this setting')" @click="deleteExtraConfig(entry.key)">
+                 <v-icon>mdi-delete</v-icon>
+               </v-btn>
+             </div>
+           </div>
+           <div class="f-buttons">
+-            <v-btn prepend-icon="mdi-plus" @click="addExtraConfig" variant="tonal" color="primary">{{ $t('add extra setting') }}</v-btn>
++            <v-btn prepend-icon="mdi-plus" @click="addExtraConfig" variant="flat" color="primary">{{ $t('add extra setting') }}</v-btn>
+           </div>
+         </div>
+         <!-- Users Configuration -->
+@@ -166,14 +166,14 @@
+                   <v-select :id="id" :items="availableCommands" v-model="nutSettings.server.users[i].instcmds" multiple chips hide-details="auto"></v-select>
+                 </formRow>
+                 <div class="f-item__remove">
+-                  <v-btn color="red" variant="tonal" size="small" @click="nutSettings.server.users.splice(i, 1)">{{ $t('delete') }}</v-btn>
++                  <v-btn color="red" variant="flat" size="small" @click="nutSettings.server.users.splice(i, 1)">{{ $t('delete') }}</v-btn>
+                 </div>
+               </div>
+             </v-card>
+           </v-col>
+         </v-row>
+         <div class="f-buttons">
+-          <v-btn prepend-icon="mdi-plus" @click="addUser" variant="tonal" color="primary">{{ $t('add ups user') }}</v-btn>
++          <v-btn prepend-icon="mdi-plus" @click="addUser" variant="flat" color="primary">{{ $t('add ups user') }}</v-btn>
+         </div>
+       </formSection>
+     </template>
+diff --git a/src/views/mosSettings/rsync.vue b/src/views/mosSettings/rsync.vue
+index 351bd5b..3b198d7 100644
+--- a/src/views/mosSettings/rsync.vue
++++ b/src/views/mosSettings/rsync.vue
+@@ -4,7 +4,7 @@
+       <v-alert type="info" variant="tonal" class="mt-4 mb-4" border="start">
+         <div class="d-flex align-center justify-space-between flex-wrap ga-2">
+           <span>{{ $t('enabling/disabling rsync daemon is located on the network settings page') }}.</span>
+-          <v-btn color="onPrimary" size="small" variant="outlined" prepend-icon="mdi-arrow-right" @click="$router.push('/mosSettings/networkServices')">{{ $t('network settings') }}</v-btn>
++          <v-btn color="primary" size="small" variant="flat" prepend-icon="mdi-arrow-right" @click="$router.push('/mosSettings/networkServices')">{{ $t('network settings') }}</v-btn>
+         </div>
+       </v-alert>
+       <label class="text-body2 text-medium-emphasis">{{ $t('content') }}</label>
+diff --git a/src/views/mosSettings/sensors.vue b/src/views/mosSettings/sensors.vue
+index bcea1a5..92077f1 100644
+--- a/src/views/mosSettings/sensors.vue
++++ b/src/views/mosSettings/sensors.vue
+@@ -1,8 +1,8 @@
+ <template>
+   <div class="list-page">
+     <pageHead :title="$t('sensors')" back>
+-      <v-btn variant="tonal" prepend-icon="mdi-cog" @click="editView()">{{ $t('form.edit_view') }}</v-btn>
+-      <v-btn color="primary" variant="tonal" prepend-icon="mdi-plus" @click="openCreateSensorDialog()">{{ $t('form.create_sensor') }}</v-btn>
++      <v-btn variant="flat" prepend-icon="mdi-cog" @click="editView()">{{ $t('form.edit_view') }}</v-btn>
++      <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="openCreateSensorDialog()">{{ $t('form.create_sensor') }}</v-btn>
+     </pageHead>
+     <div class="list-page__body">
+       <v-skeleton-loader v-if="sensorsLoading" type="card" />
+diff --git a/src/views/mosSettings/system.vue b/src/views/mosSettings/system.vue
+index 4eeadb2..a39eecf 100644
+--- a/src/views/mosSettings/system.vue
++++ b/src/views/mosSettings/system.vue
+@@ -71,7 +71,7 @@
+       </v-text-field>
+     </formRow>
+     <div class="f-buttons">
+-      <v-btn color="primary" size="small" variant="tonal" prepend-icon="mdi-plus" :disabled="!settingsSystem.ntp.enabled" @click="settingsSystem.ntp.servers.push('')">{{ $t('add ntp server') }}</v-btn>
++      <v-btn color="primary" size="small" variant="flat" prepend-icon="mdi-plus" :disabled="!settingsSystem.ntp.enabled" @click="settingsSystem.ntp.servers.push('')">{{ $t('add ntp server') }}</v-btn>
+     </div>
+     </formSection>
+     <formSection :title="$t('update settings')" :intro="$t('form.intro.updates')">
+diff --git a/src/views/mosSettings/users.vue b/src/views/mosSettings/users.vue
+index 2082866..fde9277 100644
+--- a/src/views/mosSettings/users.vue
++++ b/src/views/mosSettings/users.vue
+@@ -1,7 +1,7 @@
+ <template>
+   <div class="list-page">
+     <pageHead :title="$t('users')" back>
+-      <v-btn color="primary" variant="tonal" prepend-icon="mdi-plus" @click="openAddDialog()">{{ $t('form.add_user') }}</v-btn>
++      <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="openAddDialog()">{{ $t('form.add_user') }}</v-btn>
+     </pageHead>
+     <div class="list-page__body">
+       <v-skeleton-loader v-if="!usersLoaded" type="table-heading, table-row@5" :loading="!usersLoaded" class="mb-4" />
+diff --git a/src/views/mosSettings/zram.vue b/src/views/mosSettings/zram.vue
+index 39e8135..3bbdbf7 100644
+--- a/src/views/mosSettings/zram.vue
++++ b/src/views/mosSettings/zram.vue
+@@ -1,7 +1,7 @@
+ <template>
+   <div class="list-page">
+     <pageHead :title="$t('zram')" back>
+-      <v-btn color="primary" variant="tonal" prepend-icon="mdi-plus" @click="openCreateZramDeviceDialog()">{{ $t('form.add_zram') }}</v-btn>
++      <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="openCreateZramDeviceDialog()">{{ $t('form.add_zram') }}</v-btn>
+     </pageHead>
+     <div class="list-page__body">
+       <v-card fluid class="pa-0">
+diff --git a/src/views/notifications.vue b/src/views/notifications.vue
+index e78e2a9..46042d7 100644
+--- a/src/views/notifications.vue
++++ b/src/views/notifications.vue
+@@ -5,7 +5,7 @@
+         <div class="d-flex align-center flex-wrap ga-3 mb-4">
+           <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+           <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ t('notifications') }}</h2>
+-          <v-btn color="primary" variant="tonal" prepend-icon="mdi-check-all" @click="openReadAllDialog()">{{ $t('mark all as read') }}</v-btn>
++          <v-btn color="primary" variant="flat" prepend-icon="mdi-check-all" @click="openReadAllDialog()">{{ $t('mark all as read') }}</v-btn>
+           <v-spacer></v-spacer>
+           <v-btn text class="d-flex align-center" density="compact" @click="switchNotificationsOrder()">
+             <v-icon small class="mr-1">{{ notificationsOrder === 'desc' ? 'mdi-sort-descending' : 'mdi-sort-ascending' }}</v-icon>
+diff --git a/src/views/plugins.vue b/src/views/plugins.vue
+index ebcff87..7c98b7b 100644
+--- a/src/views/plugins.vue
++++ b/src/views/plugins.vue
+@@ -11,8 +11,8 @@
+             <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ t('plugins') }}</h2>
+           </div>
+           <div class="d-flex flex-wrap align-center ga-3 mb-4 px-3">
+-            <v-btn color="primary" variant="tonal" prepend-icon="mdi-plus" @click="addPlugins()">{{ $t('add plugins') }}</v-btn>
+-            <v-btn variant="tonal" prepend-icon="mdi-refresh" @click="checkUpdatePlugins()">{{ $t('check for updates') }}</v-btn>
++            <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="addPlugins()">{{ $t('add plugins') }}</v-btn>
++            <v-btn variant="flat" prepend-icon="mdi-refresh" @click="checkUpdatePlugins()">{{ $t('check for updates') }}</v-btn>
+           </div>
+         </v-row>
+       </v-container>
+diff --git a/src/views/pools.vue b/src/views/pools.vue
+index 14778e3..ae245ef 100644
+--- a/src/views/pools.vue
++++ b/src/views/pools.vue
+@@ -3,8 +3,8 @@
+     <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+       <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+         <pageHead :title="t('pools')">
+-          <v-btn color="primary" variant="tonal" prepend-icon="mdi-plus" @click="openCreatePoolDialog()">{{ $t('create pool') }}</v-btn>
+-          <v-btn color="primary" variant="tonal" prepend-icon="mdi-plus" @click="openCreateVPoolDialog()">{{ $t('create virtual pool') }}</v-btn>
++          <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="openCreatePoolDialog()">{{ $t('create pool') }}</v-btn>
++          <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="openCreateVPoolDialog()">{{ $t('create virtual pool') }}</v-btn>
+         </pageHead>
+       </v-container>
+       <v-container fluid class="pa-0">
+@@ -996,7 +996,7 @@
+             </v-list-item>
+           </v-list>
+         </div>
+-        <v-btn color="primary" variant="tonal" @click="openAddMergerfsDevicesDialog(manageMergerfsDevicesDialog.pool)" class="w-100">
++        <v-btn color="primary" variant="flat" @click="openAddMergerfsDevicesDialog(manageMergerfsDevicesDialog.pool)" class="w-100">
+           <v-icon size="18" class="mr-2">mdi-plus</v-icon>
+           {{ $t('add devices') }}
+         </v-btn>
+@@ -1044,7 +1044,7 @@
+             <p class="text-caption text-medium-emphasis">{{ $t('no parity devices') }}</p>
+           </div>
+         </div>
+-        <v-btn color="primary" variant="tonal" @click="startAddMergerfsParityDevice()" class="w-100">
++        <v-btn color="primary" variant="flat" @click="startAddMergerfsParityDevice()" class="w-100">
+           <v-icon size="18" class="mr-2">mdi-plus</v-icon>
+           {{ $t('add parity devices') }}
+         </v-btn>
+@@ -1097,7 +1097,7 @@
+             </v-list-item>
+           </v-list>
+         </div>
+-        <v-btn color="primary" variant="tonal" @click="openAddNonRaidDeviceDialog(manageNonRaidDevicesDialog.pool)" class="w-100">
++        <v-btn color="primary" variant="flat" @click="openAddNonRaidDeviceDialog(manageNonRaidDevicesDialog.pool)" class="w-100">
+           <v-icon size="18" class="mr-2">mdi-plus</v-icon>
+           {{ $t('add devices') }}
+         </v-btn>
+@@ -1143,7 +1143,7 @@
+             <p class="text-caption text-medium-emphasis">{{ $t('no parity devices') }}</p>
+           </div>
+         </div>
+-        <v-btn color="primary" variant="tonal" @click="openAddNonRaidParityDialog(manageNonRaidParityDevicesDialog.pool)" class="w-100">
++        <v-btn color="primary" variant="flat" @click="openAddNonRaidParityDialog(manageNonRaidParityDevicesDialog.pool)" class="w-100">
+           <v-icon size="18" class="mr-2">mdi-plus</v-icon>
+           {{ $t('add parity devices') }}
+         </v-btn>
+@@ -1522,9 +1522,9 @@
+               <span class="text-body-2 font-weight-medium">{{ $t('data devices') }}</span>
+               <v-btn
+                 v-if="getAvailableSpindownDevices(btrfsSettingsDialog.pool, btrfsSettingsDialog.pool.data_devices, btrfsSettingsDialog.spindown.data_devices).length > 0"
+-                variant="text"
++                variant="flat"
+                 size="small"
+-                color="success"
++                color="primary"
+                 prepend-icon="mdi-plus"
+                 @click="openAddSpindownDeviceDialog('btrfs-data', btrfsSettingsDialog.pool, btrfsSettingsDialog.pool.data_devices, btrfsSettingsDialog.spindown.data_devices)"
+               >{{ $t('add device') }}</v-btn>
+@@ -1567,9 +1567,9 @@
+               <span class="text-body-2 font-weight-medium">{{ $t('parity devices') }}</span>
+               <v-btn
+                 v-if="getAvailableSpindownDevices(btrfsSettingsDialog.pool, btrfsSettingsDialog.pool.parity_devices, btrfsSettingsDialog.spindown.parity_devices).length > 0"
+-                variant="text"
++                variant="flat"
+                 size="small"
+-                color="success"
++                color="primary"
+                 prepend-icon="mdi-plus"
+                 @click="openAddSpindownDeviceDialog('btrfs-parity', btrfsSettingsDialog.pool, btrfsSettingsDialog.pool.parity_devices, btrfsSettingsDialog.spindown.parity_devices)"
+               >{{ $t('add parity device') }}</v-btn>
+@@ -1719,9 +1719,9 @@
+               <span class="text-body-2 font-weight-medium">{{ $t('data devices') }}</span>
+               <v-btn
+                 v-if="getAvailableSpindownDevices(mergerfsSettingsDialog.pool, mergerfsSettingsDialog.pool.data_devices, mergerfsSettingsDialog.spindown.data_devices).length > 0"
+-                variant="text"
++                variant="flat"
+                 size="small"
+-                color="success"
++                color="primary"
+                 prepend-icon="mdi-plus"
+                 @click="openAddSpindownDeviceDialog('mergerfs-data', mergerfsSettingsDialog.pool, mergerfsSettingsDialog.pool.data_devices, mergerfsSettingsDialog.spindown.data_devices)"
+               >{{ $t('add device') }}</v-btn>
+@@ -1764,9 +1764,9 @@
+               <span class="text-body-2 font-weight-medium">{{ $t('parity devices') }}</span>
+               <v-btn
+                 v-if="getAvailableSpindownDevices(mergerfsSettingsDialog.pool, mergerfsSettingsDialog.pool.parity_devices, mergerfsSettingsDialog.spindown.parity_devices).length > 0"
+-                variant="text"
++                variant="flat"
+                 size="small"
+-                color="success"
++                color="primary"
+                 prepend-icon="mdi-plus"
+                 @click="openAddSpindownDeviceDialog('mergerfs-parity', mergerfsSettingsDialog.pool, mergerfsSettingsDialog.pool.parity_devices, mergerfsSettingsDialog.spindown.parity_devices)"
+               >{{ $t('add parity device') }}</v-btn>
+@@ -1851,9 +1851,9 @@
+               <span class="text-body-2 font-weight-medium">{{ $t('data devices') }}</span>
+               <v-btn
+                 v-if="getAvailableSpindownDevices(nonraidSettingsDialog.pool, nonraidSettingsDialog.pool.data_devices, nonraidSettingsDialog.spindown.data_devices).length > 0"
+-                variant="text"
++                variant="flat"
+                 size="small"
+-                color="success"
++                color="primary"
+                 prepend-icon="mdi-plus"
+                 @click="openAddSpindownDeviceDialog('nonraid-data', nonraidSettingsDialog.pool, nonraidSettingsDialog.pool.data_devices, nonraidSettingsDialog.spindown.data_devices)"
+               >{{ $t('add device') }}</v-btn>
+@@ -1896,9 +1896,9 @@
+               <span class="text-body-2 font-weight-medium">{{ $t('parity devices') }}</span>
+               <v-btn
+                 v-if="getAvailableSpindownDevices(nonraidSettingsDialog.pool, nonraidSettingsDialog.pool.parity_devices, nonraidSettingsDialog.spindown.parity_devices).length > 0"
+-                variant="text"
++                variant="flat"
+                 size="small"
+-                color="success"
++                color="primary"
+                 prepend-icon="mdi-plus"
+                 @click="openAddSpindownDeviceDialog('nonraid-parity', nonraidSettingsDialog.pool, nonraidSettingsDialog.pool.parity_devices, nonraidSettingsDialog.spindown.parity_devices)"
+               >{{ $t('add parity device') }}</v-btn>
+@@ -1981,7 +1981,7 @@
+         </formRow>
+         <formRow :label="$t('paths')" width="l" v-slot="{ id }">
+           <div :id="id">
+-            <v-btn variant="tonal" size="small" prepend-icon="mdi-plus" @click="openVpoolFsDialog()">{{ $t('add path') }}</v-btn>
++            <v-btn variant="flat" size="small" prepend-icon="mdi-plus" @click="openVpoolFsDialog()">{{ $t('add path') }}</v-btn>
+             <div v-if="createVpoolDialog.paths.length" class="mt-2">
+               <v-chip v-for="(path, index) in createVpoolDialog.paths" :key="index" closable @click:close="createVpoolDialog.paths.splice(index, 1)" class="mr-2 mb-2">{{ path }}</v-chip>
+             </div>
+diff --git a/src/views/remoteMounting.vue b/src/views/remoteMounting.vue
+index 4877010..82a549c 100644
+--- a/src/views/remoteMounting.vue
++++ b/src/views/remoteMounting.vue
+@@ -5,7 +5,7 @@
+         <div class="d-flex align-center flex-wrap ga-3 mb-4">
+           <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+           <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ t('remote mounting') }}</h2>
+-          <v-btn color="primary" variant="tonal" prepend-icon="mdi-plus" @click="openCreateMountDialog()">{{ $t('create remote mount') }}</v-btn>
++          <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="openCreateMountDialog()">{{ $t('create remote mount') }}</v-btn>
+         </div>
+       </v-container>
+       <v-container fluid class="pa-0">
+diff --git a/src/views/shares.vue b/src/views/shares.vue
+index 0c79764..eca629f 100644
+--- a/src/views/shares.vue
++++ b/src/views/shares.vue
+@@ -3,8 +3,8 @@
+     <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+       <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+         <pageHead :title="t('shares')">
+-          <v-btn color="primary" variant="tonal" prepend-icon="mdi-plus" @click="openCreateSmbDialog()">{{ $t('add smb share') }}</v-btn>
+-          <v-btn color="primary" variant="tonal" prepend-icon="mdi-plus" @click="openCreateNfsDialog()">{{ $t('add nfs share') }}</v-btn>
++          <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="openCreateSmbDialog()">{{ $t('add smb share') }}</v-btn>
++          <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="openCreateNfsDialog()">{{ $t('add nfs share') }}</v-btn>
+         </pageHead>
+       </v-container>
+       <v-container fluid class="pa-0">
+diff --git a/src/views/vm.vue b/src/views/vm.vue
+index c67cb90..dfa636e 100644
+--- a/src/views/vm.vue
++++ b/src/views/vm.vue
+@@ -6,7 +6,7 @@
+           <div class="d-flex align-center flex-wrap ga-3 mb-4">
+             <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+             <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ t('vm') }}</h2>
+-            <v-btn color="primary" variant="tonal" prepend-icon="mdi-plus" @click="openCreateVmDialog()">{{ $t('create vm') }}</v-btn>
++            <v-btn color="primary" variant="flat" prepend-icon="mdi-plus" @click="openCreateVmDialog()">{{ $t('create vm') }}</v-btn>
+             <v-spacer />
+             <helpTip class="flex-grow-1" :text="$t('pageHelp.vm.search')">
+               <v-text-field v-model="searchTerm" :aria-label="t('search')" :placeholder="t('search')" density="compact" hide-details clearable class="search-field" prepend-inner-icon="mdi-magnify" />
+@@ -268,7 +268,7 @@
+         <!-- Disks Configuration -->
+         <formSection :title="$t('disks')">
+           <template #actions>
+-            <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus" @click="addDisk()">{{ $t('Add Disk') }}</v-btn>
++            <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-plus" @click="addDisk()">{{ $t('Add Disk') }}</v-btn>
+           </template>
+           <div v-for="(disk, index) in newVm.disks" :key="index" class="f-item">
+             <div class="f-item__head">
+@@ -309,7 +309,7 @@
+         <!-- CD-ROM Configuration -->
+         <formSection :title="$t('CD-ROM')">
+           <template #actions>
+-            <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus" @click="addCdrom()">{{ $t('Add CD-ROM') }}</v-btn>
++            <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-plus" @click="addCdrom()">{{ $t('Add CD-ROM') }}</v-btn>
+           </template>
+           <div v-for="(cdrom, index) in newVm.cdroms" :key="index" class="f-item">
+             <div class="f-item__head">
+@@ -365,7 +365,7 @@
+         <!-- Networks Configuration -->
+         <formSection :title="$t('network adapter')">
+           <template #actions>
+-            <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus" @click="addNetwork()">{{ $t('Add adapter') }}</v-btn>
++            <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-plus" @click="addNetwork()">{{ $t('Add adapter') }}</v-btn>
+           </template>
+           <div v-for="(network, index) in newVm.networks" :key="index" class="f-item">
+             <div class="f-item__head">
+@@ -406,7 +406,7 @@
+         <!-- Host Devices Configuration -->
+         <formSection :title="$t('host devices')">
+           <template #actions>
+-            <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus" @click="addHostDevice()">{{ $t('Add Host Device') }}</v-btn>
++            <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-plus" @click="addHostDevice()">{{ $t('Add Host Device') }}</v-btn>
+           </template>
+           <div v-for="(hostdevice, index) in newVm.hostdevices" :key="index" class="f-item">
+             <div class="f-item__head">
+@@ -429,7 +429,7 @@
+         <!-- USB Devices Configuration -->
+         <formSection :title="$t('usb devices')">
+           <template #actions>
+-            <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus" @click="addUsbDevice()">{{ $t('Add USB Device') }}</v-btn>
++            <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-plus" @click="addUsbDevice()">{{ $t('Add USB Device') }}</v-btn>
+           </template>
+           <div v-for="(usbdevice, index) in newVm.usbdevices" :key="index" class="f-item">
+             <div class="f-item__head">
+@@ -579,7 +579,7 @@
+         <!-- Disks Configuration -->
+         <formSection :title="$t('disks')">
+           <template #actions>
+-            <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus" @click="addDiskEdit">{{ $t('Add Disk') }}</v-btn>
++            <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-plus" @click="addDiskEdit">{{ $t('Add Disk') }}</v-btn>
+           </template>
+           <div v-for="(disk, index) in editedVm.disks" :key="index" class="f-item">
+             <div class="f-item__head">
+@@ -620,7 +620,7 @@
+         <!-- CD-ROM Configuration -->
+         <formSection :title="$t('CD-ROM')">
+           <template #actions>
+-            <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus" @click="addCdromEdit">{{ $t('Add CD-ROM') }}</v-btn>
++            <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-plus" @click="addCdromEdit">{{ $t('Add CD-ROM') }}</v-btn>
+           </template>
+           <div v-for="(cdrom, index) in editedVm.cdroms" :key="index" class="f-item">
+             <div class="f-item__head">
+@@ -676,7 +676,7 @@
+         <!-- Networks Configuration -->
+         <formSection :title="$t('network adapter')">
+           <template #actions>
+-            <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus" @click="addNetworkEdit">{{ $t('Add adapter') }}</v-btn>
++            <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-plus" @click="addNetworkEdit">{{ $t('Add adapter') }}</v-btn>
+           </template>
+           <div v-for="(network, index) in editedVm.networks" :key="index" class="f-item">
+             <div class="f-item__head">
+@@ -717,7 +717,7 @@
+         <!-- Host Devices Configuration -->
+         <formSection :title="$t('host devices')">
+           <template #actions>
+-            <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus" @click="addHostDeviceEdit">{{ $t('Add Host Device') }}</v-btn>
++            <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-plus" @click="addHostDeviceEdit">{{ $t('Add Host Device') }}</v-btn>
+           </template>
+           <div v-for="(hostdevice, index) in editedVm.hostdevices" :key="index" class="f-item">
+             <div class="f-item__head">
+@@ -740,7 +740,7 @@
+         <!-- USB Devices Configuration -->
+         <formSection :title="$t('usb devices')">
+           <template #actions>
+-            <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus" @click="addUsbDeviceEdit">{{ $t('Add USB Device') }}</v-btn>
++            <v-btn variant="flat" color="primary" size="small" prepend-icon="mdi-plus" @click="addUsbDeviceEdit">{{ $t('Add USB Device') }}</v-btn>
+           </template>
+           <div v-for="(usbdevice, index) in editedVm.usbdevices" :key="index" class="f-item">
+             <div class="f-item__head">

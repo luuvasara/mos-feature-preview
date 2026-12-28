@@ -1,0 +1,67 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 12:10:44 +0200
+Subject: [PATCH] Dashboard and notifications: a named button beside the title
+ instead of the floating one
+
+---
+ src/views/dashboard.vue     | 8 ++------
+ src/views/notifications.vue | 8 ++------
+ 2 files changed, 4 insertions(+), 12 deletions(-)
+
+diff --git a/src/views/dashboard.vue b/src/views/dashboard.vue
+index 49ff2ec..37b7ffb 100644
+--- a/src/views/dashboard.vue
++++ b/src/views/dashboard.vue
+@@ -2,9 +2,10 @@
+   <v-container fluid class="d-flex justify-center">
+     <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+       <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <div class="d-flex align-center ga-3 mb-4">
++        <div class="d-flex align-center flex-wrap ga-3 mb-4">
+           <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+           <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ t('dashboard') }}</h2>
++          <v-btn color="primary" variant="tonal" prepend-icon="mdi-tune" @click="settingsDialog = true">{{ $t('visibility') }}</v-btn>
+         </div>
+       </v-container>
+ 
+@@ -78,11 +79,6 @@
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+-
+-  <!-- Floating Action Button -->
+-  <v-fab :aria-label="$t('visibility')" :title="$t('visibility')" color="primary" @click="settingsDialog = true" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+-    <v-icon>mdi-tune</v-icon>
+-  </v-fab>
+ </template>
+ 
+ <script setup>
+diff --git a/src/views/notifications.vue b/src/views/notifications.vue
+index 4679838..e78e2a9 100644
+--- a/src/views/notifications.vue
++++ b/src/views/notifications.vue
+@@ -2,9 +2,10 @@
+   <v-container fluid class="d-flex justify-center">
+     <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+       <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <div class="d-flex align-center ga-3 mb-4">
++        <div class="d-flex align-center flex-wrap ga-3 mb-4">
+           <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+           <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ t('notifications') }}</h2>
++          <v-btn color="primary" variant="tonal" prepend-icon="mdi-check-all" @click="openReadAllDialog()">{{ $t('mark all as read') }}</v-btn>
+           <v-spacer></v-spacer>
+           <v-btn text class="d-flex align-center" density="compact" @click="switchNotificationsOrder()">
+             <v-icon small class="mr-1">{{ notificationsOrder === 'desc' ? 'mdi-sort-descending' : 'mdi-sort-ascending' }}</v-icon>
+@@ -93,11 +94,6 @@
+     </v-card>
+   </v-dialog>
+ 
+-  <!-- Floating Action Button -->
+-  <v-fab @click="openReadAllDialog()" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+-    <v-icon>mdi-check-all</v-icon>
+-  </v-fab>
+-
+   <!-- Loading Overlay -->
+ </template>
+ 

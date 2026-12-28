@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Sun, 27 Dec 2026 13:24:17 +0200
+Subject: [PATCH] mos-snapraid: do not report a run that failed as completed
+
+The exit status of snapraid was lost in the pipe and the result was read from the log only. A killed or rejected run was reported as completed. A non-zero status without an exit line in the log is now reported as failed, and the stored check result is left as it was.
+---
+ rootfs_files/usr/local/bin/mos-snapraid | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/rootfs_files/usr/local/bin/mos-snapraid b/rootfs_files/usr/local/bin/mos-snapraid
+index 1b812c4..b6dd305 100644
+--- a/rootfs_files/usr/local/bin/mos-snapraid
++++ b/rootfs_files/usr/local/bin/mos-snapraid
+@@ -89,6 +89,7 @@ done
+   notify -t "SnapRAID" -m "Starting SnapRAID operation $2 for Pool: $1" -p "info"
+   snapraid -c /boot/config/snapraid/$1.conf$FIX_DISKS -l ">&2" $2 2>&1 1>/run/snapraid/$1.socket \
+     | tail -c "${SNAPRAID_LOG_LIMIT:-20971520}" > /var/log/snapraid/${1}-${2%% *}
++  SNAPRAID_EXIT=${PIPESTATUS[0]}
+ 
+   # Sync filesystems and wait for additional 3 minutes
+   sync
+@@ -101,8 +102,11 @@ done
+     fi
+   done
+ 
++  # A run that was killed or never started leaves no exit line in the log
++  if [ "$SNAPRAID_EXIT" != "0" ] && ! grep -q "^summary:exit:" /var/log/snapraid/${1}-${2%% *} ; then
++    notify -t "SnapRAID" -m "SnapRAID operation $2 for Pool: $1 failed with exit status $SNAPRAID_EXIT, please check your logs" -p "alert"
+   # Make sure to write results file when check is issued
+-  if [ "$2" == "check" ] ; then
++  elif [ "$2" == "check" ] ; then
+     # Check if results file is present
+     if [ ! -f /boot/config/snapraid/$1.results ] ; then
+       echo "{}" > /boot/config/snapraid/$1.results

@@ -1,0 +1,388 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:31:46 +0200
+Subject: [PATCH] Settings, VM and LXC service: a help text for every field
+
+---
+ src/locales/en.json                  |  25 ++++
+ src/views/mosSettings/lxcService.vue | 103 +++++++++------
+ src/views/mosSettings/vmService.vue  | 181 +++++++++++++++------------
+ 3 files changed, 189 insertions(+), 120 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index c75961c..bf21faa 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -2196,6 +2196,31 @@
+       "backup_label": "Names the new drive as a backup (label ending in _BACKUP), so it is not mistaken for the running one. Default: off.",
+       "restore": "Puts the settings from a MOS backup file on the new drive instead of the current ones. Default: off.",
+       "tar_file": "The backup file to take the settings from."
++    },
++    "vm": {
++      "enabled": "Runs virtual machines. Switching it off stops the service they need. Default: off.",
++      "directory": "Where MOS keeps the settings and state of your virtual machines. Put it on a fast pool. Example: /mnt/main/system/vm.",
++      "vdisk_directory": "Where new virtual disks are created. They grow large: choose a pool with room. A mergerfs pool is allowed here.",
++      "iommu": "Shows whether the computer can hand a whole device, such as a graphics card, to a virtual machine. If not ticked, switch on IOMMU (VT-d or AMD-Vi) in the BIOS. Read only.",
++      "virtio": "Driver CD for Windows guests, needed for them to see virtual disks and network cards. Pick a version and press the download icon; it comes from fedorapeople.org.",
++      "hugepages": "Sets memory aside in large blocks at start for virtual machines, which can make them faster. That memory is not available to anything else. Default: off.",
++      "hugepages_total": "Number of blocks to set aside. Example: with blocks of 2 MB, 4096 is 8 GB.",
++      "hugepage_size": "Size of one block, given by the system. Read only.",
++      "hugepages_used": "Blocks in use now. Read only.",
++      "hugepages_free": "Blocks set aside and not yet used. Read only."
++    },
++    "lxc": {
++      "enabled": "Runs LXC containers, lightweight Linux systems next to MOS. Switching it off stops all of them. Default: off.",
++      "bridge": "Starts LXC's own private network (lxcbr0) inside the server. Containers on it reach out through the server but are not visible in your home network. Default: off.",
++      "directory": "Where containers and their files are stored. Use a fast pool; a mergerfs or NonRAID pool mount is refused. Example: /mnt/main/system/lxc.",
++      "start_wait": "Seconds to wait before containers with autostart are started, for example until storage they need is ready. Default: 0.",
++      "registry": "Server that new container images are downloaded from. Empty uses images.linuxcontainers.org; set a mirror if that one is slow or unreachable.",
++      "backing": "directory: each container is a folder, works everywhere. btrfs: each is a subvolume, which allows snapshots; the LXC directory must be on btrfs. Default: directory.",
++      "backup_path": "Where container backups are written. Choose another drive than the containers use. Example: /mnt/main/backups/lxc.",
++      "keep": "How many backups of each container are kept; older ones are deleted. Default: 3.",
++      "compression": "0 to 9: higher makes smaller backups and takes longer. Default: 6.",
++      "threads": "Processor threads used to compress a backup. 0, the default, uses half of them.",
++      "snapshot": "Backs up from a btrfs snapshot, so the container keeps running. Only for containers with btrfs storage. Default: off."
+     }
+   }
+ }
+diff --git a/src/views/mosSettings/lxcService.vue b/src/views/mosSettings/lxcService.vue
+index 071c561..27da4a3 100644
+--- a/src/views/mosSettings/lxcService.vue
++++ b/src/views/mosSettings/lxcService.vue
+@@ -16,48 +16,70 @@
+         <v-skeleton-loader :loading="lxcServiceLoading" type="card" class="w-100">
+           <v-card fluid style="margin-bottom: 80px" class="pa-0">
+             <v-card-text>
+-              <v-switch :label="$t('lxc service')" color="green" inset density="compact" v-model="settingsLXC.enabled" hide-details="auto"></v-switch>
+-              <v-switch :label="$t('bridge')" color="green" inset density="compact" v-model="settingsLXC.bridge"></v-switch>
+-              <v-text-field
+-                :label="$t('directory')"
+-                v-model="settingsLXC.directory"
+-                append-inner-icon="mdi-folder"
+-                @click:append-inner="
+-                  openFsDialog((item) => {
+-                    settingsLXC.directory = item.path;
+-                  })
+-                "
+-              ></v-text-field>
+-              <v-text-field :label="$t('start wait (seconds)')" type="number" v-model="settingsLXC.start_wait"></v-text-field>
+-              <v-text-field :label="$t('lxc registry')" v-model="settingsLXC.lxc_registry" placeholder="images.linuxcontainers.org or empty"></v-text-field>
+-              <v-select
+-                :items="[
+-                  { label: $t('directory'), value: 'directory' },
+-                  { label: $t('btrfs'), value: 'btrfs' },
+-                ]"
+-                item-title="label"
+-                item-value="value"
+-                :label="$t('backing storage')"
+-                v-model="settingsLXC.backing_storage"
+-              />
++              <helpTip :text="$t('helpText.lxc.enabled')" inline>
++                <v-switch :label="$t('lxc service')" color="green" inset density="compact" v-model="settingsLXC.enabled" hide-details="auto"></v-switch>
++              </helpTip>
++              <helpTip :text="$t('helpText.lxc.bridge')" inline>
++                <v-switch :label="$t('bridge')" color="green" inset density="compact" v-model="settingsLXC.bridge"></v-switch>
++              </helpTip>
++              <helpTip :text="$t('helpText.lxc.directory')">
++                <v-text-field
++                  :label="$t('directory')"
++                  v-model="settingsLXC.directory"
++                  append-inner-icon="mdi-folder"
++                  @click:append-inner="
++                    openFsDialog((item) => {
++                      settingsLXC.directory = item.path;
++                    })
++                  "
++                ></v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.lxc.start_wait')">
++                <v-text-field :label="$t('start wait (seconds)')" type="number" v-model="settingsLXC.start_wait"></v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.lxc.registry')">
++                <v-text-field :label="$t('lxc registry')" v-model="settingsLXC.lxc_registry" placeholder="images.linuxcontainers.org or empty"></v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.lxc.backing')">
++                <v-select
++                  :items="[
++                    { label: $t('directory'), value: 'directory' },
++                    { label: $t('btrfs'), value: 'btrfs' },
++                  ]"
++                  item-title="label"
++                  item-value="value"
++                  :label="$t('backing storage')"
++                  v-model="settingsLXC.backing_storage"
++                />
++              </helpTip>
+               <v-divider class="my-2"></v-divider>
+               <span class="text-title-medium font-weight-medium">{{ $t('backup') }}</span>
+-              <v-text-field
+-                class="mt-4"
+-                :label="$t('backup path')"
+-                v-model="settingsLXC.backup_path"
+-                append-inner-icon="mdi-folder"
+-                placeholder="/path/to/backup/location"
+-                @click:append-inner="
+-                  openFsDialog((item) => {
+-                    settingsLXC.backup_path = item.path;
+-                  })
+-                "
+-              ></v-text-field>
+-              <v-text-field :label="$t('backups to keep')" type="number" v-model.number="settingsLXC.backups_to_keep" :min="0" :max="50" />
+-              <v-slider v-model="settingsLXC.compression" :min="0" :max="9" step="1" :label="$t('compression')" thumb-label />
+-              <v-text-field :label="$t('threads')" type="number" v-model.number="settingsLXC.threads" :min="0" :max="100"></v-text-field>
+-              <v-switch :label="$t('use snapshot for backups')" color="green" inset density="compact" v-model="settingsLXC.use_snapshot" hide-details="auto"></v-switch>
++              <helpTip :text="$t('helpText.lxc.backup_path')">
++                <v-text-field
++                  class="mt-4"
++                  :label="$t('backup path')"
++                  v-model="settingsLXC.backup_path"
++                  append-inner-icon="mdi-folder"
++                  placeholder="/path/to/backup/location"
++                  @click:append-inner="
++                    openFsDialog((item) => {
++                      settingsLXC.backup_path = item.path;
++                    })
++                  "
++                ></v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.lxc.keep')">
++                <v-text-field :label="$t('backups to keep')" type="number" v-model.number="settingsLXC.backups_to_keep" :min="0" :max="50" />
++              </helpTip>
++              <helpTip :text="$t('helpText.lxc.compression')">
++                <v-slider v-model="settingsLXC.compression" :min="0" :max="9" step="1" :label="$t('compression')" thumb-label />
++              </helpTip>
++              <helpTip :text="$t('helpText.lxc.threads')">
++                <v-text-field :label="$t('threads')" type="number" v-model.number="settingsLXC.threads" :min="0" :max="100"></v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.lxc.snapshot')" inline>
++                <v-switch :label="$t('use snapshot for backups')" color="green" inset density="compact" v-model="settingsLXC.use_snapshot" hide-details="auto"></v-switch>
++              </helpTip>
+             </v-card-text>
+           </v-card>
+         </v-skeleton-loader>
+@@ -81,6 +103,7 @@ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
+ import fsNavigatorDialog from '@/components/fsNavigatorDialog.vue';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const fsDialog = ref(false);
+ const fsDialogCallback = ref(null);
+diff --git a/src/views/mosSettings/vmService.vue b/src/views/mosSettings/vmService.vue
+index 9794fc1..8f0cd2c 100644
+--- a/src/views/mosSettings/vmService.vue
++++ b/src/views/mosSettings/vmService.vue
+@@ -16,46 +16,56 @@
+         <v-skeleton-loader :loading="vmServiceLoading" type="card" class="w-100">
+           <v-card fluid style="margin-bottom: 80px" class="pa-0">
+             <v-card-text>
+-              <v-switch :label="$t('enabled')" color="green" inset density="compact" v-model="vmSettings.enabled"></v-switch>
+-              <v-text-field
+-                :label="$t('directory')"
+-                v-model="vmSettings.directory"
+-                append-inner-icon="mdi-folder"
+-                @click:append-inner="
+-                  openFsDialog((item) => {
+-                    vmSettings.directory = item.path;
+-                  })
+-                "
+-              ></v-text-field>
+-              <v-text-field
+-                :label="$t('vdisk directory')"
+-                v-model="vmSettings.vdisk_directory"
+-                append-inner-icon="mdi-folder"
+-                @click:append-inner="
+-                  openFsDialog((item) => {
+-                    vmSettings.vdisk_directory = item.path;
+-                  })
+-                "
+-                hide-details="auto"
+-              ></v-text-field>
+-              <v-checkbox :label="$t('iommu active')" color="green" v-model="vmSettings.iommu_active" readonly hide-details="auto" />
++              <helpTip :text="$t('helpText.vm.enabled')" inline>
++                <v-switch :label="$t('enabled')" color="green" inset density="compact" v-model="vmSettings.enabled"></v-switch>
++              </helpTip>
++              <helpTip :text="$t('helpText.vm.directory')">
++                <v-text-field
++                  :label="$t('directory')"
++                  v-model="vmSettings.directory"
++                  append-inner-icon="mdi-folder"
++                  @click:append-inner="
++                    openFsDialog((item) => {
++                      vmSettings.directory = item.path;
++                    })
++                  "
++                ></v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.vm.vdisk_directory')">
++                <v-text-field
++                  :label="$t('vdisk directory')"
++                  v-model="vmSettings.vdisk_directory"
++                  append-inner-icon="mdi-folder"
++                  @click:append-inner="
++                    openFsDialog((item) => {
++                      vmSettings.vdisk_directory = item.path;
++                    })
++                  "
++                  hide-details="auto"
++                ></v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.vm.iommu')" inline>
++                <v-checkbox :label="$t('iommu active')" color="green" v-model="vmSettings.iommu_active" readonly hide-details="auto" />
++              </helpTip>
+               <v-divider class="my-4"></v-divider>
+               <span class="text-title-medium font-weight-medium">{{ $t('virtio isos') }}</span>
+               <v-row class="no-gutters mt-2">
+                 <v-col cols="12" lg="12" md="12" sm="12">
+-                  <v-select
+-                    :items="virtioIsos"
+-                    item-title="version"
+-                    :label="$t('available virtio iso versions')"
+-                    density="comfortable"
+-                    outlined
+-                    class="mt-2"
+-                    hide-details="auto"
+-                    v-model="selectedVirtioIso"
+-                    :loading="loadingVirtioIsos"
+-                    append-icon="mdi-download"
+-                    @click:append="downloadVirtioIso(selectedVirtioIso)"
+-                  ></v-select>
++                  <helpTip :text="$t('helpText.vm.virtio')">
++                    <v-select
++                      :items="virtioIsos"
++                      item-title="version"
++                      :label="$t('available virtio iso versions')"
++                      density="comfortable"
++                      outlined
++                      class="mt-2"
++                      hide-details="auto"
++                      v-model="selectedVirtioIso"
++                      :loading="loadingVirtioIsos"
++                      append-icon="mdi-download"
++                      @click:append="downloadVirtioIso(selectedVirtioIso)"
++                    ></v-select>
++                  </helpTip>
+                 </v-col>
+               </v-row>
+               <p class="mt-2">{{ $t('installed virtio isos') }}:</p>
+@@ -66,58 +76,68 @@
+               <v-btn class="mt-4" @click="cleanupVirtioIsos()">{{ $t('cleanup virtio isos') }}</v-btn>
+               <v-divider class="my-4"></v-divider>
+               <span class="text-title-medium font-weight-medium">{{ $t('huge pages') }}</span>
+-              <v-switch :label="$t('enabled')" color="green" inset density="compact" v-model="vmSettings.hugepages.enabled" class="mt-2 mb-2" hide-details="auto"></v-switch>
++              <helpTip :text="$t('helpText.vm.hugepages')" inline>
++                <v-switch :label="$t('enabled')" color="green" inset density="compact" v-model="vmSettings.hugepages.enabled" class="mt-2 mb-2" hide-details="auto"></v-switch>
++              </helpTip>
+               <v-row class="no-gutters mt-4">
+                 <v-col cols="12" lg="3" md="3" sm="12">
+-                  <v-text-field
+-                    :label="$t('set huge pages')"
+-                    type="number"
+-                    density="comfortable"
+-                    outlined
+-                    hide-details="auto"
+-                    v-model="vmSettings.hugepages.total"
+-                    :disabled="!vmSettings.hugepages.enabled"
+-                  ></v-text-field>
++                  <helpTip :text="$t('helpText.vm.hugepages_total')">
++                    <v-text-field
++                      :label="$t('set huge pages')"
++                      type="number"
++                      density="comfortable"
++                      outlined
++                      hide-details="auto"
++                      v-model="vmSettings.hugepages.total"
++                      :disabled="!vmSettings.hugepages.enabled"
++                    ></v-text-field>
++                  </helpTip>
+                 </v-col>
+                 <v-col cols="12" lg="3" md="3" sm="12">
+-                  <v-text-field
+-                    :label="$t('system huge page size')"
+-                    type="number"
+-                    density="comfortable"
+-                    outlined
+-                    hide-details="auto"
+-                    v-model="vmSettings.hugepages.size_mb"
+-                    :disabled="!vmSettings.hugepages.enabled"
+-                    readonly
+-                    suffix="MB"
+-                  ></v-text-field>
++                  <helpTip :text="$t('helpText.vm.hugepage_size')">
++                    <v-text-field
++                      :label="$t('system huge page size')"
++                      type="number"
++                      density="comfortable"
++                      outlined
++                      hide-details="auto"
++                      v-model="vmSettings.hugepages.size_mb"
++                      :disabled="!vmSettings.hugepages.enabled"
++                      readonly
++                      suffix="MB"
++                    ></v-text-field>
++                  </helpTip>
+                 </v-col>
+                 <v-col cols="12" lg="3" md="3" sm="12">
+-                  <v-text-field
+-                    :label="$t('huge pages')"
+-                    type="number"
+-                    density="comfortable"
+-                    outlined
+-                    hide-details="auto"
+-                    v-model="usedHugePages"
+-                    :disabled="!vmSettings.hugepages.enabled"
+-                    readonly
+-                    prepend-inner-icon="mdi-calculator"
+-                    suffix="MB"
+-                  >
+-                  </v-text-field>
++                  <helpTip :text="$t('helpText.vm.hugepages_used')">
++                    <v-text-field
++                      :label="$t('huge pages')"
++                      type="number"
++                      density="comfortable"
++                      outlined
++                      hide-details="auto"
++                      v-model="usedHugePages"
++                      :disabled="!vmSettings.hugepages.enabled"
++                      readonly
++                      prepend-inner-icon="mdi-calculator"
++                      suffix="MB"
++                    >
++                    </v-text-field>
++                  </helpTip>
+                 </v-col>
+                 <v-col cols="12" lg="3" md="3" sm="12">
+-                  <v-text-field
+-                    :label="$t('free huge pages')"
+-                    type="number"
+-                    density="comfortable"
+-                    outlined
+-                    hide-details="auto"
+-                    v-model="vmSettings.hugepages.free"
+-                    readonly
+-                    :disabled="!vmSettings.hugepages.enabled"
+-                  ></v-text-field>
++                  <helpTip :text="$t('helpText.vm.hugepages_free')">
++                    <v-text-field
++                      :label="$t('free huge pages')"
++                      type="number"
++                      density="comfortable"
++                      outlined
++                      hide-details="auto"
++                      v-model="vmSettings.hugepages.free"
++                      readonly
++                      :disabled="!vmSettings.hugepages.enabled"
++                    ></v-text-field>
++                  </helpTip>
+                 </v-col>
+               </v-row>
+             </v-card-text>
+@@ -143,6 +163,7 @@ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
+ import fsNavigatorDialog from '@/components/fsNavigatorDialog.vue';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const fsDialog = ref(false);
+ const fsDialogCallback = ref(null);

@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:28:01 +0200
+Subject: [PATCH] nut-server: the shutdown timer starts, the UPS is seen after
+ a start, stopped containers return
+
+upsmon has one NOTIFYCMD, mos-notify, and nothing ran upssched: with shutdown
+mode 'timer' the server never shut down. mos-notify now runs upssched first.
+
+In timer mode the script made /run/nut/upssched before check_var_directory,
+so after a start /run/nut was root:root 755 and the driver, running as nut,
+could not create its socket. The pipe and lock of upssched are now directly
+in /run/nut, which check_var_directory makes.
+
+A waiting timer is ended when the services stop: it outlived upsmon, and after
+a restart with the power back it still shut the server down.
+
+mos-start asks MOS, after it started NUT, to start what was stopped for a
+power failure before the last shutdown.
+---
+ rootfs_files/etc/init.d/nut-server   | 13 +++++++++----
+ rootfs_files/usr/local/bin/mos-start |  2 ++
+ 2 files changed, 11 insertions(+), 4 deletions(-)
+
+diff --git a/rootfs_files/etc/init.d/nut-server b/rootfs_files/etc/init.d/nut-server
+index bf72b2c..2e8005f 100644
+--- a/rootfs_files/etc/init.d/nut-server
++++ b/rootfs_files/etc/init.d/nut-server
+@@ -113,16 +113,18 @@ configure_nut() {
+     done
+   } > /etc/nut/upsmon.conf
+ 
+-  printf '#!/bin/sh\nPATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\nexec mos-api_cli ups:event "$NOTIFYTYPE"\n' > /etc/nut/mos-notify
++  # upsmon has one NOTIFYCMD. In timer mode upssched has to see every event too, or no timer starts
++  printf '#!/bin/sh\nPATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n[ ! -f /etc/nut/upssched.conf ] || upssched\nexec mos-api_cli ups:event "$NOTIFYTYPE"\n' > /etc/nut/mos-notify
+   chmod +x /etc/nut/mos-notify
+ 
+   if [ "$(jq -r '.shutdown.mode // "lowbattery"' "$NUT_JSON")" = "timer" ] ; then
+     TIMER=$(jq -r '.shutdown.timer_seconds // 180' "$NUT_JSON")
+-    mkdir -p /run/nut/upssched
++    # no folder of its own: making one here made /run/nut as root:root before check_var_directory
++    # could, and then the driver (user nut) could not create its socket
+     {
+       echo "CMDSCRIPT /etc/nut/mos-upssched-cmd"
+-      echo "PIPEFN /run/nut/upssched/upssched.pipe"
+-      echo "LOCKFN /run/nut/upssched/upssched.lock"
++      echo "PIPEFN /run/nut/upssched.pipe"
++      echo "LOCKFN /run/nut/upssched.lock"
+       echo "AT ONBATT * START-TIMER mos-upsshutdown $TIMER"
+       echo "AT ONLINE * CANCEL-TIMER mos-upsshutdown"
+     } > /etc/nut/upssched.conf
+@@ -189,6 +191,9 @@ start_stop_server () {
+         stop)
+           # FIXME: should stop nut-client first!
+           # Reverse order for stop
++          # a waiting upssched timer outlives upsmon and would fire although the power is back. A new
++          # upsmon that still finds the UPS on battery sends ONBATT and starts a new one
++          start-stop-daemon -K -q -o -n upssched || true
+           start-stop-daemon -K -o -p $upsd_pid -n upsd || ES=1
+           /sbin/upsdrvctl stop >/dev/null 2>&1 || ES=1
+           return $ES
+diff --git a/rootfs_files/usr/local/bin/mos-start b/rootfs_files/usr/local/bin/mos-start
+index 561be96..92e0e9f 100644
+--- a/rootfs_files/usr/local/bin/mos-start
++++ b/rootfs_files/usr/local/bin/mos-start
+@@ -145,6 +145,8 @@ start_nut() {
+   if [ "$NUT_ENABLED" = "true" ] ; then
+     /etc/init.d/nut-server start
+     /etc/init.d/nut-client start
++    # containers stopped for a power failure before the last shutdown: Docker leaves them off
++    /usr/local/bin/mos-api_cli ups:event BOOT >/dev/null 2>&1 &
+   fi
+ }
+ 

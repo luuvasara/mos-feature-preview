@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:26:46 +0200
+Subject: [PATCH] Disks: show a critical temperature as critical, and no
+ reading as no reading
+
+The page compared the status with 'error', the API says 'critical': a disk at
+or above its critical limit got a green check, as did a disk without any reading.
+---
+ src/components/cards/disks.vue | 4 ++--
+ src/locales/en.json            | 1 +
+ src/views/disks.vue            | 5 +++--
+ 3 files changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/src/components/cards/disks.vue b/src/components/cards/disks.vue
+index d203448..19151f0 100644
+--- a/src/components/cards/disks.vue
++++ b/src/components/cards/disks.vue
+@@ -71,7 +71,7 @@
+                 {{ data_device.temperature ?? '—' }}{{ data_device.temperature ? '°' : '' }}
+               </div>
+               <v-icon v-if="data_device.temperatureStatus === 'warning'" size="small" color="warning" style="flex: 0 0 auto">mdi-alert</v-icon>
+-              <v-icon v-if="data_device.temperatureStatus === 'error'" size="small" color="error" style="flex: 0 0 auto">mdi-alert-circle</v-icon>              
++              <v-icon v-if="data_device.temperatureStatus === 'critical'" size="small" color="error" style="flex: 0 0 auto">mdi-alert-circle</v-icon>              
+             </div>
+           </v-col>
+         </v-row>
+@@ -108,7 +108,7 @@
+                 {{ parity_device.temperature ?? '—' }}{{ parity_device.temperature ? '°' : '' }}
+               </div>
+               <v-icon v-if="parity_device.temperatureStatus === 'warning'" size="small" color="warning" style="flex: 0 0 auto">mdi-alert</v-icon>
+-              <v-icon v-if="parity_device.temperatureStatus === 'error'" size="small" color="error" style="flex: 0 0 auto">mdi-alert-circle</v-icon>              
++              <v-icon v-if="parity_device.temperatureStatus === 'critical'" size="small" color="error" style="flex: 0 0 auto">mdi-alert-circle</v-icon>              
+             </div>
+           </v-col>
+         </v-row>
+diff --git a/src/locales/en.json b/src/locales/en.json
+index b947874..afeeb84 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -1265,6 +1265,7 @@
+   "view settings could not be saved": "View settings could not be saved",
+   "no fan data available": "No fan data available",
+   "no temperature data available": "No temperature data available",
++  "no temperature reading": "No temperature reading",
+   "no voltage data available": "No voltage data available",
+   "no power data available": "No power data available",
+   "no psu data available": "No PSU data available",
+diff --git a/src/views/disks.vue b/src/views/disks.vue
+index 9cf9111..921e550 100644
+--- a/src/views/disks.vue
++++ b/src/views/disks.vue
+@@ -145,8 +145,9 @@
+                 </td>
+                 <td colspan="10" class="text-center text-caption text-medium-emphasis" style="line-height: 1; overflow: hidden">
+                   <v-icon v-if="disk.temperatureStatus === 'warning'" size="small" color="warning" style="flex: 0 0 auto">mdi-alert</v-icon>
+-                  <v-icon v-else-if="disk.temperatureStatus === 'error'" size="small" color="error" style="flex: 0 0 auto">mdi-alert-circle</v-icon>
+-                  <v-icon v-else size="small" color="success" style="flex: 0 0 auto">mdi-check-circle</v-icon>
++                  <v-icon v-else-if="disk.temperatureStatus === 'critical'" size="small" color="error" style="flex: 0 0 auto">mdi-alert-circle</v-icon>
++                  <v-icon v-else-if="disk.temperatureStatus === 'ok'" size="small" color="success" style="flex: 0 0 auto">mdi-check-circle</v-icon>
++                  <span v-else :title="$t('no temperature reading')">—</span>
+                 </td>
+               </tr>
+             </tbody>

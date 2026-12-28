@@ -1,0 +1,4 @@
+# Upstream commits the patches in mos/patches/<name>/ apply to: name url commit
+mos-api https://github.com/mos-nas/mos-api.git 1489700891f77f2d77fdf24addf7eb59fe415337
+mos-rootfs https://github.com/mos-nas/mos-rootfs.git 521c1c7fe84365c81bbb6034f6b7641a9c07af43
+mos-frontend https://github.com/mos-nas/mos-frontend.git 48f766ff5e67dd1060f73c4c864c956a82856353

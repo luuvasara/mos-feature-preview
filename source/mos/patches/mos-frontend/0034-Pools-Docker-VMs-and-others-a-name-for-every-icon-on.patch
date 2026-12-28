@@ -1,0 +1,514 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 06:49:00 +0200
+Subject: [PATCH] Pools, Docker, VMs and others: a name for every icon-only
+ button
+
+Buttons that show only an icon say what they do, to a screen reader and on hover.
+---
+ src/locales/en.json                |  1 +
+ src/views/dashboard.vue            |  2 +-
+ src/views/disks.vue                |  2 +-
+ src/views/docker.vue               | 16 +++++++-------
+ src/views/docker/dockerChange.vue  |  6 +++---
+ src/views/docker/dockerCompose.vue |  6 +++---
+ src/views/docker/dockerCreate.vue  |  6 +++---
+ src/views/lxc.vue                  |  2 +-
+ src/views/lxc/lxcBackups.vue       |  4 ++--
+ src/views/mosHub.vue               |  2 +-
+ src/views/mosTools/filebrowser.vue | 34 +++++++++++++++---------------
+ src/views/pools.vue                | 12 +++++------
+ src/views/remoteMounting.vue       |  2 +-
+ src/views/vm.vue                   |  6 +++---
+ 14 files changed, 51 insertions(+), 50 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 25be4f0..b947874 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -1,4 +1,5 @@
+ {
++  "root folder": "Root folder (/)",
+   "pageHelp": {
+     "pools": {
+       "list_automount": "Mounts this pool by itself when MOS starts. Off: the pool stays unmounted after a restart until you mount it here, and services that keep their files on it cannot use them.",
+diff --git a/src/views/dashboard.vue b/src/views/dashboard.vue
+index 626e38a..49ff2ec 100644
+--- a/src/views/dashboard.vue
++++ b/src/views/dashboard.vue
+@@ -80,7 +80,7 @@
+   </v-dialog>
+ 
+   <!-- Floating Action Button -->
+-  <v-fab color="primary" @click="settingsDialog = true" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
++  <v-fab :aria-label="$t('visibility')" :title="$t('visibility')" color="primary" @click="settingsDialog = true" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+     <v-icon>mdi-tune</v-icon>
+   </v-fab>
+ </template>
+diff --git a/src/views/disks.vue b/src/views/disks.vue
+index 8573d08..9cf9111 100644
+--- a/src/views/disks.vue
++++ b/src/views/disks.vue
+@@ -374,7 +374,7 @@
+   <!-- Floating Action Button with Menu -->
+   <v-menu location="top">
+     <template v-slot:activator="{ props }">
+-      <v-fab v-bind="props" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
++      <v-fab :aria-label="$t('actions')" :title="$t('actions')" v-bind="props" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+         <v-icon color="onPrimary">mdi-dots-vertical</v-icon>
+       </v-fab>
+     </template>
+diff --git a/src/views/docker.vue b/src/views/docker.vue
+index ebbb044..99109c7 100644
+--- a/src/views/docker.vue
++++ b/src/views/docker.vue
+@@ -178,7 +178,7 @@
+                         </div>
+                       </td>
+                       <td>
+-                        <v-icon v-if="group.update_available" style="color: red" @click.stop="updateDockerGroupContainers(group)">mdi-autorenew</v-icon>
++                        <v-icon :aria-label="$t('update')" :title="$t('update')" v-if="group.update_available" style="color: red" @click.stop="updateDockerGroupContainers(group)">mdi-autorenew</v-icon>
+                         <v-icon v-else style="color: green">mdi-check</v-icon>
+                       </td>
+                       <td>&nbsp;</td>
+@@ -197,7 +197,7 @@
+                       </td>
+                       <td>&nbsp;</td>
+                       <td>
+-                        <v-btn icon density="compact" @click.stop="group.expanded = !group.expanded">
++                        <v-btn :aria-label="$t('expand')" :title="$t('expand')" icon density="compact" @click.stop="group.expanded = !group.expanded">
+                           <v-icon>{{ group.expanded ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
+                         </v-btn>
+                       </td>
+@@ -337,7 +337,7 @@
+ 
+                       <td>
+                         <template v-if="!group.compose">
+-                          <v-icon v-if="mosDockers && mosDockers.find((item) => item.name === containerName && item.update_available)" style="color: red" @click="updateDocker(containerName)">
++                          <v-icon :aria-label="$t('update')" :title="$t('update')" v-if="mosDockers && mosDockers.find((item) => item.name === containerName && item.update_available)" style="color: red" @click="updateDocker(containerName)">
+                             mdi-autorenew
+                           </v-icon>
+                           <v-icon v-else style="color: green">mdi-check</v-icon>
+@@ -474,7 +474,7 @@
+                       </td>
+ 
+                       <td>
+-                        <v-icon class="drag-handle" @click="openInfoDialog(dockers.find((d) => d.Names && d.Names[0] === containerName))" color="grey-darken-1">mdi-information-outline</v-icon>
++                        <v-icon :aria-label="$t('info')" :title="$t('info')" class="drag-handle" @click="openInfoDialog(dockers.find((d) => d.Names && d.Names[0] === containerName))" color="grey-darken-1">mdi-information-outline</v-icon>
+                       </td>
+ 
+                       <td></td>
+@@ -604,7 +604,7 @@
+                         </div>
+                       </td>
+                       <td>
+-                        <v-icon v-if="mosDockers && mosDockers.find((item) => item.name === docker.Names[0] && item.update_available)" style="color: red" @click="updateDocker(docker.Names[0])">
++                        <v-icon :aria-label="$t('update')" :title="$t('update')" v-if="mosDockers && mosDockers.find((item) => item.name === docker.Names[0] && item.update_available)" style="color: red" @click="updateDocker(docker.Names[0])">
+                           mdi-autorenew
+                         </v-icon>
+                         <v-icon v-else style="color: green">mdi-check</v-icon>
+@@ -669,7 +669,7 @@
+                         <v-switch data-help="header" :aria-label="$t('autostart')" v-model="docker.autostart" color="green" hide-details density="compact" @change="switchAutostart(docker)" />
+                       </td>
+                       <td>
+-                        <v-icon class="drag-handle" @click="openInfoDialog(docker)" color="grey-darken-1">mdi-information-outline</v-icon>
++                        <v-icon :aria-label="$t('info')" :title="$t('info')" class="drag-handle" @click="openInfoDialog(docker)" color="grey-darken-1">mdi-information-outline</v-icon>
+                       </td>
+                       <td></td>
+                     </tr>
+@@ -790,7 +790,7 @@
+               <v-list-item-title>{{ image.repository }}</v-list-item-title>
+               <v-list-item-subtitle>{{ image.tag }}</v-list-item-subtitle>
+               <template v-slot:append>
+-                <v-btn variant="text" icon color="red" @click="removeUnusedImage(image.id)">
++                <v-btn :aria-label="$t('remove')" :title="$t('remove')" variant="text" icon color="red" @click="removeUnusedImage(image.id)">
+                   <v-icon>mdi-delete</v-icon>
+                 </v-btn>
+               </template>
+@@ -971,7 +971,7 @@
+   <!-- Floating Action Button with Menu -->
+   <v-menu location="top">
+     <template v-slot:activator="{ props }">
+-      <v-fab v-bind="props" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
++      <v-fab :aria-label="$t('actions')" :title="$t('actions')" v-bind="props" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+         <v-icon color="onPrimary">mdi-dots-vertical</v-icon>
+       </v-fab>
+     </template>
+diff --git a/src/views/docker/dockerChange.vue b/src/views/docker/dockerChange.vue
+index e8558b9..c000881 100644
+--- a/src/views/docker/dockerChange.vue
++++ b/src/views/docker/dockerChange.vue
+@@ -3,7 +3,7 @@
+     <v-navigation-drawer v-model="sidePanel.open" location="right" temporary width="400" :scrim="false" scrollable>
+       <template #prepend>
+         <v-toolbar density="compact" class="bg-transparent">
+-          <v-btn icon size="small" @click="sidePanel.open = false" class="ml-auto">
++          <v-btn :aria-label="$t('close')" :title="$t('close')" icon size="small" @click="sidePanel.open = false" class="ml-auto">
+             <v-icon>mdi-close</v-icon>
+           </v-btn>
+         </v-toolbar>
+@@ -48,7 +48,7 @@
+       <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+         <v-row>
+           <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px">
+-            <v-icon @click="$router.back()" class="mr-2" style="vertical-align: middle">mdi-arrow-left</v-icon>
++            <v-icon :aria-label="$t('back')" :title="$t('back')" @click="$router.back()" class="mr-2" style="vertical-align: middle">mdi-arrow-left</v-icon>
+           </v-col>
+           <div class="d-flex align-center ga-3 mb-4" style="height: 40px">
+             <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+@@ -567,7 +567,7 @@
+   <fsNavigatorDialog v-model="fsDialog" :initial-path="'/mnt'" :roots="'/mnt'" select-type="all" :title="$t('select file or directory')" @selected="handleFsSelected" />
+ 
+   <!-- Floating Action Button -->
+-  <v-fab color="primary" @click="updateDocker()" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
++  <v-fab :aria-label="$t('update')" :title="$t('update')" color="primary" @click="updateDocker()" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+     <v-icon color="onPrimary">mdi-content-save</v-icon>
+   </v-fab>
+ </template>
+diff --git a/src/views/docker/dockerCompose.vue b/src/views/docker/dockerCompose.vue
+index 3ef4927..05de348 100644
+--- a/src/views/docker/dockerCompose.vue
++++ b/src/views/docker/dockerCompose.vue
+@@ -3,7 +3,7 @@
+     <v-navigation-drawer v-model="sidePanel.open" location="right" temporary width="400" :scrim="false" scrollable>
+       <template #prepend>
+         <v-toolbar density="compact" class="bg-transparent">
+-          <v-btn icon size="small" @click="sidePanel.open = false" class="ml-auto">
++          <v-btn :aria-label="$t('close')" :title="$t('close')" icon size="small" @click="sidePanel.open = false" class="ml-auto">
+             <v-icon>mdi-close</v-icon>
+           </v-btn>
+         </v-toolbar>
+@@ -46,7 +46,7 @@
+       <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+         <v-row>
+           <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px">
+-            <v-icon @click="$router.back()" class="mr-2" style="vertical-align: middle">mdi-arrow-left</v-icon>
++            <v-icon :aria-label="$t('back')" :title="$t('back')" @click="$router.back()" class="mr-2" style="vertical-align: middle">mdi-arrow-left</v-icon>
+           </v-col>
+           <div class="d-flex align-center ga-3 mb-4" style="height: 40px">
+             <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+@@ -138,7 +138,7 @@
+   </v-dialog>
+ 
+   <!-- Floating Action Button -->
+-  <v-fab color="primary" @click="createComposeStack()" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
++  <v-fab :aria-label="$t('create')" :title="$t('create')" color="primary" @click="createComposeStack()" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+     <v-icon color="onPrimary">mdi-content-save</v-icon>
+   </v-fab>
+ </template>
+diff --git a/src/views/docker/dockerCreate.vue b/src/views/docker/dockerCreate.vue
+index 25007dd..5f228f2 100644
+--- a/src/views/docker/dockerCreate.vue
++++ b/src/views/docker/dockerCreate.vue
+@@ -3,7 +3,7 @@
+     <v-navigation-drawer v-model="sidePanel.open" location="right" temporary width="400" :scrim="false">
+       <template #prepend>
+         <v-toolbar density="compact" class="bg-transparent">
+-          <v-btn icon size="small" @click="sidePanel.open = false" class="ml-auto">
++          <v-btn :aria-label="$t('close')" :title="$t('close')" icon size="small" @click="sidePanel.open = false" class="ml-auto">
+             <v-icon>mdi-close</v-icon>
+           </v-btn>
+         </v-toolbar>
+@@ -48,7 +48,7 @@
+       <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+         <v-row>
+           <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px">
+-            <v-icon @click="$router.back()" class="mr-2" style="vertical-align: middle">mdi-arrow-left</v-icon>
++            <v-icon :aria-label="$t('back')" :title="$t('back')" @click="$router.back()" class="mr-2" style="vertical-align: middle">mdi-arrow-left</v-icon>
+           </v-col>
+           <div class="d-flex align-center ga-3 mb-4" style="height: 40px">
+             <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+@@ -590,7 +590,7 @@
+   <fsNavigatorDialog v-model="fsDialog" :initial-path="'/mnt'" :roots="'/mnt'" select-type="all" :title="$t('select file or directory')" @selected="handleFsSelected" />
+ 
+   <!-- Floating Action Button -->
+-  <v-fab color="primary" @click="createDocker()" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
++  <v-fab :aria-label="$t('create')" :title="$t('create')" color="primary" @click="createDocker()" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+     <v-icon color="onPrimary">mdi-content-save</v-icon>
+   </v-fab>
+ </template>
+diff --git a/src/views/lxc.vue b/src/views/lxc.vue
+index b7d0e33..b890463 100644
+--- a/src/views/lxc.vue
++++ b/src/views/lxc.vue
+@@ -383,7 +383,7 @@
+   />
+ 
+   <!-- Floating Action Button -->
+-  <v-fab @click="openCreateDialog()" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
++  <v-fab :aria-label="$t('create')" :title="$t('create')" @click="openCreateDialog()" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+     <v-icon>mdi-plus</v-icon>
+   </v-fab>
+ </template>
+diff --git a/src/views/lxc/lxcBackups.vue b/src/views/lxc/lxcBackups.vue
+index a533d52..4d26f86 100644
+--- a/src/views/lxc/lxcBackups.vue
++++ b/src/views/lxc/lxcBackups.vue
+@@ -4,7 +4,7 @@
+       <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+         <v-row>
+           <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px">
+-            <v-icon @click="$router.back()" class="mr-2" style="vertical-align: middle">mdi-arrow-left</v-icon>
++            <v-icon :aria-label="$t('back')" :title="$t('back')" @click="$router.back()" class="mr-2" style="vertical-align: middle">mdi-arrow-left</v-icon>
+           </v-col>
+           <div class="d-flex align-center ga-3 mb-4" style="height: 40px">
+             <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+@@ -225,7 +225,7 @@
+   <!-- Floating Action Button with Menu -->
+   <v-menu location="top">
+     <template v-slot:activator="{ props }">
+-      <v-fab v-bind="props" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
++      <v-fab :aria-label="$t('actions')" :title="$t('actions')" v-bind="props" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+         <v-icon>mdi-plus</v-icon>
+       </v-fab>
+     </template>
+diff --git a/src/views/mosHub.vue b/src/views/mosHub.vue
+index a4f745a..624a6bd 100644
+--- a/src/views/mosHub.vue
++++ b/src/views/mosHub.vue
+@@ -481,7 +481,7 @@
+   <!-- Floating Action Button with Menu -->
+   <v-menu location="top">
+     <template v-slot:activator="{ props }">
+-      <v-fab v-bind="props" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
++      <v-fab :aria-label="$t('actions')" :title="$t('actions')" v-bind="props" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+         <v-icon color="onPrimary">mdi-dots-vertical</v-icon>
+       </v-fab>
+     </template>
+diff --git a/src/views/mosTools/filebrowser.vue b/src/views/mosTools/filebrowser.vue
+index 1ce40ad..6ab1c79 100644
+--- a/src/views/mosTools/filebrowser.vue
++++ b/src/views/mosTools/filebrowser.vue
+@@ -5,7 +5,7 @@
+       <template #prepend>
+         <v-toolbar density="compact" class="bg-transparent">
+           <v-toolbar-title class="text-subtitle-2">{{ $t('bookmarks') }}</v-toolbar-title>
+-          <v-btn icon size="small" @click="bookmarksSidePanel.open = false" class="ml-auto">
++          <v-btn :aria-label="$t('close')" :title="$t('close')" icon size="small" @click="bookmarksSidePanel.open = false" class="ml-auto">
+             <v-icon>mdi-close</v-icon>
+           </v-btn>
+         </v-toolbar>
+@@ -37,7 +37,7 @@
+                 <v-list-item-title class="text-subtitle-2">{{ bookmark.name }}</v-list-item-title>
+                 <v-list-item-subtitle class="text-caption" style="word-break: break-all">{{ bookmark.path }}</v-list-item-subtitle>
+                 <template #append>
+-                  <v-btn icon size="x-small" color="error" variant="text" @click.stop="deleteBookmark(bookmark.path)" :loading="bookmarksSidePanel.loading">
++                  <v-btn :aria-label="$t('delete')" :title="$t('delete')" icon size="x-small" color="error" variant="text" @click.stop="deleteBookmark(bookmark.path)" :loading="bookmarksSidePanel.loading">
+                     <v-icon size="18">mdi-trash-can</v-icon>
+                   </v-btn>
+                 </template>
+@@ -61,9 +61,9 @@
+         <v-card class="pa-0">
+           <v-card-title class="pa-0 pl-2 pr-2">
+             <div class="d-flex align-center ga-2" style="width: 100%">
+-              <v-btn variant="text" icon="mdi-home" @click="goRoot()" color="primary" :disabled="loading" />
+-              <v-btn variant="text" icon="mdi-arrow-up" @click="goUp()" color="primary" :disabled="!canGoUp || loading" />
+-              <v-btn variant="text" icon="mdi-refresh" @click="reload()" color="primary" :disabled="loading" />
++              <v-btn :aria-label="$t('root folder')" :title="$t('root folder')" variant="text" icon="mdi-home" @click="goRoot()" color="primary" :disabled="loading" />
++              <v-btn :aria-label="$t('up')" :title="$t('up')" variant="text" icon="mdi-arrow-up" @click="goUp()" color="primary" :disabled="!canGoUp || loading" />
++              <v-btn :aria-label="$t('reload')" :title="$t('reload')" variant="text" icon="mdi-refresh" @click="reload()" color="primary" :disabled="loading" />
+               <v-chip class="ml-2" variant="tonal">
+                 {{ currentPath || '/' }}
+               </v-chip>
+@@ -189,14 +189,14 @@
+           <v-card-actions class="actions-toolbar pa-2">
+             <v-tooltip :text="$t('create folder')" location="top">
+               <template #activator="{ props }">
+-                <v-btn v-bind="props" variant="text" color="primary" icon @click="openCreateFolderDialog(currentPath)">
++                <v-btn :aria-label="$t('create folder')" v-bind="props" variant="text" color="primary" icon @click="openCreateFolderDialog(currentPath)">
+                   <v-icon size="20">mdi-folder-plus</v-icon>
+                 </v-btn>
+               </template>
+             </v-tooltip>
+             <v-tooltip :text="$t('create file')" location="top">
+               <template #activator="{ props }">
+-                <v-btn v-bind="props" variant="text" color="primary" icon @click="openCreateFileDialog(currentPath)">
++                <v-btn :aria-label="$t('create file')" v-bind="props" variant="text" color="primary" icon @click="openCreateFileDialog(currentPath)">
+                   <v-icon size="20">mdi-file-plus</v-icon>
+                 </v-btn>
+               </template>
+@@ -204,35 +204,35 @@
+             <v-divider vertical class="mx-1 align-self-center" style="height: 24px" />
+             <v-tooltip :text="$t('edit')" location="top">
+               <template #activator="{ props }">
+-                <v-btn v-bind="props" variant="text" color="primary" icon :disabled="!activeItem || activeItem.type === 'directory'" @click="openEditFileDialog(activeItem)">
++                <v-btn :aria-label="$t('edit')" v-bind="props" variant="text" color="primary" icon :disabled="!activeItem || activeItem.type === 'directory'" @click="openEditFileDialog(activeItem)">
+                   <v-icon size="20">mdi-pencil</v-icon>
+                 </v-btn>
+               </template>
+             </v-tooltip>
+             <v-tooltip :text="$t('rename')" location="top">
+               <template #activator="{ props }">
+-                <v-btn v-bind="props" variant="text" color="primary" icon :disabled="!activeItem" @click="openRenameFileDialog(activeItem)">
++                <v-btn :aria-label="$t('rename')" v-bind="props" variant="text" color="primary" icon :disabled="!activeItem" @click="openRenameFileDialog(activeItem)">
+                   <v-icon size="20">mdi-rename</v-icon>
+                 </v-btn>
+               </template>
+             </v-tooltip>
+             <v-tooltip :text="$t('delete')" location="top">
+               <template #activator="{ props }">
+-                <v-btn v-bind="props" variant="text" color="primary" icon :disabled="selectedItems.length === 0" @click="openDeleteFileDialog(multiSelected ? selectedItems : activeItem)">
++                <v-btn :aria-label="$t('delete')" v-bind="props" variant="text" color="primary" icon :disabled="selectedItems.length === 0" @click="openDeleteFileDialog(multiSelected ? selectedItems : activeItem)">
+                   <v-icon size="20">mdi-delete</v-icon>
+                 </v-btn>
+               </template>
+             </v-tooltip>
+             <v-tooltip :text="$t('download')" location="top">
+               <template #activator="{ props }">
+-                <v-btn v-bind="props" variant="text" color="primary" icon :disabled="!activeItem || activeItem.type === 'directory'" @click="downloadFile(activeItem.path)">
++                <v-btn :aria-label="$t('download')" v-bind="props" variant="text" color="primary" icon :disabled="!activeItem || activeItem.type === 'directory'" @click="downloadFile(activeItem.path)">
+                   <v-icon size="20">mdi-download</v-icon>
+                 </v-btn>
+               </template>
+             </v-tooltip>
+             <v-tooltip :text="$t('upload')" location="top">
+               <template #activator="{ props }">
+-                <v-btn v-bind="props" variant="text" color="primary" icon :disabled="loading" @click="openUploadPicker()">
++                <v-btn :aria-label="$t('upload')" v-bind="props" variant="text" color="primary" icon :disabled="loading" @click="openUploadPicker()">
+                   <v-icon size="20">mdi-upload</v-icon>
+                 </v-btn>
+               </template>
+@@ -240,14 +240,14 @@
+             <v-divider vertical class="mx-1 align-self-center" style="height: 24px" />
+             <v-tooltip :text="$t('copy')" location="top">
+               <template #activator="{ props }">
+-                <v-btn v-bind="props" variant="text" color="primary" icon :disabled="selectedItems.length === 0" @click="openOperationDialog(selectedItems, 'copy')">
++                <v-btn :aria-label="$t('copy')" v-bind="props" variant="text" color="primary" icon :disabled="selectedItems.length === 0" @click="openOperationDialog(selectedItems, 'copy')">
+                   <v-icon size="20">mdi-content-copy</v-icon>
+                 </v-btn>
+               </template>
+             </v-tooltip>
+             <v-tooltip :text="$t('move')" location="top">
+               <template #activator="{ props }">
+-                <v-btn v-bind="props" variant="text" color="primary" icon :disabled="selectedItems.length === 0" @click="openOperationDialog(selectedItems, 'move')">
++                <v-btn :aria-label="$t('move')" v-bind="props" variant="text" color="primary" icon :disabled="selectedItems.length === 0" @click="openOperationDialog(selectedItems, 'move')">
+                   <v-icon size="20">mdi-arrow-right-bold</v-icon>
+                 </v-btn>
+               </template>
+@@ -255,21 +255,21 @@
+             <v-divider vertical class="mx-1 align-self-center" style="height: 24px" />
+             <v-tooltip :text="$t('adjust permissions')" location="top">
+               <template #activator="{ props }">
+-                <v-btn v-bind="props" variant="text" color="primary" icon :disabled="selectedItems.length === 0" @click="openChModDialog(multiSelected ? selectedItems : activeItem)">
++                <v-btn :aria-label="$t('adjust permissions')" v-bind="props" variant="text" color="primary" icon :disabled="selectedItems.length === 0" @click="openChModDialog(multiSelected ? selectedItems : activeItem)">
+                   <v-icon size="20">mdi-shield-key-outline</v-icon>
+                 </v-btn>
+               </template>
+             </v-tooltip>
+             <v-tooltip :text="$t('adjust ownership')" location="top">
+               <template #activator="{ props }">
+-                <v-btn v-bind="props" variant="text" color="primary" icon :disabled="selectedItems.length === 0" @click="openChOwnDialog(multiSelected ? selectedItems : activeItem)">
++                <v-btn :aria-label="$t('adjust ownership')" v-bind="props" variant="text" color="primary" icon :disabled="selectedItems.length === 0" @click="openChOwnDialog(multiSelected ? selectedItems : activeItem)">
+                   <v-icon size="20">mdi-account-key</v-icon>
+                 </v-btn>
+               </template>
+             </v-tooltip>
+             <v-tooltip :text="$t('bookmarks')" location="top">
+               <template #activator="{ props }">
+-                <v-btn v-bind="props" variant="text" color="primary" icon @click="openBookmarksDialog()">
++                <v-btn :aria-label="$t('bookmarks')" v-bind="props" variant="text" color="primary" icon @click="openBookmarksDialog()">
+                   <v-icon size="20">mdi-bookmark-outline</v-icon>
+                 </v-btn>
+               </template>
+diff --git a/src/views/pools.vue b/src/views/pools.vue
+index c0f9d63..91b40c7 100644
+--- a/src/views/pools.vue
++++ b/src/views/pools.vue
+@@ -1572,7 +1572,7 @@
+                   />
+                 </v-col>
+                 <v-col class="flex-grow-0 pl-2">
+-                  <v-btn icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(btrfsSettingsDialog.spindown.data_devices, spindownDevice.slot)" />
++                  <v-btn :aria-label="$t('remove')" :title="$t('remove')" icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(btrfsSettingsDialog.spindown.data_devices, spindownDevice.slot)" />
+                 </v-col>
+               </v-row>
+             </v-sheet>
+@@ -1613,7 +1613,7 @@
+                   />
+                 </v-col>
+                 <v-col class="flex-grow-0 pl-2">
+-                  <v-btn icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(btrfsSettingsDialog.spindown.parity_devices, spindownDevice.slot)" />
++                  <v-btn :aria-label="$t('remove')" :title="$t('remove')" icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(btrfsSettingsDialog.spindown.parity_devices, spindownDevice.slot)" />
+                 </v-col>
+               </v-row>
+             </v-sheet>
+@@ -1775,7 +1775,7 @@
+                   />
+                 </v-col>
+                 <v-col class="flex-grow-0 pl-2">
+-                  <v-btn icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(mergerfsSettingsDialog.spindown.data_devices, spindownDevice.slot)" />
++                  <v-btn :aria-label="$t('remove')" :title="$t('remove')" icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(mergerfsSettingsDialog.spindown.data_devices, spindownDevice.slot)" />
+                 </v-col>
+               </v-row>
+             </v-sheet>
+@@ -1816,7 +1816,7 @@
+                   />
+                 </v-col>
+                 <v-col class="flex-grow-0 pl-2">
+-                  <v-btn icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(mergerfsSettingsDialog.spindown.parity_devices, spindownDevice.slot)" />
++                  <v-btn :aria-label="$t('remove')" :title="$t('remove')" icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(mergerfsSettingsDialog.spindown.parity_devices, spindownDevice.slot)" />
+                 </v-col>
+               </v-row>
+             </v-sheet>
+@@ -1910,7 +1910,7 @@
+                   />
+                 </v-col>
+                 <v-col class="flex-grow-0 pl-2">
+-                  <v-btn icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(nonraidSettingsDialog.spindown.data_devices, spindownDevice.slot)" />
++                  <v-btn :aria-label="$t('remove')" :title="$t('remove')" icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(nonraidSettingsDialog.spindown.data_devices, spindownDevice.slot)" />
+                 </v-col>
+               </v-row>
+             </v-sheet>
+@@ -1951,7 +1951,7 @@
+                   />
+                 </v-col>
+                 <v-col class="flex-grow-0 pl-2">
+-                  <v-btn icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(nonraidSettingsDialog.spindown.parity_devices, spindownDevice.slot)" />
++                  <v-btn :aria-label="$t('remove')" :title="$t('remove')" icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(nonraidSettingsDialog.spindown.parity_devices, spindownDevice.slot)" />
+                 </v-col>
+               </v-row>
+             </v-sheet>
+diff --git a/src/views/remoteMounting.vue b/src/views/remoteMounting.vue
+index cca84ff..6d58000 100644
+--- a/src/views/remoteMounting.vue
++++ b/src/views/remoteMounting.vue
+@@ -222,7 +222,7 @@
+   </v-dialog>
+ 
+   <!-- Floating Action Button -->
+-  <v-fab color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon @click="openCreateMountDialog()">
++  <v-fab :aria-label="$t('create remote mount')" :title="$t('create remote mount')" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon @click="openCreateMountDialog()">
+     <v-icon>mdi-plus</v-icon>
+   </v-fab>
+ 
+diff --git a/src/views/vm.vue b/src/views/vm.vue
+index 707407e..7f19177 100644
+--- a/src/views/vm.vue
++++ b/src/views/vm.vue
+@@ -40,7 +40,7 @@
+                       </div>
+                       <div v-if="vm.description" class="text-caption text-medium-emphasis text-truncate">{{ vm.description }}</div>
+                     </div>
+-                    <v-icon color="grey-darken-1" style="cursor: pointer" @click="openInfoDialog(vm.name)">mdi-information-outline</v-icon>
++                    <v-icon :aria-label="$t('info')" :title="$t('info')" color="grey-darken-1" style="cursor: pointer" @click="openInfoDialog(vm.name)">mdi-information-outline</v-icon>
+                   </div>
+ 
+                   <div class="d-flex ga-6 mt-2">
+@@ -137,7 +137,7 @@
+                     </td>
+ 
+                     <td>
+-                      <v-icon color="grey-darken-1" style="cursor: pointer" @click="openInfoDialog(vm.name)">mdi-information-outline</v-icon>
++                      <v-icon :aria-label="$t('info')" :title="$t('info')" color="grey-darken-1" style="cursor: pointer" @click="openInfoDialog(vm.name)">mdi-information-outline</v-icon>
+                     </td>
+                   </tr>
+                 </tbody>
+@@ -1224,7 +1224,7 @@
+   <!-- Floating Action Button with Menu -->
+   <v-menu location="top">
+     <template v-slot:activator="{ props }">
+-      <v-fab v-bind="props" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
++      <v-fab :aria-label="$t('actions')" :title="$t('actions')" v-bind="props" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+         <v-icon color="onPrimary">mdi-dots-vertical</v-icon>
+       </v-fab>
+     </template>

@@ -1,0 +1,731 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:28:26 +0200
+Subject: [PATCH] Settings, network interfaces: a help text for every field
+
+---
+ src/locales/en.json                         |  22 +
+ src/views/mosSettings/networkInterfaces.vue | 468 ++++++++++++--------
+ 2 files changed, 310 insertions(+), 180 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index a7eef02..0b6f093 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -2061,6 +2061,28 @@
+       "auto_schedule": "When to update, in cron form. Default: 0 2 * * SAT, Saturdays at 02:00.",
+       "network_name": "Name you pick the network by when creating a container. Example: media.",
+       "network_driver": "bridge: a private network inside the server, ports are published. ipvlan or macvlan: containers get addresses in your home network. overlay: spans several Docker hosts."
++    },
++    "interfaces": {
++      "enabled": "Whether this network port is used. The only port of a server cannot be switched off.",
++      "type": "ethernet: the address sits on the port itself. bridged: a bridge, needed to give VMs and LXC containers their own place in your network. bonded: the port is part of a bond.",
++      "dhcp4": "Gets the address from your router automatically. Switch off to set a fixed one, so the server is always found at the same place.",
++      "address4": "Fixed address of the server, outside the router's automatic range. Example: 192.168.1.10.",
++      "cidr": "Size of your network as a number of bits. 24, the same as 255.255.255.0, is usual at home.",
++      "mtu": "Largest packet size, 68 to 9000. Empty uses the default, normally 1500. Raise it only if every device on the way handles it.",
++      "gateway4": "Address of your router, the way to other networks and the internet. Example: 192.168.1.1.",
++      "dns4": "Servers that turn names into addresses, separated by commas. Often your router. Example: 192.168.1.1, 9.9.9.9.",
++      "ipv6": "Uses IPv6 on this interface as well as IPv4. Below you choose how it gets its address.",
++      "address6": "Fixed IPv6 address. Example: 2001:db8::10.",
++      "gateway6": "IPv6 address of your router. Example: fe80::1.",
++      "dns6": "IPv6 name servers, separated by commas. Example: 2620:fe::fe.",
++      "bridge_name": "Name of the bridge this port belongs to. Its address is set on the bridge's own card. Example: br0.",
++      "vlan_filtering": "Lets the bridge keep VLANs apart, so VMs and containers can be put on one of them. Needed only if your network uses VLANs. Default: off.",
++      "bond_mode": "The bond uses 802.3ad (LACP). The switch has to have these ports set up as one link group, or the connection does not work.",
++      "bond_members": "Network ports that act together as this one link.",
++      "bond_name": "The bond this port belongs to. Settings for the link are on the bond's own card.",
++      "vlan_id": "Number of the VLAN, 1 to 4094, as set up on your switch or router. Example: 20.",
++      "vlan_mtu": "Largest packet size on this VLAN, 68 to 9000. Empty uses the default.",
++      "vlan_noip": "The server itself gets no address in this VLAN; the VLAN is only there for VMs and containers. Default: on."
+     }
+   }
+ }
+diff --git a/src/views/mosSettings/networkInterfaces.vue b/src/views/mosSettings/networkInterfaces.vue
+index 94726a8..cde9196 100644
+--- a/src/views/mosSettings/networkInterfaces.vue
++++ b/src/views/mosSettings/networkInterfaces.vue
+@@ -38,55 +38,70 @@
+           <v-card-text class="pt-2">
+             <!-- ETHERNET -->
+             <template v-if="iface.type === 'ethernet'">
+-              <v-switch
+-                v-if="iface.mac !== '' && iface.mac !== null && iface.mac !== undefined"
+-                :label="$t('enabled')"
+-                :model-value="iface.status === 'enabled'"
+-                @update:model-value="(val) => (iface.status = val ? 'enabled' : 'disabled')"
+-                :readonly="readonlyInterfaceEnabled()"
+-                inset
+-                density="compact"
+-                color="green"
+-              ></v-switch>
+-              <v-select
+-                :label="$t('type')"
+-                v-model="iface.type"
+-                :items="['ethernet', 'bridged', 'bonded']"
+-                item-title="type"
+-                item-value="type"
+-                variant="outlined"
+-                hide-details="auto"
+-                @update:model-value="changeInterfaceType(iface)"
+-              ></v-select>
++              <helpTip v-if="iface.mac !== '' && iface.mac !== null && iface.mac !== undefined" :text="$t('helpText.interfaces.enabled')" inline>
++                <v-switch
++                  :label="$t('enabled')"
++                  :model-value="iface.status === 'enabled'"
++                  @update:model-value="(val) => (iface.status = val ? 'enabled' : 'disabled')"
++                  :readonly="readonlyInterfaceEnabled()"
++                  inset
++                  density="compact"
++                  color="green"
++                ></v-switch>
++              </helpTip>
++              <helpTip :text="$t('helpText.interfaces.type')">
++                <v-select
++                  :label="$t('type')"
++                  v-model="iface.type"
++                  :items="['ethernet', 'bridged', 'bonded']"
++                  item-title="type"
++                  item-value="type"
++                  variant="outlined"
++                  hide-details="auto"
++                  @update:model-value="changeInterfaceType(iface)"
++                ></v-select>
++              </helpTip>
+               <v-divider class="my-4"></v-divider>
+               <div class="d-flex align-center mb-2">
+                 <span class="text-title-medium font-weight-medium">{{ $t('ipv4') }}</span>
+               </div>
+               <v-row v-if="iface.ipv4.length > 0">
+                 <v-col cols="12">
+-                  <v-switch :label="$t('ipv4 dhcp')" v-model="iface.ipv4[0].dhcp" inset density="compact" color="green" hide-details="auto"></v-switch>
++                  <helpTip :text="$t('helpText.interfaces.dhcp4')" inline>
++                    <v-switch :label="$t('ipv4 dhcp')" v-model="iface.ipv4[0].dhcp" inset density="compact" color="green" hide-details="auto"></v-switch>
++                  </helpTip>
+                 </v-col>
+                 <template v-if="!iface.ipv4[0].dhcp">
+                   <v-col cols="12">
+                     <v-row>
+                       <v-col cols="12" md="6">
+-                        <v-text-field :label="$t('ipv4 address')" v-model="iface.ipv4[0].address" variant="outlined" hide-details="auto"></v-text-field>
++                        <helpTip :text="$t('helpText.interfaces.address4')">
++                          <v-text-field :label="$t('ipv4 address')" v-model="iface.ipv4[0].address" variant="outlined" hide-details="auto"></v-text-field>
++                        </helpTip>
+                       </v-col>
+                       <v-col cols="12" md="3">
+-                        <v-text-field :label="$t('cidr')" v-model="iface.ipv4[0].cidr" variant="outlined" hide-details="auto" min="0" max="32" type="number"></v-text-field>
++                        <helpTip :text="$t('helpText.interfaces.cidr')">
++                          <v-text-field :label="$t('cidr')" v-model="iface.ipv4[0].cidr" variant="outlined" hide-details="auto" min="0" max="32" type="number"></v-text-field>
++                        </helpTip>
+                       </v-col>
+                       <v-col cols="12" md="3">
+-                        <v-text-field :label="$t('mtu')" v-model="iface.ipv4[0].mtu" variant="outlined" hide-details="auto" type="number"></v-text-field>
++                        <helpTip :text="$t('helpText.interfaces.mtu')">
++                          <v-text-field :label="$t('mtu')" v-model="iface.ipv4[0].mtu" variant="outlined" hide-details="auto" type="number"></v-text-field>
++                        </helpTip>
+                       </v-col>
+                     </v-row>
+                   </v-col>
+                   <v-col cols="12">
+                     <v-row>
+                       <v-col cols="12" md="6">
+-                        <v-text-field :label="$t('ipv4 gateway')" v-model="iface.ipv4[0].gateway" variant="outlined" hide-details="auto"></v-text-field>
++                        <helpTip :text="$t('helpText.interfaces.gateway4')">
++                          <v-text-field :label="$t('ipv4 gateway')" v-model="iface.ipv4[0].gateway" variant="outlined" hide-details="auto"></v-text-field>
++                        </helpTip>
+                       </v-col>
+                       <v-col cols="12" md="6">
+-                        <v-text-field :label="$t('ipv4 dns (comma separated)')" v-model="getIfaceIpDnsString(iface, 'ipv4').value" variant="outlined" hide-details="auto"></v-text-field>
++                        <helpTip :text="$t('helpText.interfaces.dns4')">
++                          <v-text-field :label="$t('ipv4 dns (comma separated)')" v-model="getIfaceIpDnsString(iface, 'ipv4').value" variant="outlined" hide-details="auto"></v-text-field>
++                        </helpTip>
+                       </v-col>
+                     </v-row>
+                   </v-col>
+@@ -95,15 +110,17 @@
+               <div class="d-flex align-center mb-2 mt-4">
+                 <span class="text-title-medium font-weight-medium mr-4">{{ $t('ipv6') }}</span>
+               </div>
+-              <v-switch
+-                :label="$t('enable ipv6')"
+-                color="green"
+-                inset
+-                density="compact"
+-                hide-details="auto"
+-                :model-value="iface.ipv6.length > 0"
+-                @update:model-value="changeIPv6Enabled(iface, $event)"
+-              ></v-switch>
++              <helpTip :text="$t('helpText.interfaces.ipv6')" inline>
++                <v-switch
++                  :label="$t('enable ipv6')"
++                  color="green"
++                  inset
++                  density="compact"
++                  hide-details="auto"
++                  :model-value="iface.ipv6.length > 0"
++                  @update:model-value="changeIPv6Enabled(iface, $event)"
++                ></v-switch>
++              </helpTip>
+ 
+               <v-row v-if="iface.ipv6.length > 0">
+                 <v-col cols="12">
+@@ -118,13 +135,19 @@
+                 </v-col>
+                 <template v-if="iface.ipv6[0].mode === 'static'">
+                   <v-col cols="12" md="6">
+-                    <v-text-field :label="$t('ipv6 address')" v-model="iface.ipv6[0].address" variant="outlined" hide-details="auto"></v-text-field>
++                    <helpTip :text="$t('helpText.interfaces.address6')">
++                      <v-text-field :label="$t('ipv6 address')" v-model="iface.ipv6[0].address" variant="outlined" hide-details="auto"></v-text-field>
++                    </helpTip>
+                   </v-col>
+                   <v-col cols="12" md="6">
+-                    <v-text-field :label="$t('ipv6 gateway')" v-model="iface.ipv6[0].gateway" variant="outlined" hide-details="auto"></v-text-field>
++                    <helpTip :text="$t('helpText.interfaces.gateway6')">
++                      <v-text-field :label="$t('ipv6 gateway')" v-model="iface.ipv6[0].gateway" variant="outlined" hide-details="auto"></v-text-field>
++                    </helpTip>
+                   </v-col>
+                   <v-col cols="12">
+-                    <v-text-field :label="$t('ipv6 dns (comma separated)')" v-model="getIfaceIpDnsString(iface, 'ipv6').value" variant="outlined" hide-details="auto"></v-text-field>
++                    <helpTip :text="$t('helpText.interfaces.dns6')">
++                      <v-text-field :label="$t('ipv6 dns (comma separated)')" v-model="getIfaceIpDnsString(iface, 'ipv6').value" variant="outlined" hide-details="auto"></v-text-field>
++                    </helpTip>
+                   </v-col>
+                 </template>
+               </v-row>
+@@ -132,79 +155,99 @@
+ 
+             <!-- BRIDGED -->
+             <template v-else-if="iface.type === 'bridged'">
+-              <v-switch
+-                v-if="iface.mac !== '' && iface.mac !== null && iface.mac !== undefined"
+-                :label="$t('enabled')"
+-                :model-value="iface.status === 'enabled'"
+-                @update:model-value="(val) => (iface.status = val ? 'enabled' : 'disabled')"
+-                :readonly="readonlyInterfaceEnabled()"
+-                inset
+-                density="compact"
+-                color="green"
+-              ></v-switch>
+-              <v-select
+-                :label="$t('type')"
+-                v-model="iface.type"
+-                :items="['ethernet', 'bridged', 'bonded']"
+-                item-title="type"
+-                item-value="type"
+-                variant="outlined"
+-                hide-details="auto"
+-                @update:model-value="changeInterfaceType(iface)"
+-              ></v-select>
++              <helpTip v-if="iface.mac !== '' && iface.mac !== null && iface.mac !== undefined" :text="$t('helpText.interfaces.enabled')" inline>
++                <v-switch
++                  :label="$t('enabled')"
++                  :model-value="iface.status === 'enabled'"
++                  @update:model-value="(val) => (iface.status = val ? 'enabled' : 'disabled')"
++                  :readonly="readonlyInterfaceEnabled()"
++                  inset
++                  density="compact"
++                  color="green"
++                ></v-switch>
++              </helpTip>
++              <helpTip :text="$t('helpText.interfaces.type')">
++                <v-select
++                  :label="$t('type')"
++                  v-model="iface.type"
++                  :items="['ethernet', 'bridged', 'bonded']"
++                  item-title="type"
++                  item-value="type"
++                  variant="outlined"
++                  hide-details="auto"
++                  @update:model-value="changeInterfaceType(iface)"
++                ></v-select>
++              </helpTip>
+               <v-divider class="my-4"></v-divider>
+               <div class="d-flex align-center mb-4">
+                 <span class="text-title-medium font-weight-medium">{{ $t('bridge') }}</span>
+               </div>
+               <v-row>
+                 <v-col cols="12">
+-                  <v-text-field :label="$t('bridge')" v-model="findBridgeForInterface(iface).name" variant="outlined" hide-details="auto"></v-text-field>
++                  <helpTip :text="$t('helpText.interfaces.bridge_name')">
++                    <v-text-field :label="$t('bridge')" v-model="findBridgeForInterface(iface).name" variant="outlined" hide-details="auto"></v-text-field>
++                  </helpTip>
+                 </v-col>
+               </v-row>
+             </template>
+ 
+             <!-- BRIDGE -->
+             <template v-else-if="iface.type === 'bridge'">
+-              <v-switch
+-                v-if="iface.mac !== '' && iface.mac !== null && iface.mac !== undefined"
+-                :label="$t('enabled')"
+-                :model-value="iface.status === 'enabled'"
+-                @update:model-value="(val) => (iface.status = val ? 'enabled' : 'disabled')"
+-                :readonly="readonlyInterfaceEnabled()"
+-                inset
+-                density="compact"
+-                color="green"
+-              ></v-switch>
+-              <v-switch :label="$t('vlan filtering')" v-model="iface.vlan_filtering" inset density="compact" color="green" hide-details="auto"></v-switch>
++              <helpTip v-if="iface.mac !== '' && iface.mac !== null && iface.mac !== undefined" :text="$t('helpText.interfaces.enabled')" inline>
++                <v-switch
++                  :label="$t('enabled')"
++                  :model-value="iface.status === 'enabled'"
++                  @update:model-value="(val) => (iface.status = val ? 'enabled' : 'disabled')"
++                  :readonly="readonlyInterfaceEnabled()"
++                  inset
++                  density="compact"
++                  color="green"
++                ></v-switch>
++              </helpTip>
++              <helpTip :text="$t('helpText.interfaces.vlan_filtering')" inline>
++                <v-switch :label="$t('vlan filtering')" v-model="iface.vlan_filtering" inset density="compact" color="green" hide-details="auto"></v-switch>
++              </helpTip>
+               <v-divider class="my-2"></v-divider>
+               <div class="d-flex align-center mb-2">
+                 <span class="text-title-medium font-weight-medium">{{ $t('ipv4') }}</span>
+               </div>
+               <v-row v-if="iface.ipv4.length > 0">
+                 <v-col cols="12">
+-                  <v-switch :label="$t('ipv4 dhcp')" v-model="iface.ipv4[0].dhcp" inset density="compact" color="green" hide-details="auto"></v-switch>
++                  <helpTip :text="$t('helpText.interfaces.dhcp4')" inline>
++                    <v-switch :label="$t('ipv4 dhcp')" v-model="iface.ipv4[0].dhcp" inset density="compact" color="green" hide-details="auto"></v-switch>
++                  </helpTip>
+                 </v-col>
+                 <template v-if="!iface.ipv4[0].dhcp">
+                   <v-col cols="12">
+                     <v-row>
+                       <v-col cols="12" md="6">
+-                        <v-text-field :label="$t('ipv4 address')" v-model="iface.ipv4[0].address" variant="outlined" hide-details="auto"></v-text-field>
++                        <helpTip :text="$t('helpText.interfaces.address4')">
++                          <v-text-field :label="$t('ipv4 address')" v-model="iface.ipv4[0].address" variant="outlined" hide-details="auto"></v-text-field>
++                        </helpTip>
+                       </v-col>
+                       <v-col cols="12" md="3">
+-                        <v-text-field :label="$t('cidr')" v-model="iface.ipv4[0].cidr" variant="outlined" hide-details="auto" min="0" max="32" type="number"></v-text-field>
++                        <helpTip :text="$t('helpText.interfaces.cidr')">
++                          <v-text-field :label="$t('cidr')" v-model="iface.ipv4[0].cidr" variant="outlined" hide-details="auto" min="0" max="32" type="number"></v-text-field>
++                        </helpTip>
+                       </v-col>
+                       <v-col cols="12" md="3">
+-                        <v-text-field :label="$t('mtu')" v-model="iface.ipv4[0].mtu" variant="outlined" hide-details="auto" type="number"></v-text-field>
++                        <helpTip :text="$t('helpText.interfaces.mtu')">
++                          <v-text-field :label="$t('mtu')" v-model="iface.ipv4[0].mtu" variant="outlined" hide-details="auto" type="number"></v-text-field>
++                        </helpTip>
+                       </v-col>
+                     </v-row>
+                   </v-col>
+                   <v-col cols="12">
+                     <v-row>
+                       <v-col cols="12" md="6">
+-                        <v-text-field :label="$t('ipv4 gateway')" v-model="iface.ipv4[0].gateway" variant="outlined" hide-details="auto"></v-text-field>
++                        <helpTip :text="$t('helpText.interfaces.gateway4')">
++                          <v-text-field :label="$t('ipv4 gateway')" v-model="iface.ipv4[0].gateway" variant="outlined" hide-details="auto"></v-text-field>
++                        </helpTip>
+                       </v-col>
+                       <v-col cols="12" md="6">
+-                        <v-text-field :label="$t('ipv4 dns (comma separated)')" v-model="getIfaceIpDnsString(iface, 'ipv4').value" variant="outlined" hide-details="auto"></v-text-field>
++                        <helpTip :text="$t('helpText.interfaces.dns4')">
++                          <v-text-field :label="$t('ipv4 dns (comma separated)')" v-model="getIfaceIpDnsString(iface, 'ipv4').value" variant="outlined" hide-details="auto"></v-text-field>
++                        </helpTip>
+                       </v-col>
+                     </v-row>
+                   </v-col>
+@@ -214,15 +257,17 @@
+               <div class="d-flex align-center mb-2 mt-4">
+                 <span class="text-title-medium font-weight-medium mr-4">{{ $t('ipv6') }}</span>
+               </div>
+-              <v-switch
+-                :label="$t('enable ipv6')"
+-                color="green"
+-                hide-details="auto"
+-                inset
+-                density="compact"
+-                :model-value="iface.ipv6.length > 0"
+-                @update:model-value="changeIPv6Enabled(iface, $event)"
+-              ></v-switch>
++              <helpTip :text="$t('helpText.interfaces.ipv6')" inline>
++                <v-switch
++                  :label="$t('enable ipv6')"
++                  color="green"
++                  hide-details="auto"
++                  inset
++                  density="compact"
++                  :model-value="iface.ipv6.length > 0"
++                  @update:model-value="changeIPv6Enabled(iface, $event)"
++                ></v-switch>
++              </helpTip>
+               <v-row v-if="iface.ipv6.length > 0">
+                 <v-col cols="12">
+                   <v-btn-toggle
+@@ -243,13 +288,19 @@
+                 </v-col>
+                 <template v-if="iface.ipv6[0].mode === 'static'">
+                   <v-col cols="12" md="6">
+-                    <v-text-field :label="$t('ipv6 address')" v-model="iface.ipv6[0].address" variant="outlined" hide-details="auto"></v-text-field>
++                    <helpTip :text="$t('helpText.interfaces.address6')">
++                      <v-text-field :label="$t('ipv6 address')" v-model="iface.ipv6[0].address" variant="outlined" hide-details="auto"></v-text-field>
++                    </helpTip>
+                   </v-col>
+                   <v-col cols="12" md="6">
+-                    <v-text-field :label="$t('ipv6 gateway')" v-model="iface.ipv6[0].gateway" variant="outlined" hide-details="auto"></v-text-field>
++                    <helpTip :text="$t('helpText.interfaces.gateway6')">
++                      <v-text-field :label="$t('ipv6 gateway')" v-model="iface.ipv6[0].gateway" variant="outlined" hide-details="auto"></v-text-field>
++                    </helpTip>
+                   </v-col>
+                   <v-col cols="12">
+-                    <v-text-field :label="$t('ipv6 dns (comma separated)')" v-model="getIfaceIpDnsString(iface, 'ipv6').value" variant="outlined" hide-details="auto"></v-text-field>
++                    <helpTip :text="$t('helpText.interfaces.dns6')">
++                      <v-text-field :label="$t('ipv6 dns (comma separated)')" v-model="getIfaceIpDnsString(iface, 'ipv6').value" variant="outlined" hide-details="auto"></v-text-field>
++                    </helpTip>
+                   </v-col>
+                 </template>
+               </v-row>
+@@ -257,61 +308,78 @@
+ 
+             <!-- BOND -->
+             <template v-else-if="iface.type === 'bond'">
+-              <v-switch
+-                v-if="iface.mac !== '' && iface.mac !== null && iface.mac !== undefined"
+-                :label="$t('enabled')"
+-                :model-value="iface.status === 'enabled'"
+-                @update:model-value="(val) => (iface.status = val ? 'enabled' : 'disabled')"
+-                :readonly="readonlyInterfaceEnabled()"
+-                inset
+-                density="compact"
+-                color="green"
+-              ></v-switch>
++              <helpTip v-if="iface.mac !== '' && iface.mac !== null && iface.mac !== undefined" :text="$t('helpText.interfaces.enabled')" inline>
++                <v-switch
++                  :label="$t('enabled')"
++                  :model-value="iface.status === 'enabled'"
++                  @update:model-value="(val) => (iface.status = val ? 'enabled' : 'disabled')"
++                  :readonly="readonlyInterfaceEnabled()"
++                  inset
++                  density="compact"
++                  color="green"
++                ></v-switch>
++              </helpTip>
+               <v-divider class="my-2"></v-divider>
+-              <v-text-field :label="$t('mode')" model-value="802.3ad" variant="outlined" readonly></v-text-field>
+-              <v-select
+-                :label="$t('interfaces')"
+-                :model-value="iface.interfaces"
+-                :items="getAvailableBondedInterfacesForBond(iface)"
+-                multiple
+-                chips
+-                variant="outlined"
+-                hide-details="auto"
+-                @update:model-value="
+-                  (val) => {
+-                    iface.interfaces = val.length > 2 ? val.slice(0, 2) : val;
+-                  }
+-                "
+-              ></v-select>
++              <helpTip :text="$t('helpText.interfaces.bond_mode')">
++                <v-text-field :label="$t('mode')" model-value="802.3ad" variant="outlined" readonly></v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.interfaces.bond_members')">
++                <v-select
++                  :label="$t('interfaces')"
++                  :model-value="iface.interfaces"
++                  :items="getAvailableBondedInterfacesForBond(iface)"
++                  multiple
++                  chips
++                  variant="outlined"
++                  hide-details="auto"
++                  @update:model-value="
++                    (val) => {
++                      iface.interfaces = val.length > 2 ? val.slice(0, 2) : val;
++                    }
++                  "
++                ></v-select>
++              </helpTip>
+               <v-divider class="my-4"></v-divider>
+               <div class="d-flex align-center mb-2">
+                 <span class="text-title-medium font-weight-medium">{{ $t('ipv4') }}</span>
+               </div>
+               <v-row v-if="iface.ipv4.length > 0">
+                 <v-col cols="12">
+-                  <v-switch :label="$t('ipv4 dhcp')" v-model="iface.ipv4[0].dhcp" inset density="compact" color="green" hide-details="auto"></v-switch>
++                  <helpTip :text="$t('helpText.interfaces.dhcp4')" inline>
++                    <v-switch :label="$t('ipv4 dhcp')" v-model="iface.ipv4[0].dhcp" inset density="compact" color="green" hide-details="auto"></v-switch>
++                  </helpTip>
+                 </v-col>
+                 <template v-if="!iface.ipv4[0].dhcp">
+                   <v-col cols="12">
+                     <v-row>
+                       <v-col cols="12" md="6">
+-                        <v-text-field :label="$t('ipv4 address')" v-model="iface.ipv4[0].address" variant="outlined" hide-details="auto"></v-text-field>
++                        <helpTip :text="$t('helpText.interfaces.address4')">
++                          <v-text-field :label="$t('ipv4 address')" v-model="iface.ipv4[0].address" variant="outlined" hide-details="auto"></v-text-field>
++                        </helpTip>
+                       </v-col>
+                       <v-col cols="12" md="3">
+-                        <v-text-field :label="$t('cidr')" v-model="iface.ipv4[0].cidr" variant="outlined" hide-details="auto" min="0" max="32" type="number"></v-text-field>
++                        <helpTip :text="$t('helpText.interfaces.cidr')">
++                          <v-text-field :label="$t('cidr')" v-model="iface.ipv4[0].cidr" variant="outlined" hide-details="auto" min="0" max="32" type="number"></v-text-field>
++                        </helpTip>
+                       </v-col>
+                       <v-col cols="12" md="3">
+-                        <v-text-field :label="$t('mtu')" v-model="iface.ipv4[0].mtu" variant="outlined" hide-details="auto" type="number"></v-text-field>
++                        <helpTip :text="$t('helpText.interfaces.mtu')">
++                          <v-text-field :label="$t('mtu')" v-model="iface.ipv4[0].mtu" variant="outlined" hide-details="auto" type="number"></v-text-field>
++                        </helpTip>
+                       </v-col>
+                     </v-row>
+                   </v-col>
+                   <v-col cols="12">
+                     <v-row>
+                       <v-col cols="12" md="6">
+-                        <v-text-field :label="$t('ipv4 gateway')" v-model="iface.ipv4[0].gateway" variant="outlined" hide-details="auto"></v-text-field>
++                        <helpTip :text="$t('helpText.interfaces.gateway4')">
++                          <v-text-field :label="$t('ipv4 gateway')" v-model="iface.ipv4[0].gateway" variant="outlined" hide-details="auto"></v-text-field>
++                        </helpTip>
+                       </v-col>
+                       <v-col cols="12" md="6">
+-                        <v-text-field :label="$t('ipv4 dns (comma separated)')" v-model="getIfaceIpDnsString(iface, 'ipv4').value" variant="outlined" hide-details="auto"></v-text-field>
++                        <helpTip :text="$t('helpText.interfaces.dns4')">
++                          <v-text-field :label="$t('ipv4 dns (comma separated)')" v-model="getIfaceIpDnsString(iface, 'ipv4').value" variant="outlined" hide-details="auto"></v-text-field>
++                        </helpTip>
+                       </v-col>
+                     </v-row>
+                   </v-col>
+@@ -321,15 +389,17 @@
+               <div class="d-flex align-center mb-2 mt-4">
+                 <span class="text-title-medium font-weight-medium mr-4">{{ $t('ipv6') }}</span>
+               </div>
+-              <v-switch
+-                :label="$t('enable ipv6')"
+-                color="green"
+-                hide-details="auto"
+-                inset
+-                density="compact"
+-                :model-value="iface.ipv6.length > 0"
+-                @update:model-value="changeIPv6Enabled(iface, $event)"
+-              ></v-switch>
++              <helpTip :text="$t('helpText.interfaces.ipv6')" inline>
++                <v-switch
++                  :label="$t('enable ipv6')"
++                  color="green"
++                  hide-details="auto"
++                  inset
++                  density="compact"
++                  :model-value="iface.ipv6.length > 0"
++                  @update:model-value="changeIPv6Enabled(iface, $event)"
++                ></v-switch>
++              </helpTip>
+               <v-row v-if="iface.ipv6.length > 0">
+                 <v-col cols="12">
+                   <v-btn-toggle bordered :model-value="iface.ipv6[0].mode" @update:model-value="(val) => setIpv6Mode(iface.ipv6[0], val)" mandatory density="compact" color="green">
+@@ -343,13 +413,19 @@
+                 </v-col>
+                 <template v-if="iface.ipv6[0].mode === 'static'">
+                   <v-col cols="12" md="6">
+-                    <v-text-field :label="$t('ipv6 address')" v-model="iface.ipv6[0].address" variant="outlined" hide-details="auto"></v-text-field>
++                    <helpTip :text="$t('helpText.interfaces.address6')">
++                      <v-text-field :label="$t('ipv6 address')" v-model="iface.ipv6[0].address" variant="outlined" hide-details="auto"></v-text-field>
++                    </helpTip>
+                   </v-col>
+                   <v-col cols="12" md="6">
+-                    <v-text-field :label="$t('ipv6 gateway')" v-model="iface.ipv6[0].gateway" variant="outlined" hide-details="auto"></v-text-field>
++                    <helpTip :text="$t('helpText.interfaces.gateway6')">
++                      <v-text-field :label="$t('ipv6 gateway')" v-model="iface.ipv6[0].gateway" variant="outlined" hide-details="auto"></v-text-field>
++                    </helpTip>
+                   </v-col>
+                   <v-col cols="12">
+-                    <v-text-field :label="$t('ipv6 dns (comma separated)')" v-model="getIfaceIpDnsString(iface, 'ipv6').value" variant="outlined" hide-details="auto"></v-text-field>
++                    <helpTip :text="$t('helpText.interfaces.dns6')">
++                      <v-text-field :label="$t('ipv6 dns (comma separated)')" v-model="getIfaceIpDnsString(iface, 'ipv6').value" variant="outlined" hide-details="auto"></v-text-field>
++                    </helpTip>
+                   </v-col>
+                 </template>
+               </v-row>
+@@ -357,33 +433,38 @@
+ 
+             <!-- BONDED -->
+             <template v-else-if="iface.type === 'bonded'">
+-              <v-switch
+-                v-if="iface.mac !== '' && iface.mac !== null && iface.mac !== undefined"
+-                :label="$t('enabled')"
+-                :model-value="iface.status === 'enabled'"
+-                @update:model-value="(val) => (iface.status = val ? 'enabled' : 'disabled')"
+-                :readonly="readonlyInterfaceEnabled()"
+-                inset
+-                density="compact"
+-                color="green"
+-              ></v-switch>
+-              <v-select
+-                :label="$t('type')"
+-                v-model="iface.type"
+-                :items="['ethernet', 'bridged', 'bonded']"
+-                item-title="type"
+-                item-value="type"
+-                variant="outlined"
+-                hide-details="auto"
+-                @update:model-value="changeInterfaceType(iface)"
+-              ></v-select>
++              <helpTip v-if="iface.mac !== '' && iface.mac !== null && iface.mac !== undefined" :text="$t('helpText.interfaces.enabled')" inline>
++                <v-switch
++                  :label="$t('enabled')"
++                  :model-value="iface.status === 'enabled'"
++                  @update:model-value="(val) => (iface.status = val ? 'enabled' : 'disabled')"
++                  :readonly="readonlyInterfaceEnabled()"
++                  inset
++                  density="compact"
++                  color="green"
++                ></v-switch>
++              </helpTip>
++              <helpTip :text="$t('helpText.interfaces.type')">
++                <v-select
++                  :label="$t('type')"
++                  v-model="iface.type"
++                  :items="['ethernet', 'bridged', 'bonded']"
++                  item-title="type"
++                  item-value="type"
++                  variant="outlined"
++                  hide-details="auto"
++                  @update:model-value="changeInterfaceType(iface)"
++                ></v-select>
++              </helpTip>
+               <v-divider class="my-4"></v-divider>
+               <div class="d-flex align-center mb-4">
+                 <span class="text-title-medium font-weight-medium">{{ $t('bond') }}</span>
+               </div>
+               <v-row>
+                 <v-col cols="12">
+-                  <v-text-field :label="$t('bond')" :model-value="findBondForInterface(iface).name" variant="outlined" hide-details="auto" readonly></v-text-field>
++                  <helpTip :text="$t('helpText.interfaces.bond_name')">
++                    <v-text-field :label="$t('bond')" :model-value="findBondForInterface(iface).name" variant="outlined" hide-details="auto" readonly></v-text-field>
++                  </helpTip>
+                 </v-col>
+               </v-row>
+             </template>
+@@ -459,56 +540,76 @@
+   <v-dialog v-model="addVlanDialog.value" persistent width="600">
+     <v-card class="pa-0" :title="$t('add vlan')" prepend-icon="mdi-plus" style="max-height: 80vh; display: flex; flex-direction: column">
+       <v-card-text style="overflow: auto" class="pt-2">
+-        <v-text-field v-model="addVlanDialog.vlan_id" :label="$t('vlan id')" variant="outlined"></v-text-field>
+-        <v-text-field v-model="addVlanDialog.mtu" :label="$t('mtu')" variant="outlined" hide-details="auto"></v-text-field>
++        <helpTip :text="$t('helpText.interfaces.vlan_id')">
++          <v-text-field v-model="addVlanDialog.vlan_id" :label="$t('vlan id')" variant="outlined"></v-text-field>
++        </helpTip>
++        <helpTip :text="$t('helpText.interfaces.vlan_mtu')">
++          <v-text-field v-model="addVlanDialog.mtu" :label="$t('mtu')" variant="outlined" hide-details="auto"></v-text-field>
++        </helpTip>
+         <v-divider class="my-4"></v-divider>
+-        <v-switch :label="$t('no ip assignment')" v-model="addVlanDialog.no_ip_assignment" inset density="compact" color="green"></v-switch>
++        <helpTip :text="$t('helpText.interfaces.vlan_noip')" inline>
++          <v-switch :label="$t('no ip assignment')" v-model="addVlanDialog.no_ip_assignment" inset density="compact" color="green"></v-switch>
++        </helpTip>
+         <div v-if="!addVlanDialog.no_ip_assignment">
+           <div class="d-flex align-center mb-2">
+             <span class="text-title-medium font-weight-medium">{{ $t('ipv4') }}</span>
+           </div>
+-          <v-switch :label="$t('ipv4 dhcp')" v-model="addVlanDialog.ipv4.dhcp" inset density="compact" color="green"></v-switch>
++          <helpTip :text="$t('helpText.interfaces.dhcp4')" inline>
++            <v-switch :label="$t('ipv4 dhcp')" v-model="addVlanDialog.ipv4.dhcp" inset density="compact" color="green"></v-switch>
++          </helpTip>
+           <template v-if="!addVlanDialog.ipv4.dhcp">
+             <v-row>
+               <v-col cols="12" md="6">
+-                <v-text-field :label="$t('ipv4 address')" v-model="addVlanDialog.ipv4.address" variant="outlined"></v-text-field>
++                <helpTip :text="$t('helpText.interfaces.address4')">
++                  <v-text-field :label="$t('ipv4 address')" v-model="addVlanDialog.ipv4.address" variant="outlined"></v-text-field>
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="3">
+-                <v-text-field :label="$t('cidr')" v-model="addVlanDialog.ipv4.cidr" variant="outlined" min="0" max="32" type="number"></v-text-field>
++                <helpTip :text="$t('helpText.interfaces.cidr')">
++                  <v-text-field :label="$t('cidr')" v-model="addVlanDialog.ipv4.cidr" variant="outlined" min="0" max="32" type="number"></v-text-field>
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="3">
+-                <v-text-field :label="$t('mtu')" v-model="addVlanDialog.ipv4.mtu" variant="outlined" type="number"></v-text-field>
++                <helpTip :text="$t('helpText.interfaces.mtu')">
++                  <v-text-field :label="$t('mtu')" v-model="addVlanDialog.ipv4.mtu" variant="outlined" type="number"></v-text-field>
++                </helpTip>
+               </v-col>
+             </v-row>
+             <v-row>
+               <v-col cols="12" md="6">
+-                <v-text-field :label="$t('ipv4 gateway')" v-model="addVlanDialog.ipv4.gateway" variant="outlined"></v-text-field>
++                <helpTip :text="$t('helpText.interfaces.gateway4')">
++                  <v-text-field :label="$t('ipv4 gateway')" v-model="addVlanDialog.ipv4.gateway" variant="outlined"></v-text-field>
++                </helpTip>
+               </v-col>
+               <v-col cols="12" md="6">
+-                <v-text-field :label="$t('ipv4 dns (comma separated)')" v-model="addVlanDialog.ipv4.dns" variant="outlined"></v-text-field>
++                <helpTip :text="$t('helpText.interfaces.dns4')">
++                  <v-text-field :label="$t('ipv4 dns (comma separated)')" v-model="addVlanDialog.ipv4.dns" variant="outlined"></v-text-field>
++                </helpTip>
+               </v-col>
+             </v-row>
+           </template>
+           <div class="d-flex align-center mb-2 mt-4">
+             <span class="text-title-medium font-weight-medium mr-4">{{ $t('ipv6') }}</span>
+           </div>
+-          <v-switch
+-            :label="$t('enable ipv6')"
+-            color="green"
+-            inset
+-            density="compact"
+-            :model-value="addVlanDialog.ipv6 !== null"
+-            @update:model-value="
+-              (val) => {
+-                if (val) {
+-                  addVlanDialog.ipv6 = { mode: 'slaac', dhcp: false, address: '', gateway: '', dns: '' };
+-                } else {
+-                  addVlanDialog.ipv6 = null;
++          <helpTip :text="$t('helpText.interfaces.ipv6')" inline>
++            <v-switch
++              :label="$t('enable ipv6')"
++              color="green"
++              inset
++              density="compact"
++              :model-value="addVlanDialog.ipv6 !== null"
++              @update:model-value="
++                (val) => {
++                  if (val) {
++                    addVlanDialog.ipv6 = { mode: 'slaac', dhcp: false, address: '', gateway: '', dns: '' };
++                  } else {
++                    addVlanDialog.ipv6 = null;
++                  }
+                 }
+-              }
+-            "
+-            hide-details="auto"
+-          ></v-switch>
++              "
++              hide-details="auto"
++            ></v-switch>
++          </helpTip>
+           <template v-if="addVlanDialog.ipv6 !== null">
+             <v-btn-toggle
+               style="border: 1px solid #ccc"
+@@ -525,9 +626,15 @@
+             </v-btn-toggle>
+             <div v-if="addVlanDialog.ipv6.mode === 'slaac'" class="text-caption text-medium-emphasis mb-2">{{ $t('slaac assigns the address automatically based on the mac address') }}</div>
+             <template v-if="addVlanDialog.ipv6.mode === 'static'">
+-              <v-text-field :label="$t('ipv6 address')" v-model="addVlanDialog.ipv6.address" variant="outlined" class="pt-2"></v-text-field>
+-              <v-text-field :label="$t('ipv6 gateway')" v-model="addVlanDialog.ipv6.gateway" variant="outlined"></v-text-field>
+-              <v-text-field :label="$t('ipv6 dns (comma separated)')" v-model="addVlanDialog.ipv6.dns" variant="outlined" hide-details="auto"></v-text-field>
++              <helpTip :text="$t('helpText.interfaces.address6')">
++                <v-text-field :label="$t('ipv6 address')" v-model="addVlanDialog.ipv6.address" variant="outlined" class="pt-2"></v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.interfaces.gateway6')">
++                <v-text-field :label="$t('ipv6 gateway')" v-model="addVlanDialog.ipv6.gateway" variant="outlined"></v-text-field>
++              </helpTip>
++              <helpTip :text="$t('helpText.interfaces.dns6')">
++                <v-text-field :label="$t('ipv6 dns (comma separated)')" v-model="addVlanDialog.ipv6.dns" variant="outlined" hide-details="auto"></v-text-field>
++              </helpTip>
+             </template>
+           </template>
+         </div>
+@@ -579,6 +686,7 @@ import { onMounted, ref, computed, reactive, watch, onBeforeUnmount } from 'vue'
+ import { showSnackbarError } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useApi } from '@/composables/useApi';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const settingsNetwork = ref({ interfaces: [] });

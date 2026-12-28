@@ -1,0 +1,248 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:23:09 +0200
+Subject: [PATCH] Settings menu: Diagnostics, Help and the update entries open
+ a dialog first
+
+---
+ src/locales/en.json       |  21 +++++++
+ src/views/mosSettings.vue | 115 ++++++++++++++++++++++++++++++++++----
+ 2 files changed, 124 insertions(+), 12 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 7dd049f..71214ec 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -1946,6 +1946,27 @@
+       "attribute_199": "Errors in the transfer over the cable to the drive, usually not damage to the drive. Check or change the cable, port or enclosure. The count never goes back down, so only a further rise matters.",
+       "boot_check": "When MOS starts, it sends a notice for each drive with a ticked count above 0 (and above an acknowledged value) or a temperature over a limit, using what has been recorded so far. Off: nothing is sent for these at start. Default: on.",
+       "cooldown": "In seconds, not minutes: how long after a notice about an attribute of a drive the next one is held back. A rise within that time is not reported later. Drives are read about every 30 minutes, so only more than 1800 changes anything. Example: 86400 is at most one a day. Default: 150, and 0 also means 150. Temperature notices are not affected."
++    },
++    "menu": {
++      "docs_title": "MOS documentation",
++      "docs": "Opens docs.mos-official.net in a new tab. It needs an internet connection.",
++      "switch": "Shows the explanation of every setting under its field, on all pages. It is remembered in this browser. Default: off.",
++      "ask_title": "Ask others",
++      "ask": "Discord and Reddit of MOS open in a new tab. When you ask about a problem, attach the diagnostics file.",
++      "update_api": "MOS stops its API, deletes the installed files and fetches the newest code from GitHub, then starts it again. The pages do not answer meanwhile. Needs internet: if the download fails, the pages stay unusable. Changes made to the installed files are lost.",
++      "update_ui": "MOS downloads the newest release of this web interface from GitHub and installs it. Reload the page afterwards. Changes made to the installed files are lost.",
++      "diag_for": "One compressed file (.tar.gz) with the state of this server, to attach when you ask for help with a problem.",
++      "diag_contains": "What is in it",
++      "diag_system": "System: MOS version, kernel, processor, mainboard, BIOS, memory, PCI and USB devices, boot menu",
++      "diag_storage": "Storage: disks with their serial numbers, pools, shares and how full they are, sensor readings",
++      "diag_network": "Network: interfaces with IP and MAC addresses, web server, Samba, NFS and Docker network settings",
++      "diag_services": "Settings and services: system, Docker, LXC, VMs, containers, scheduled jobs, UPS, iSCSI, remote mounts, proxy",
++      "diag_logs": "Logs: kernel, system, start-up, API, Docker, Samba and VMs",
++      "diag_stick": "A list of all file names on the boot drive",
++      "diag_private": "Treat the file as private. It holds names (server, shares, containers), addresses and paths, settings files and logs. Look into it before you share it.",
++      "diag_where": "The file is downloaded to this browser and is not sent anywhere. A copy also stays in the folder diagnostics on the boot drive until you delete it. A notice that it was made appears in the notifications. Making it usually takes less than a minute.",
++      "diag_busy": "Collecting. This can take a moment.",
++      "download": "Download"
+     }
+   }
+ }
+diff --git a/src/views/mosSettings.vue b/src/views/mosSettings.vue
+index b65e117..32aab94 100644
+--- a/src/views/mosSettings.vue
++++ b/src/views/mosSettings.vue
+@@ -135,7 +135,7 @@
+                       <v-icon size="small" color="medium-emphasis">mdi-chevron-right</v-icon>
+                     </template>
+                   </v-list-item>
+-                  <v-list-item rounded="lg" @click="downloadDiagnostics()" color="primary">
++                  <v-list-item rounded="lg" @click="openDiagDialog()" color="primary">
+                     <template v-slot:prepend>
+                       <v-icon icon="mdi-doctor" class="mr-3"></v-icon>
+                     </template>
+@@ -371,7 +371,7 @@
+                       <v-icon size="small" color="medium-emphasis">mdi-chevron-right</v-icon>
+                     </template>
+                   </v-list-item>
+-                  <v-list-item rounded="lg" href="https://docs.mos-official.net" target="_blank" rel="noopener" color="primary">
++                  <v-list-item rounded="lg" @click="helpDialog = true" color="primary">
+                     <template v-slot:prepend>
+                       <v-icon icon="mdi-help-circle" class="mr-3"></v-icon>
+                     </template>
+@@ -405,7 +405,7 @@
+               </div>
+               <div>
+                 <v-list bg-color="transparent" density="compact">
+-                  <v-list-item rounded="lg" @click="updateAPI()" color="primary">
++                  <v-list-item rounded="lg" @click="updateNowDialog = 'api'" color="primary">
+                     <template v-slot:prepend>
+                       <v-icon icon="mdi-api" class="mr-3"></v-icon>
+                     </template>
+@@ -414,7 +414,7 @@
+                       <v-icon size="small" color="medium-emphasis">mdi-chevron-right</v-icon>
+                     </template>
+                   </v-list-item>
+-                  <v-list-item rounded="lg" @click="updateUI()" color="primary">
++                  <v-list-item rounded="lg" @click="updateNowDialog = 'ui'" color="primary">
+                     <template v-slot:prepend>
+                       <v-icon icon="mdi-monitor" class="mr-3"></v-icon>
+                     </template>
+@@ -611,13 +611,13 @@
+           <div class="font-weight-bold mb-2">{{ $t('source & license') }}:</div>
+           <v-row class="mt-2" density="comfortable">
+             <v-col cols="auto">
+-              <v-btn variant="outlined" size="small" href="https://github.com/ich777/mos-releases" target="_blank" rel="noopener">
++              <v-btn variant="outlined" size="small" append-icon="mdi-open-in-new" href="https://github.com/ich777/mos-releases" target="_blank" rel="noopener">
+                 <v-icon start>mdi-github</v-icon>
+                 GitHub
+               </v-btn>
+             </v-col>
+             <v-col cols="auto">
+-              <v-btn variant="outlined" size="small" href="https://github.com/ich777/mos-frontend?tab=AGPL-3.0-1-ov-file" target="_blank" rel="noopener">
++              <v-btn variant="outlined" size="small" append-icon="mdi-open-in-new" href="https://github.com/ich777/mos-frontend?tab=AGPL-3.0-1-ov-file" target="_blank" rel="noopener">
+                 <v-icon start>mdi-file-document-outline</v-icon>
+                 AGPL-3.0
+               </v-btn>
+@@ -666,14 +666,77 @@
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+-        <v-btn prepend-icon="mdi-gift" variant="text" color="primary" href="https://paypal.me/chips777" target="_blank" rel="noopener">{{ t('paypal') }}</v-btn>
+-        <v-btn prepend-icon="mdi-gift" variant="text" color="primary" href="https://github.com/sponsors/ich777?frequency=one-time&sponsor=ich777" target="_blank" rel="noopener">{{ t('github sponsors') }}</v-btn>        
++        <v-btn prepend-icon="mdi-gift" variant="text" color="primary" append-icon="mdi-open-in-new" href="https://paypal.me/chips777" target="_blank" rel="noopener">{{ t('paypal') }}</v-btn>
++        <v-btn prepend-icon="mdi-gift" variant="text" color="primary" append-icon="mdi-open-in-new" href="https://github.com/sponsors/ich777?frequency=one-time&sponsor=ich777" target="_blank" rel="noopener">{{ t('github sponsors') }}</v-btn>        
+         <v-spacer />
+         <v-btn color="onPrimary" :text="t('close')" @click="supportDialog.value = false"></v-btn>
+       </v-card-actions>
+     </v-card>
+   </v-dialog>
+ 
++  <!-- Diagnostics Dialog -->
++  <v-dialog v-model="diagDialog.value" max-width="600" :persistent="diagDialog.busy">
++    <v-card prepend-icon="mdi-doctor" :title="t('diagnostics')" class="pa-0">
++      <v-card-text>
++        <p>{{ t('helpText.menu.diag_for') }}</p>
++        <p class="font-weight-bold mt-3">{{ t('helpText.menu.diag_contains') }}</p>
++        <ul class="pl-5">
++          <li v-for="kind in ['system', 'storage', 'network', 'services', 'logs', 'stick']" :key="kind">{{ t(`helpText.menu.diag_${kind}`) }}</li>
++        </ul>
++        <v-alert type="warning" variant="tonal" density="compact" class="mt-3">{{ t('helpText.menu.diag_private') }}</v-alert>
++        <p class="mt-3">{{ t('helpText.menu.diag_where') }}</p>
++        <div v-if="diagDialog.busy" class="mt-3" role="status">
++          <v-progress-linear indeterminate color="primary" />
++          <p class="mt-1">{{ t('helpText.menu.diag_busy') }}</p>
++        </div>
++        <v-alert v-if="diagDialog.error" type="error" variant="tonal" density="compact" class="mt-3">{{ diagDialog.error }}</v-alert>
++      </v-card-text>
++      <v-divider />
++      <v-card-actions>
++        <v-btn color="onPrimary" :text="t('cancel')" @click="closeDiagDialog()"></v-btn>
++        <v-btn color="onPrimary" :text="t('helpText.menu.download')" prepend-icon="mdi-download" :loading="diagDialog.busy" :disabled="diagDialog.busy" @click="downloadDiagnostics()"></v-btn>
++      </v-card-actions>
++    </v-card>
++  </v-dialog>
++
++  <!-- Help Dialog -->
++  <v-dialog v-model="helpDialog" max-width="600">
++    <v-card prepend-icon="mdi-help-circle" :title="t('help')" class="pa-0">
++      <v-card-text>
++        <p class="font-weight-bold">{{ t('helpText.menu.docs_title') }}</p>
++        <p>{{ t('helpText.menu.docs') }}</p>
++        <v-btn class="mt-2" variant="outlined" size="small" append-icon="mdi-open-in-new" href="https://docs.mos-official.net" target="_blank" rel="noopener">docs.mos-official.net</v-btn>
++        <v-divider class="my-3" />
++        <helpTip :text="t('helpText.menu.switch')" inline>
++          <v-switch :model-value="helpAll" :label="t('helpText.ui.show_all')" inset density="compact" color="green" hide-details @update:model-value="setHelpAll(Boolean($event))" />
++        </helpTip>
++        <v-divider class="my-3" />
++        <p class="font-weight-bold">{{ t('helpText.menu.ask_title') }}</p>
++        <p>{{ t('helpText.menu.ask') }}</p>
++        <div class="d-flex flex-wrap ga-2 mt-2">
++          <v-btn variant="outlined" size="small" prepend-icon="mdi-headphones" append-icon="mdi-open-in-new" href="https://discord.gg/fcTMbuygTV" target="_blank" rel="noopener">Discord</v-btn>
++          <v-btn variant="outlined" size="small" prepend-icon="mdi-reddit" append-icon="mdi-open-in-new" href="https://www.reddit.com/r/MOS_official_net" target="_blank" rel="noopener">Reddit</v-btn>
++          <v-btn variant="outlined" size="small" prepend-icon="mdi-doctor" @click="helpDialog = false; openDiagDialog()">{{ t('diagnostics') }}</v-btn>
++        </div>
++      </v-card-text>
++      <v-divider />
++      <v-card-actions>
++        <v-spacer />
++        <v-btn color="onPrimary" :text="t('close')" @click="helpDialog = false"></v-btn>
++      </v-card-actions>
++    </v-card>
++  </v-dialog>
++
++  <!-- Update API or UI Dialog -->
++  <v-dialog :model-value="Boolean(updateNowDialog)" max-width="600" @update:model-value="updateNowDialog = ''">
++    <v-card prepend-icon="mdi-update" :title="updateNowDialog === 'api' ? t('update api') : t('update ui')" :text="t(updateNowDialog === 'api' ? 'helpText.menu.update_api' : 'helpText.menu.update_ui')">
++      <template v-slot:actions>
++        <v-btn color="onPrimary" :text="t('cancel')" @click="updateNowDialog = ''"></v-btn>
++        <v-btn color="onPrimary" :text="t('ok')" @click="updateNow()"></v-btn>
++      </template>
++    </v-card>
++  </v-dialog>
++
+   <!-- Reboot Dialog -->
+   <v-dialog v-model="rebootDialog" max-width="600">
+     <v-card max-width="400" prepend-icon="mdi-update" :text="t('do you want to reboot your system?')" :title="t('reboot')" class="pa-0">
+@@ -704,6 +767,8 @@ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
+ import { useServerInfo } from '@/composables/useServerInfo';
++import { useHelp } from '@/composables/useHelp';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const mosReleases = ref({});
+@@ -711,6 +776,10 @@ const mosServices = inject('mosServices');
+ const mosKernel = ref([]);
+ const thanksDialog = ref(false);
+ const aboutDialog = ref(false);
++const helpDialog = ref(false);
++const diagDialog = ref({ value: false, busy: false, error: '' });
++const updateNowDialog = ref('');
++const { helpAll, setHelpAll } = useHelp();
+ const supportDialog = reactive({
+   value: false,
+   showEnterCode: false,
+@@ -995,10 +1064,31 @@ const updateUI = async () => {
+   }
+ };
+ 
++const openDiagDialog = () => {
++  diagDialog.value = { value: true, busy: false, error: '' };
++};
++
++let diagAbort = null;
++const closeDiagDialog = () => {
++  diagAbort?.abort();
++  diagDialog.value.value = false;
++};
++
++const updateNow = () => {
++  const what = updateNowDialog.value;
++  updateNowDialog.value = '';
++  if (what === 'api') updateAPI();
++  if (what === 'ui') updateUI();
++};
++
+ const downloadDiagnostics = async () => {
++  const abort = new AbortController();
++  diagAbort = abort;
+   try {
+-    overlay.value = true;
++    diagDialog.value.busy = true;
++    diagDialog.value.error = '';
+     const res = await fetch('/api/v1/mos/diag', {
++      signal: abort.signal,
+       method: 'GET',
+       headers: {
+         Authorization: 'Bearer ' + localStorage.getItem('authToken'),
+@@ -1029,11 +1119,12 @@ const downloadDiagnostics = async () => {
+     a.click();
+     a.remove();
+     window.URL.revokeObjectURL(url);
++    diagDialog.value.value = false;
+   } catch (e) {
+-    const [userMessage, apiErrorMessage] = e.message.split('|$|');
+-    showSnackbarError(userMessage, apiErrorMessage);
++    if (abort.signal.aborted) return;
++    diagDialog.value.error = e.message.split('|$|').filter(Boolean).join(': ');
+   } finally {
+-    overlay.value = false;
++    if (diagAbort === abort) diagDialog.value.busy = false;
+   }
+ };
+ 

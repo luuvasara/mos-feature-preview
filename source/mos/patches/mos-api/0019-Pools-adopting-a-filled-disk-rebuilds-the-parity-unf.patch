@@ -1,0 +1,622 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 07:39:55 +0200
+Subject: [PATCH] Pools: adopting a filled disk rebuilds the parity, unfit
+ disks are refused, format asks before it erases
+
+A disk with files that joined a NonRAID array with parity (format off) was added as valid and checked
+afterwards. Until that check ended, or for good after a cancel or a power cut, the array listed a parity
+as valid that did not cover the disk, and would have rebuilt a failed disk wrong. The array is now made
+anew with the parity slots invalid, as removing a disk does, and the parity is built again.
+
+A disk that cannot join on its own is refused before the first write: one disk of a multi-device btrfs
+(accepted, it kept the whole pool from mounting), a file system id that is on another disk as well, RAID
+and LUKS members, and a file system that reaches past the last whole 4 KiB block of its partition.
+
+The driver reads and writes whole 4 KiB blocks and takes the size as given; an unrounded size made the
+parity build read past the end of the partition and end with an error. New disks are now imported, and
+compared with the parity, with the size rounded down, as nmdctl does. A superblock that records an
+unrounded size keeps it.
+
+Format on a disk that holds a file system or RAID member now needs erase_files: true as well.
+---
+ src/routes/pools.routes.js    |  13 +-
+ src/services/pools.service.js | 290 ++++++++++++++++++++++++++++------
+ 2 files changed, 250 insertions(+), 53 deletions(-)
+
+diff --git a/src/routes/pools.routes.js b/src/routes/pools.routes.js
+index 2019901..9033ef1 100755
+--- a/src/routes/pools.routes.js
++++ b/src/routes/pools.routes.js
+@@ -1872,6 +1872,11 @@ router.post('/nonraid', checkRole(['admin']), async (req, res) => {
+       poolOptions.parity = parity;
+     }
+ 
++    // Format on a disk that holds something needs its own yes
++    if (req.body.erase_files === true) {
++      poolOptions.erase_files = true;
++    }
++
+     // Add parity_valid flag if provided
+     if (parity_valid === true) {
+       poolOptions.parity_valid = true;
+@@ -2160,7 +2165,8 @@ router.post('/nonraid/replace', checkRole(['admin']), async (req, res) => {
+  *       Device will be assigned the next available slot (1-28) automatically.
+  *
+  *       **Modes:**
+- *       - format: true - Create partition and format device with specified filesystem
++ *       - format: true - Create partition and format device with specified filesystem. A device that already
++ *         holds a file system or RAID member is refused unless erase_files is true
+  *       - format: false - Import existing partition/filesystem (device must have usable filesystem)
+  *
+  *       **Important:**
+@@ -2240,7 +2246,7 @@ router.post('/nonraid/replace', checkRole(['admin']), async (req, res) => {
+  */
+ router.post('/nonraid/adddevice', checkRole(['admin']), async (req, res) => {
+   try {
+-    const { device, format = false, filesystem, passphrase, parity_valid = false } = req.body;
++    const { device, format = false, filesystem, passphrase, parity_valid = false, erase_files } = req.body;
+ 
+     if (!device) {
+       return res.status(400).json({ error: 'device path is required' });
+@@ -2250,7 +2256,8 @@ router.post('/nonraid/adddevice', checkRole(['admin']), async (req, res) => {
+       format,
+       filesystem,
+       passphrase,
+-      parity_valid
++      parity_valid,
++      erase_files: erase_files === true
+     });
+ 
+     res.json(result);
+diff --git a/src/services/pools.service.js b/src/services/pools.service.js
+index e03c281..9b4645c 100755
+--- a/src/services/pools.service.js
++++ b/src/services/pools.service.js
+@@ -4158,6 +4158,115 @@ class PoolsService {
+     }
+   }
+ 
++  /**
++   * Refuse a disk that cannot join a NonRAID array as it is, with the reason and what to do. Reads only.
++   * @param {string[]} devices - Partitions or whole disks that hold a file system
++   * @param {Object} options - parity: parity disks, a copy of a data disk's id; encrypted: LUKS containers are expected
++   * @private
++   */
++  async _assertAdoptable(devices, { parity = [], encrypted = false } = {}) {
++    const diskOf = async device => PoolHelpers.getBaseDiskFromPartition(await this._realPathOrSelf(device));
++    const parityDisks = new Set(await Promise.all(parity.map(diskOf)));
++    const usable = ['xfs', 'btrfs', 'ext2', 'ext3', 'ext4', ...(encrypted ? ['crypto_LUKS'] : [])];
++
++    for (const device of devices) {
++      const { filesystem, uuid } = await this.checkDeviceFilesystem(device);
++      if (!usable.includes(filesystem)) {
++        throw new Error(`Device ${device} holds ${filesystem}, which cannot join a NonRAID array as it is: each disk needs a file system of its own (${usable.join(', ')}). Nothing was written. Copy its files off first, then add the disk with format on.`);
++      }
++
++      if (filesystem === 'btrfs') {
++        const { stdout } = await execPromise(`btrfs inspect-internal dump-super ${device}`);
++        const count = Number(stdout.match(/^num_devices\s+(\d+)/m)?.[1]);
++        if (count !== 1) {
++          throw new Error(`Device ${device} is ${count > 1 ? `one of ${count} disks of a btrfs file system` : 'a btrfs disk whose number of devices cannot be read'}. The array takes each disk on its own, and one of several would keep the whole pool from mounting. Nothing was written. Mount the btrfs file system where it is and copy its files, or make it a single device first (btrfs device remove).`);
++        }
++      }
++
++      const disk = await diskOf(device);
++      const twins = [];
++      for (const row of await this._getDeviceUuidRows()) {
++        if (!uuid || row.uuid !== uuid || /^\/dev\/(nmd|mapper\/|dm-)/.test(row.name)) continue;
++        const other = await diskOf(row.name);
++        if (other !== disk && !parityDisks.has(other)) twins.push(row.name);
++      }
++      if (twins.length > 0) {
++        throw new Error(`The file system id of ${device} is also on ${twins.join(', ')}. The array finds its disks by this id, so the pool could not be mounted. Nothing was written. Disconnect or wipe the other disk, or give this one a new id while it is unmounted (xfs_admin -U generate, btrfstune -u, tune2fs -U random).`);
++      }
++
++      // The array uses whole blocks of 4 KiB, a rest at the end of the partition is left out. The file
++      // system must not reach into it
++      const sectors = parseInt((await execPromise(`blockdev --getsz ${device}`)).stdout, 10);
++      if (sectors % 8 !== 0) {
++        const usable = (sectors - sectors % 8) * 512;
++        let end;
++        try {
++          end = await this._getFilesystemSize(device, filesystem);
++        } catch (error) {
++          throw new Error(`Device ${device} has ${sectors % 8 / 2} KiB after its last whole 4 KiB block, which the array does not use, and it cannot be checked that the file system ends before them: ${error.message}. Nothing was written. A MergerFS or single disk pool takes the disk as it is.`);
++        }
++        if (end > usable) {
++          throw new Error(`The ${filesystem} file system on ${device} uses the last ${sectors % 8 / 2} KiB of the partition, after its last whole 4 KiB block. The array does not use them, so those parts would be lost to the file system. Nothing was written. A MergerFS or single disk pool takes the disk as it is; for the array, copy its files off and add the disk with format on.`);
++        }
++      }
++    }
++  }
++
++  /**
++   * Bytes a file system says it covers, read from its superblock
++   * @param {string} device - Partition or whole disk
++   * @param {string} filesystem - xfs, btrfs or ext2/3/4
++   * @returns {Promise<number>}
++   * @private
++   */
++  async _getFilesystemSize(device, filesystem) {
++    const field = (text, pattern) => {
++      const value = Number(text.match(pattern)?.[1]);
++      if (!(value > 0)) throw new Error(`the size of the ${filesystem} file system cannot be read`);
++      return value;
++    };
++
++    if (filesystem === 'xfs') {
++      const { stdout } = await execPromise(`xfs_db -r -c "sb 0" -c "p dblocks blocksize" ${device}`);
++      return field(stdout, /^dblocks = (\d+)/m) * field(stdout, /^blocksize = (\d+)/m);
++    }
++    if (filesystem === 'btrfs') {
++      const { stdout } = await execPromise(`btrfs inspect-internal dump-super ${device}`);
++      return field(stdout, /^dev_item\.total_bytes\s+(\d+)/m);
++    }
++    if (/^ext[234]$/.test(filesystem)) {
++      const { stdout } = await execPromise(`dumpe2fs -h ${device}`);
++      return field(stdout, /^Block count:\s+(\d+)/m) * field(stdout, /^Block size:\s+(\d+)/m);
++    }
++    throw new Error(`what ${filesystem} holds cannot be read without opening it`);
++  }
++
++  /**
++   * Format writes over what a disk holds: a file system or RAID member found on it needs a second yes
++   * @param {string[]} devices - Disks or partitions about to be formatted
++   * @param {boolean} confirmed - erase_files of the request
++   * @private
++   */
++  async _assertMayErase(devices, confirmed) {
++    if (confirmed === true) return;
++    for (const device of devices) {
++      const { stdout } = await execPromise(`lsblk -rno NAME ${device}`);
++      const own = path.basename(await this._realPathOrSelf(device));
++      for (const name of stdout.split('\n').map(line => line.trim()).filter(line => line.startsWith(own))) {
++        let type = '';
++        try {
++          type = (await execPromise(`blkid -p -s TYPE -o value /dev/${name}`)).stdout.trim();
++        } catch (error) {
++          // 2: nothing found
++          if (error.code !== 2) throw new Error(`Cannot tell what /dev/${name} holds: ${error.message}. Nothing was written.`);
++        }
++        if (type && !['gpt', 'dos', 'mbr'].includes(type)) {
++          throw new Error(`/dev/${name} holds ${type} and may hold files, which format erases. Nothing was written. To keep them, add the disk with format off. To erase them, turn on "Erase what is on the disk" (erase_files: true).`);
++        }
++      }
++    }
++  }
++
+   /**
+    * Hide devices from the unassigned disks until the pool operation is done
+    * @param {string[]} devices - Device paths as passed by the caller
+@@ -9415,6 +9524,7 @@ class PoolsService {
+       // Every check has to pass before nonraid.dat is deleted and devices are partitioned
+       await this._assertDevicesUnused([...devices, ...parityDevices]);
+       reservedDisks = await this._reserveDisks([...devices, ...parityDevices]);
++      if (options.format === true) await this._assertMayErase(devices, options.erase_files);
+ 
+       // Validate parity devices up front - partitioning/formatting the data
+       // devices later on is destructive and must not run into a parity error
+@@ -9431,7 +9541,7 @@ class PoolsService {
+         }
+ 
+         for (const parityDevice of parityDevices) {
+-          const paritySize = await this.getDeviceSize(parityDevice);
++          const paritySize = await this._getNonRaidBlockSize(parityDevice);
+           if (paritySize < largestDataDevice) {
+             throw new Error(
+               `Parity device must be at least as large as the largest data device: ` +
+@@ -9485,6 +9595,10 @@ class PoolsService {
+         }
+       }
+ 
++      if (options.format !== true) {
++        await this._assertAdoptable(preparedDevices, { parity: parityDevices, encrypted: options.config?.encrypted === true });
++      }
++
+       // Delete existing nonraid.dat if it exists (only during pool creation)
+       const nonraidDatPath = '/boot/config/system/nonraid.dat';
+       try {
+@@ -9557,7 +9671,7 @@ class PoolsService {
+         const byIdPath = parityByIds.get(parityDevice);
+ 
+         // Get device size from physical device (not partition)
+-        const deviceSize = await this._getDeviceSizeInKB(parityDevice);
++        const deviceSize = await this._getNonRaidSizeInKB(parityDevice, i === 0 ? 0 : 29);
+ 
+         preparedParityDevices.push({
+           originalDevice: parityDevice,
+@@ -9577,7 +9691,7 @@ class PoolsService {
+         const deviceUuid = deviceUuids[i];
+ 
+         // Get device size from physical partition (not mapper)
+-        const deviceSize = await this._getDeviceSizeInKB(physicalPartition);
++        const deviceSize = await this._getNonRaidSizeInKB(physicalPartition, slot);
+ 
+         // Get basename for import command
+         const deviceBasename = path.basename(physicalPartition);
+@@ -9985,9 +10099,9 @@ class PoolsService {
+         return Math.floor((size - 33 * 512) / MiB) * MiB - MiB;
+       }
+       const { actualDevice } = await this.checkDeviceFilesystem(device);
+-      if (actualDevice) return this.getDeviceSize(actualDevice);
++      if (actualDevice) return this._getNonRaidBlockSize(actualDevice);
+     }
+-    return this.getDeviceSize(device);
++    return this._getNonRaidBlockSize(device);
+   }
+ 
+   /**
+@@ -10094,10 +10208,31 @@ class PoolsService {
+     return this.getRealDevicePathFromUuid(device.partuuid || device.id);
+   }
+ 
++  /**
++   * Size of a member as the driver gets it, in KiB. The driver reads and writes whole blocks of 4 KiB and
++   * takes the size as given, so a rest is left out (as nmdctl does). A superblock that already records the
++   * unrounded size keeps it, else the disk would count as a different one
++   * @param {string} device - Partition or whole disk
++   * @param {number} slot - Slot of the driver (0 and 29 are parity)
++   * @private
++   */
++  async _getNonRaidSizeInKB(device, slot) {
++    const size = await this._getDeviceSizeInKB(device);
++    if (size % 4 === 0) return size;
++    const recorded = Number((await this._readNmdstat())?.[`diskSize.${slot}`]);
++    return recorded === size ? size : size - size % 4;
++  }
++
++  // Bytes of a disk that an array can use: whole blocks of 4 KiB
++  async _getNonRaidBlockSize(device) {
++    const size = await this.getDeviceSize(device);
++    return size - size % 4096;
++  }
++
+   /**
+    * Import a member of pools.json into the array
+    * The driver compares id and size with its superblock. An imported array brings its own disk
+-   * ids (array_id) and counts sizes in whole 4 KiB blocks.
++   * ids (array_id).
+    * @param {number} slot - Slot of the driver (0 and 29 are parity)
+    * @param {Object} device - Entry of data_devices or parity_devices
+    * @param {string|null} physicalDevice - Where the member is now
+@@ -10107,8 +10242,7 @@ class PoolsService {
+     if (!physicalDevice) {
+       throw new Error(`Could not find physical device for ${device.id} at slot ${slot}`);
+     }
+-    let size = await this._getDeviceSizeInKB(physicalDevice);
+-    if (device.array_id && !device.partuuid) size -= size % 4;
++    const size = await this._getNonRaidSizeInKB(physicalDevice, slot);
+     const id = device.partuuid || device.array_id || device.id;
+     await this._writeNonRaidCommand(`import ${slot} ${path.basename(physicalDevice)} 0 ${size} 0 ${id}`);
+   }
+@@ -10189,6 +10323,45 @@ class PoolsService {
+     }
+   }
+ 
++  // The data members with their slot and current device; throws if one is not there
++  async _assertNonRaidMembersPresent(pool) {
++    const members = [];
++    for (const member of pool.data_devices) {
++      const physicalDevice = await this._resolveNonRaidDataDevice(pool, member);
++      if (!physicalDevice) {
++        throw new Error(`disk${member.slot} is missing. Its files can only be rebuilt from the parity, please replace it first.`);
++      }
++      members.push([parseInt(member.slot), member, physicalDevice]);
++    }
++    return members;
++  }
++
++  // With the old superblock loaded: a disk it does not list as valid is only complete in the parity
++  async _assertNonRaidDataValid(pool) {
++    const nmdstat = await this._readNmdstat();
++    const invalid = pool.data_devices.find(d => (Number(nmdstat?.[`diskState.${d.slot}`]) & 1) !== 1);
++    if (invalid) {
++      throw new Error(`The array does not list disk${invalid.slot} as valid. Its files may only be complete in the parity, please replace it first.`);
++    }
++  }
++
++  // Without a superblock the driver takes every imported disk as part of a new array. Called with the
++  // module loaded and leaves it loaded; returns where the old superblock went
++  async _setNonRaidSuperblockAside() {
++    const superblock = '/boot/config/system/nonraid.dat';
++    await execPromise('modprobe -r md-nonraid');
++    const backupPath = `${superblock}.bak-${new Date().toISOString().replace(/[:.]/g, '-')}`;
++    await fs.rename(superblock, backupPath);
++    await execPromise(`modprobe md-nonraid super=${superblock}`);
++    return backupPath;
++  }
++
++  async _restoreNonRaidSuperblock(backupPath) {
++    const superblock = '/boot/config/system/nonraid.dat';
++    await fs.copyFile(backupPath, superblock)
++      .catch(e => console.error(`Could not restore ${superblock} from ${backupPath}: ${e.message}`));
++  }
++
+   // A rebuild onto a larger disk restores the old filesystem size, the grow has to wait until the
+   // rebuild is done because it writes beyond the previously used area
+   async _growNonRaidFilesystems(pool) {
+@@ -10691,7 +10864,7 @@ class PoolsService {
+         if (!parityReplacements.some(r => String(r.slot) === String(parityDev.slot))) {
+           try {
+             const actualDevice = await this._getNonRaidMemberPath(parityDev, true);
+-            const size = await this.getDeviceSize(actualDevice);
++            const size = await this._getNonRaidBlockSize(actualDevice);
+             if (size < smallestParitySize) {
+               smallestParitySize = size;
+               smallestParityDevice = actualDevice;
+@@ -10707,7 +10880,7 @@ class PoolsService {
+         if (!dataReplacements.some(r => String(r.slot) === String(dataDev.slot))) {
+           try {
+             const device = await this._resolveNonRaidDataDevice(pool, dataDev);
+-            const size = await this.getDeviceSize(device);
++            const size = await this._getNonRaidBlockSize(device);
+             if (size > largestDataSize) {
+               largestDataSize = size;
+               largestDataDevice = device;
+@@ -10775,7 +10948,7 @@ class PoolsService {
+         const { slot, newDevice } = replacement;
+ 
+         // Validate new parity device size against largest data device
+-        const newParitySize = await this.getDeviceSize(newDevice);
++        const newParitySize = await this._getNonRaidBlockSize(newDevice);
+         if (largestDataSize > 0 && newParitySize < largestDataSize) {
+           throw new Error(
+             `New parity device ${newDevice} (${newParitySize} bytes) ` +
+@@ -10813,7 +10986,7 @@ class PoolsService {
+         if (replacement) {
+           // The rebuilt disk ends up carrying the UUID of the disk it replaces, so the stored
+           // id stays untouched and the old disk is told apart by the partuuid
+-          const deviceSize = await this._getDeviceSizeInKB(replacement.preparedDevice);
++          const deviceSize = await this._getNonRaidSizeInKB(replacement.preparedDevice, slot);
+           const deviceBasename = path.basename(replacement.preparedDevice);
+ 
+           const importCmd = `echo "import ${slot} ${deviceBasename} 0 ${deviceSize} 0 ${replacement.partuuid}" > /proc/nmdcmd`;
+@@ -10839,7 +11012,7 @@ class PoolsService {
+ 
+           if (replacement) {
+             // Import new parity device
+-            const deviceSize = await this._getDeviceSizeInKB(replacement.originalDevice);
++            const deviceSize = await this._getNonRaidSizeInKB(replacement.originalDevice, arraySlot);
+             const deviceBasename = path.basename(replacement.originalDevice);
+ 
+             const importCmd = `echo "import ${arraySlot} ${deviceBasename} 0 ${deviceSize} 0 ${replacement.byIdPath}" > /proc/nmdcmd`;
+@@ -10926,6 +11099,8 @@ class PoolsService {
+     let deviceChangeLocked = false;
+     let moduleLoaded = false;
+     let reservedDisks = [];
++    let backupPath = null;
++    let committed = false;
+ 
+     try {
+       // Validate inputs
+@@ -10947,6 +11122,10 @@ class PoolsService {
+       poolConfig.config = pool.config;
+       strategy = this._getDeviceStrategy(poolConfig);
+ 
++      if (options.parity_valid === true && pool.parity_devices?.length > 0) {
++        throw new Error('The parity cannot be valid for a disk that holds a file system: it is not all zeros. Leave "parity already valid" off: the parity is then kept by clearing the disk (format on) or built again (format off).');
++      }
++
+       await this._assertNoNonRaidParityOperation(pool);
+ 
+       // Check if pool is mounted
+@@ -10989,7 +11168,7 @@ class PoolsService {
+         for (const parityDev of pool.parity_devices) {
+           try {
+             const actualDevice = await this._getNonRaidMemberPath(parityDev, true);
+-            const size = await this.getDeviceSize(actualDevice);
++            const size = await this._getNonRaidBlockSize(actualDevice);
+             if (size < smallestParitySize) {
+               smallestParitySize = size;
+               smallestParityDevice = actualDevice;
+@@ -11011,6 +11190,7 @@ class PoolsService {
+       // Prepare device (partition if needed)
+       let preparedDevice;
+       if (options.format === true) {
++        await this._assertMayErase([newDevice], options.erase_files);
+         // format=true: Create partition and format
+         preparedDevice = await this._ensurePartition(newDevice);
+       } else {
+@@ -11039,6 +11219,8 @@ class PoolsService {
+         if (!deviceInfo.isFormatted) {
+           throw new Error(`Device ${preparedDevice} has no filesystem. Use format: true to format.`);
+         }
++        const parity = await Promise.all((pool.parity_devices || []).map(d => this._getNonRaidMemberPath(d, true)));
++        await this._assertAdoptable([preparedDevice], { parity: parity.filter(Boolean), encrypted: pool.config?.encrypted === true });
+       }
+ 
+       // Encrypted pools put LUKS on top of md-nonraid, so the container can only be created
+@@ -11047,7 +11229,10 @@ class PoolsService {
+       const hasParity = pool.parity_devices?.length > 0;
+       // New disk has to be zeroed by the driver before it can be formatted,
+       // otherwise the existing parity would no longer match
+-      const needsClear = hasParity && options.format === true && options.parity_valid !== true;
++      const needsClear = hasParity && options.format === true;
++      // The parity knows nothing of the files on a disk that joins as it is. Added to the array, the disk
++      // would leave that parity listed as valid, so the array is made anew with its parity invalid
++      const newParity = hasParity && options.format !== true;
+       let filesystem;
+       let luksUuid = null;
+       let deviceUuid;
+@@ -11090,11 +11275,21 @@ class PoolsService {
+       // Refresh device symlinks
+       await this._refreshDeviceSymlinks();
+ 
++      // The files of a missing disk exist in the parity only, which is about to be replaced
++      if (newParity) await this._assertNonRaidMembersPresent(pool);
++
+       // Fresh module so import counters of a previous array start cannot break the new imports
+       console.log('Loading md-nonraid kernel module...');
+       await this._reloadNonRaidModule();
+       moduleLoaded = true;
+ 
++      if (newParity) {
++        await this._assertNonRaidDataValid(pool);
++        moduleLoaded = false;
++        backupPath = await this._setNonRaidSuperblockAside();
++        moduleLoaded = true;
++      }
++
+       // Import all devices (including new one)
+       console.log('Importing devices into NonRAID array...');
+ 
+@@ -11109,9 +11304,9 @@ class PoolsService {
+       }
+ 
+       // Import NEW data device
+-      const deviceSize = await this._getDeviceSizeInKB(preparedDevice);
++      const deviceSize = await this._getNonRaidSizeInKB(preparedDevice, nextSlot);
+       const deviceBasename = path.basename(preparedDevice);
+-      const erased = needsClear ? 0 : 1;
++      const erased = needsClear || newParity ? 0 : 1;
+       const importCmd = `echo "import ${nextSlot} ${deviceBasename} 0 ${deviceSize} ${erased} ${deviceUuid}" > /proc/nmdcmd`;
+       console.log(`Importing NEW data device slot ${nextSlot}: ${importCmd}`);
+       await execPromise(importCmd);
+@@ -11126,7 +11321,14 @@ class PoolsService {
+         }
+       }
+ 
+-      await this._importUnusedNonRaidSlots(pool, null, [nextSlot]);
++      if (newParity) {
++        const state = (await this._readNmdstat())?.mdState;
++        if (state !== 'NEW_ARRAY') throw new Error(`Unexpected state of the array: ${state}`);
++        // The parity slots start as invalid, so nothing trusts the old parity
++        await this._writeNonRaidCommand('set invalidslot 0 29');
++      } else {
++        await this._importUnusedNonRaidSlots(pool, null, [nextSlot]);
++      }
+ 
+       await this._startNonRaidArray();
+       console.log('NonRAID array started');
+@@ -11196,9 +11398,8 @@ class PoolsService {
+         await this._refreshDeviceSymlinks();
+       }
+ 
+-      // Run check CORRECT if parity_valid is NOT true
+-      const shouldRunCheck = options.parity_valid !== true && hasParity;
+-      if (shouldRunCheck) {
++      // A cleared disk fits the parity, the check confirms it
++      if (hasParity && !newParity) {
+         const checkStarted = await this._startNonRaidParityCheck();
+         if (checkStarted) {
+           this._startNonRaidMonitor(pool.name, 'check CORRECT', true);
+@@ -11216,9 +11417,14 @@ class PoolsService {
+       // Update pool in pools.json
+       pools[poolIndex] = pool;
+       await this._writePools(pools);
++      committed = true;
+ 
++      const syncStarted = newParity && await this._startNonRaidResync(pool.name);
+       const mountError = await this._mountNonRaidPoolAfterDeviceChange(pool, options.passphrase || null);
+-      let message = `Successfully added data device to NonRAID pool "${pool.name}" at slot ${nextSlot}${shouldRunCheck ? '. Parity check started.' : ''}`;
++      let message = `Successfully added data device to NonRAID pool "${pool.name}" at slot ${nextSlot}`;
++      if (syncStarted) message += '. Its files are kept. The old parity did not cover them, so the parity is being built again: until that ends a failed disk cannot be rebuilt. To add more disks first, cancel the build and add them, the last one builds it.';
++      else if (newParity) message += '. Its files are kept, but building the parity again could not be started: run a parity check with correction, until then a failed disk cannot be rebuilt.';
++      else if (hasParity) message += '. Parity check started.';
+       if (mountError) message += ` Mounting the pool failed: ${mountError}`;
+ 
+       return {
+@@ -11257,6 +11463,9 @@ class PoolsService {
+         }
+       }
+ 
++      // Nothing was written to the disks, the array is the old one again
++      if (backupPath && !committed) await this._restoreNonRaidSuperblock(backupPath);
++
+       throw new Error(`Error adding data device to NonRAID pool: ${error.message}`);
+     } finally {
+       if (deviceChangeLocked) PoolsService._nonRaidDeviceChangeActive = false;
+@@ -11324,7 +11533,7 @@ class PoolsService {
+       for (const dataDev of pool.data_devices) {
+         try {
+           const device = await this._resolveNonRaidDataDevice(pool, dataDev);
+-          const size = await this.getDeviceSize(device);
++          const size = await this._getNonRaidBlockSize(device);
+           if (size > largestDataSize) {
+             largestDataSize = size;
+             largestDataDevice = device;
+@@ -11334,7 +11543,7 @@ class PoolsService {
+         }
+       }
+ 
+-      const newParitySize = await this.getDeviceSize(newDevice);
++      const newParitySize = await this._getNonRaidBlockSize(newDevice);
+       if (largestDataSize > 0 && newParitySize < largestDataSize) {
+         throw new Error(
+           `New parity device ${newDevice} (${newParitySize} bytes) ` +
+@@ -11382,7 +11591,7 @@ class PoolsService {
+       }
+ 
+       // Import NEW parity device
+-      const deviceSize = await this._getDeviceSizeInKB(newDevice);
++      const deviceSize = await this._getNonRaidSizeInKB(newDevice, nextArraySlot);
+       const deviceBasename = path.basename(newDevice);
+       const importCmd = `echo "import ${nextArraySlot} ${deviceBasename} 0 ${deviceSize} 0 ${byIdPath}" > /proc/nmdcmd`;
+       console.log(`Importing NEW parity device slot ${nextArraySlot}: ${importCmd}`);
+@@ -11467,7 +11676,6 @@ class PoolsService {
+    * @returns {Promise<Object>} - Result object
+    */
+   async removeDataDeviceFromNonRaidPool(slot, options = {}) {
+-    const superblock = '/boot/config/system/nonraid.dat';
+     let deviceChangeLocked = false;
+     let moduleLoaded = false;
+     let backupPath = null;
+@@ -11499,32 +11707,17 @@ class PoolsService {
+       await this._refreshNonRaidDeviceSymlinks(pool);
+ 
+       // The files of a missing or failed disk exist in the parity only, which is about to be replaced
+-      const members = [];
+-      for (const member of pool.data_devices) {
+-        const physicalDevice = await this._resolveNonRaidDataDevice(pool, member);
+-        if (!physicalDevice) {
+-          throw new Error(`disk${member.slot} is missing. Its files can only be rebuilt from the parity, please replace it first.`);
+-        }
+-        if (member !== device) members.push([parseInt(member.slot), member, physicalDevice]);
+-      }
++      const members = (await this._assertNonRaidMembersPresent(pool))
++        .filter(([, member]) => member !== device);
+       for (const parity of pool.parity_devices || []) {
+         members.push([parseInt(parity.slot) === 1 ? 0 : 29, parity, await this._getNonRaidMemberPath(parity, true)]);
+       }
+ 
+       await this._reloadNonRaidModule();
+       moduleLoaded = true;
+-      const nmdstat = await this._readNmdstat();
+-      const invalid = pool.data_devices.find(d => (Number(nmdstat?.[`diskState.${d.slot}`]) & 1) !== 1);
+-      if (invalid) {
+-        throw new Error(`The array does not list disk${invalid.slot} as valid. Its files may only be complete in the parity, please replace it first.`);
+-      }
+-
+-      // Without a superblock the driver takes the imported disks as a new array
+-      await execPromise('modprobe -r md-nonraid');
++      await this._assertNonRaidDataValid(pool);
+       moduleLoaded = false;
+-      backupPath = `${superblock}.bak-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+-      await fs.rename(superblock, backupPath);
+-      await execPromise(`modprobe md-nonraid super=${superblock}`);
++      backupPath = await this._setNonRaidSuperblockAside();
+       moduleLoaded = true;
+ 
+       for (const [arraySlot, member, physicalDevice] of members) {
+@@ -11563,10 +11756,7 @@ class PoolsService {
+           await execPromise('modprobe -r md-nonraid').catch(e => console.warn(`Failed to unload md-nonraid: ${e.message}`));
+         }
+         // Nothing was written to the disks yet, the array is the old one again
+-        if (backupPath) {
+-          await fs.copyFile(backupPath, superblock)
+-            .catch(e => console.error(`Could not restore ${superblock} from ${backupPath}: ${e.message}`));
+-        }
++        if (backupPath) await this._restoreNonRaidSuperblock(backupPath);
+       }
+ 
+       throw new Error(`Error removing data device from NonRAID pool: ${error.message}`);
+@@ -12955,7 +13145,7 @@ class PoolsService {
+             console.warn(`Pending data device at slot ${slot} (${id}) could not be resolved`);
+             continue;
+           }
+-          const deviceSize = await this._getDeviceSizeInKB(physicalDevice);
++          const deviceSize = await this._getNonRaidSizeInKB(physicalDevice, slot);
+           const importCmd = `echo "import ${slot} ${path.basename(physicalDevice)} 0 ${deviceSize} 0 ${id}" > /proc/nmdcmd`;
+           console.log(`Importing pending data device slot ${slot}: ${importCmd}`);
+           await execPromise(importCmd);

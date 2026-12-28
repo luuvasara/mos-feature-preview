@@ -1,0 +1,1678 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 10:43:35 +0200
+Subject: [PATCH] Docker create and change pages as a table: names beside
+ fields, one section a list, the button at the end of the form
+
+---
+ src/views/docker/dockerChange.vue | 790 +++++++++++-----------------
+ src/views/docker/dockerCreate.vue | 831 ++++++++++++------------------
+ 2 files changed, 646 insertions(+), 975 deletions(-)
+
+diff --git a/src/views/docker/dockerChange.vue b/src/views/docker/dockerChange.vue
+index c000881..73e0dbc 100644
+--- a/src/views/docker/dockerChange.vue
++++ b/src/views/docker/dockerChange.vue
+@@ -44,479 +44,319 @@
+         </div>
+       </template>
+     </v-navigation-drawer>
+-    <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+-      <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <v-row>
+-          <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px">
+-            <v-icon :aria-label="$t('back')" :title="$t('back')" @click="$router.back()" class="mr-2" style="vertical-align: middle">mdi-arrow-left</v-icon>
+-          </v-col>
+-          <div class="d-flex align-center ga-3 mb-4" style="height: 40px">
+-            <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+-            <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ $t('change docker containers') }}</h2>
++    <formPage :title="$t('change docker containers')">
++      <formSection :title="$t('general')">
++        <formRow :label="$t('name')" :help="$t('pageHelp.docker.name')" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="form.name" readonly></v-text-field>
++        </formRow>
++        <formRow :label="$t('repository')" :help="$t('pageHelp.docker.repo')" width="l" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="form.repo" required></v-text-field>
++        </formRow>
++        <formRow :label="$t('network')" :help="$t('pageHelp.docker.network')" width="s" v-slot="{ id }">
++          <v-select
++            :id="id" hide-details="auto"
++            v-model="networkMode"
++            :items="networkOptions"
++            item-title="name"
++            item-value="name"
++            :loading="loadingNetworks"
++            clearable
++            @update:model-value="onNetworkChange"
++          ></v-select>
++        </formRow>
++        <formRow v-if="networkMode === 'container-network'" :label="$t('container')" :help="$t('pageHelp.docker.network_container')" v-slot="{ id }">
++          <v-select
++            :id="id" hide-details="auto"
++            v-model="selectedContainer"
++            :items="containerOptions"
++            item-title="name"
++            item-value="name"
++            :loading="loadingContainers"
++            clearable
++            @update:model-value="onContainerChange"
++          ></v-select>
++        </formRow>
++        <formRow :label="$t('custom ip')" :help="$t('pageHelp.docker.custom_ip')" width="s" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="form.custom_ip"></v-text-field>
++        </formRow>
++        <formRow :label="$t('default shell')" :help="$t('pageHelp.docker.default_shell')" width="s" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="form.default_shell"></v-text-field>
++        </formRow>
++        <formRow :label="$t('gpu')" :help="$t('pageHelp.docker.gpu')" width="l" v-slot="{ id }">
++          <v-select :id="id" hide-details="auto" v-model="form.gpus" :items="gpuIds" item-title="value" item-value="key" multiple clearable chips hide-selected></v-select>
++        </formRow>
++        <formRow :label="$t('privileged')" :help="$t('pageHelp.docker.privileged')" toggle v-slot="{ id }">
++          <v-switch :id="id" v-model="form.privileged" inset color="green" hide-details="auto"></v-switch>
++        </formRow>
++        <formRow :label="$t('no autoupdate')" :help="$t('pageHelp.docker.no_autoupdate')" toggle v-slot="{ id }">
++          <v-switch :id="id" hide-details="auto" v-model="form.no_autoupdate" inset color="green"></v-switch>
++        </formRow>
++        <formRow :label="$t('extra parameters')" :help="$t('pageHelp.docker.extra_parameters')" width="full" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="form.extra_parameters"></v-text-field>
++        </formRow>
++        <formRow :label="$t('post parameters')" :help="$t('pageHelp.docker.post_parameters')" width="full" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="form.post_parameters"></v-text-field>
++        </formRow>
++        <formRow :label="$t('web ui url')" :help="$t('pageHelp.docker.web_ui_url')" width="l" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="form.web_ui_url"></v-text-field>
++        </formRow>
++        <formRow :label="$t('icon')" :help="$t('pageHelp.docker.icon')" width="l" v-slot="{ id }">
++          <v-text-field :id="id" v-model="form.icon" hide-details="auto"></v-text-field>
++        </formRow>
++      </formSection>
++      <formSection :title="$t('paths')">
++        <template #actions>
++          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus"
++            @click="form.paths.push({ _uid: uid(), name: '', mode: '', host: '', container: '' })"
++            title="Add path"
++            aria-label="add path"
++          >
++            {{ $t('add') }}
++          </v-btn>
++        </template>
++        <div v-for="(path, i) in form.paths" :key="path._uid" class="f-item">
++          <formRow :label="$t('name')" :help="$t('pageHelp.docker.path_name')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="path.name"></v-text-field>
++          </formRow>
++          <formRow :label="$t('mode')" :help="$t('pageHelp.docker.path_mode')" width="xs" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="path.mode"></v-text-field>
++          </formRow>
++          <formRow :label="$t('host')" :help="$t('pageHelp.docker.path_host')" v-slot="{ id }">
++            <v-text-field
++              :id="id" hide-details="auto"
++              v-model="path.host"
++              append-inner-icon="mdi-folder"
++              @click:append-inner="
++                openFsDialog((item) => {
++                  path.host = item.path;
++                })
++              "
++            ></v-text-field>
++          </formRow>
++          <formRow :label="$t('container')" :help="$t('pageHelp.docker.path_container')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="path.container"></v-text-field>
++          </formRow>
++          <formRow :label="$t('description')" :help="$t('pageHelp.docker.path_description')" width="l" v-slot="{ id }">
++            <v-text-field :id="id" v-model="path.description" hide-details></v-text-field>
++          </formRow>
++          <div class="f-item__remove">
++            <v-btn
++              icon
++              size="x-small"
++              color="green"
++              class="pa-0"
++              style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
++              @click="form.paths.splice(i + 1, 0, { _uid: uid(), name: '', mode: '', host: '', container: '' })"
++              title="Add path"
++              aria-label="add path"
++            >
++              <v-icon size="18">mdi-plus</v-icon>
++            </v-btn>
++            <v-btn icon size="x-small" color="error" class="pa-0" style="width: 24px; height: 24px; min-width: 24px" @click="removePath(i)" title="Remove path" aria-label="remove path">
++              <v-icon size="18">mdi-delete</v-icon>
++            </v-btn>
+           </div>
+-        </v-row>
+-      </v-container>
+-      <v-container fluid class="pa-0">
+-        <v-card class="px-0" style="margin-bottom: 80px">
+-          <v-card-text>
+-            <helpTip :text="$t('pageHelp.docker.name')">
+-              <v-text-field :label="$t('name')" v-model="form.name" readonly></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('pageHelp.docker.repo')">
+-              <v-text-field :label="$t('repository')" v-model="form.repo" required></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('pageHelp.docker.network')">
+-              <v-select
+-                :label="$t('network')"
+-                v-model="networkMode"
+-                :items="networkOptions"
+-                item-title="name"
+-                item-value="name"
+-                :loading="loadingNetworks"
+-                clearable
+-                @update:model-value="onNetworkChange"
+-              ></v-select>
+-            </helpTip>
+-            <helpTip v-if="networkMode === 'container-network'" :text="$t('pageHelp.docker.network_container')">
+-              <v-select
+-                :label="$t('container')"
+-                v-model="selectedContainer"
+-                :items="containerOptions"
+-                item-title="name"
+-                item-value="name"
+-                :loading="loadingContainers"
+-                clearable
+-                @update:model-value="onContainerChange"
+-              ></v-select>
+-            </helpTip>
+-
+-            <helpTip :text="$t('pageHelp.docker.custom_ip')">
+-              <v-text-field :label="$t('custom ip')" v-model="form.custom_ip"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('pageHelp.docker.default_shell')">
+-              <v-text-field :label="$t('default shell')" v-model="form.default_shell"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('pageHelp.docker.gpu')">
+-              <v-select :label="$t('gpu')" v-model="form.gpus" :items="gpuIds" item-title="value" item-value="key" multiple clearable chips hide-selected></v-select>
+-            </helpTip>
+-            <helpTip :text="$t('pageHelp.docker.privileged')" inline>
+-              <v-switch :label="$t('privileged')" v-model="form.privileged" inset color="green" density="compact" hide-details="auto"></v-switch>
+-            </helpTip>
+-            <helpTip :text="$t('pageHelp.docker.no_autoupdate')" inline>
+-              <v-switch :label="$t('no autoupdate')" v-model="form.no_autoupdate" inset color="green" density="compact"></v-switch>
+-            </helpTip>
+-            <helpTip :text="$t('pageHelp.docker.extra_parameters')">
+-              <v-text-field :label="$t('extra parameters')" v-model="form.extra_parameters"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('pageHelp.docker.post_parameters')">
+-              <v-text-field :label="$t('post parameters')" v-model="form.post_parameters"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('pageHelp.docker.web_ui_url')">
+-              <v-text-field :label="$t('web ui url')" v-model="form.web_ui_url"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('pageHelp.docker.icon')">
+-              <v-text-field :label="$t('icon')" v-model="form.icon" hide-details="auto"></v-text-field>
+-            </helpTip>
+-          </v-card-text>
+-          <v-divider :color="$vuetify.theme.name === 'dark' ? 'white' : 'black'"></v-divider>
+-          <v-card-text>
+-            <v-row>
+-              <v-col cols="12" class="d-flex align-center justify-space-between">
+-                <span class="text-title-medium font-weight-medium">{{ $t('paths') }}</span>
+-                <v-btn
+-                  variant="text"
+-                  size="small"
+-                  class="ma-1 pa-0 float-right"
+-                  style="min-width: 0; color: green"
+-                  @click="form.paths.push({ _uid: uid(), name: '', mode: '', host: '', container: '' })"
+-                  title="Add path"
+-                  aria-label="add path"
+-                >
+-                  <v-icon size="18" class="mr-1">mdi-plus</v-icon>
+-                  {{ $t('add') }}
+-                </v-btn>
+-              </v-col>
+-            </v-row>
+-            <div v-for="(path, i) in form.paths" :key="path._uid">
+-              <v-divider v-if="i > 0" class="my-2"></v-divider>
+-              <v-row>
+-                <v-col cols="1" class="d-flex flex-column justify-center align-center">
+-                  <div class="d-flex flex-column align-center">
+-                    <v-btn
+-                      icon
+-                      size="x-small"
+-                      color="green"
+-                      class="pa-0"
+-                      style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
+-                      @click="form.paths.splice(i + 1, 0, { _uid: uid(), name: '', mode: '', host: '', container: '' })"
+-                      title="Add path"
+-                      aria-label="add path"
+-                    >
+-                      <v-icon size="18">mdi-plus</v-icon>
+-                    </v-btn>
+-                    <v-btn icon size="x-small" color="error" class="pa-0" style="width: 24px; height: 24px; min-width: 24px" @click="removePath(i)" title="Remove path" aria-label="remove path">
+-                      <v-icon size="18">mdi-delete</v-icon>
+-                    </v-btn>
+-                  </div>
+-                </v-col>
+-                <v-col cols="11">
+-                  <v-row>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.path_name')">
+-                        <v-text-field :label="$t('name')" v-model="path.name" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.path_mode')">
+-                        <v-text-field :label="$t('mode')" v-model="path.mode" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                  <v-row class="mt-n2">
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.path_host')">
+-                        <v-text-field
+-                          :label="$t('host')"
+-                          v-model="path.host"
+-                          density="compact"
+-                          append-inner-icon="mdi-folder"
+-                          @click:append-inner="
+-                            openFsDialog((item) => {
+-                              path.host = item.path;
+-                            })
+-                          "
+-                        ></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.path_container')">
+-                        <v-text-field :label="$t('container')" v-model="path.container" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                  <v-row class="mt-n2">
+-                    <v-col cols="12">
+-                      <helpTip :text="$t('pageHelp.docker.path_description')">
+-                        <v-text-field :label="$t('description')" v-model="path.description" density="compact" hide-details></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                </v-col>
+-              </v-row>
+-            </div>
+-            <v-divider class="my-2"></v-divider>
+-            <v-row>
+-              <v-col cols="12" class="d-flex align-center justify-space-between">
+-                <span class="text-title-medium font-weight-medium">{{ $t('ports') }}</span>
+-                <v-spacer />
+-                <v-btn variant="text" size="small" class="ma-1 pa-0 float-right" style="min-width: 0; color: green" @click="sidePanel.open = true" title="inspect" aria-label="inspect">
+-                  <v-icon size="18" class="mr-1">mdi-eye</v-icon>
+-                  {{ $t('inspect') }}
+-                </v-btn>
+-                <v-btn
+-                  variant="text"
+-                  size="small"
+-                  class="ma-1 pa-0 float-right"
+-                  style="min-width: 0; color: green"
+-                  @click="form.ports.push({ _uid: uid(), name: '', protocol: '', host: '', container: '' })"
+-                  title="Add port"
+-                  aria-label="add port"
+-                >
+-                  <v-icon size="18" class="mr-1">mdi-plus</v-icon>
+-                  {{ $t('add') }}
+-                </v-btn>
+-              </v-col>
+-            </v-row>
+-            <div v-for="(port, i) in form.ports" :key="port._uid">
+-              <v-divider v-if="i > 0" class="my-2"></v-divider>
+-              <v-row>
+-                <v-col cols="1" class="d-flex flex-column justify-center align-center">
+-                  <div class="d-flex flex-column align-center">
+-                    <v-btn
+-                      icon
+-                      size="x-small"
+-                      color="green"
+-                      class="pa-0"
+-                      style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
+-                      @click="form.ports.splice(i + 1, 0, { _uid: uid(), name: '', protocol: '', host: '', container: '' })"
+-                      title="Add port"
+-                      aria-label="add port"
+-                    >
+-                      <v-icon size="18">mdi-plus</v-icon>
+-                    </v-btn>
+-                    <v-btn icon size="x-small" color="error" class="pa-0" style="width: 24px; height: 24px; min-width: 24px" @click="removePort(i)" title="Remove port" aria-label="remove port">
+-                      <v-icon size="18">mdi-delete</v-icon>
+-                    </v-btn>
+-                  </div>
+-                </v-col>
+-                <v-col cols="11">
+-                  <v-row>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.port_name')">
+-                        <v-text-field :label="$t('name')" v-model="port.name" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.port_protocol')">
+-                        <v-text-field :label="$t('protocol')" v-model="port.protocol" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                  <v-row class="mt-n2">
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.port_host')">
+-                        <v-text-field :label="$t('host')" type="text" v-model="port.host" density="compact" :error="!!port.host && !/^[0-9.\-:]+$/.test(port.host)"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.port_container')">
+-                        <v-text-field :label="$t('container')" type="text" v-model="port.container" density="compact" :error="!!port.container && !/^[0-9.\-:]+$/.test(port.container)"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                  <v-row class="mt-n2">
+-                    <v-col cols="12">
+-                      <helpTip :text="$t('pageHelp.docker.port_description')">
+-                        <v-text-field :label="$t('description')" v-model="port.description" density="compact" hide-details></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                </v-col>
+-              </v-row>
+-            </div>
+-            <v-divider class="my-2"></v-divider>
+-            <v-row>
+-              <v-col cols="12" class="d-flex align-center justify-space-between">
+-                <span class="text-title-medium font-weight-medium">{{ $t('devices') }}</span>
+-                <v-btn
+-                  variant="text"
+-                  size="small"
+-                  class="ma-1 pa-0 float-right"
+-                  style="min-width: 0; color: green"
+-                  @click="form.devices.push({ _uid: uid(), name: '', host: '', container: '' })"
+-                  title="Add device"
+-                  aria-label="add device"
+-                >
+-                  <v-icon size="18" class="mr-1">mdi-plus</v-icon>
+-                  {{ $t('add') }}
+-                </v-btn>
+-              </v-col>
+-            </v-row>
+-            <div v-for="(device, i) in form.devices" :key="device._uid">
+-              <v-divider v-if="i > 0" class="my-2"></v-divider>
+-              <v-row>
+-                <v-col cols="1" class="d-flex flex-column justify-center align-center">
+-                  <div class="d-flex flex-column align-center">
+-                    <v-btn
+-                      icon
+-                      size="x-small"
+-                      color="green"
+-                      class="pa-0"
+-                      style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
+-                      @click="form.devices.splice(i + 1, 0, { _uid: uid(), name: '', host: '', container: '' })"
+-                      title="Add device"
+-                      aria-label="add device"
+-                    >
+-                      <v-icon size="18">mdi-plus</v-icon>
+-                    </v-btn>
+-                    <v-btn icon size="x-small" color="error" class="pa-0" style="width: 24px; height: 24px; min-width: 24px" @click="removeDevice(i)" title="Remove device" aria-label="remove device">
+-                      <v-icon size="18">mdi-delete</v-icon>
+-                    </v-btn>
+-                  </div>
+-                </v-col>
+-                <v-col cols="11">
+-                  <v-row class="mt-n2">
+-                    <v-col cols="12">
+-                      <helpTip :text="$t('pageHelp.docker.device_name')">
+-                        <v-text-field :label="$t('name')" v-model="device.name" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                  <v-row class="mt-n2">
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.device_container')">
+-                        <v-text-field :label="$t('container')" v-model="device.container" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.device_host')">
+-                        <v-text-field :label="$t('host')" v-model="device.host" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                  <v-row class="mt-n2">
+-                    <v-col cols="12">
+-                      <helpTip :text="$t('pageHelp.docker.device_description')">
+-                        <v-text-field :label="$t('description')" v-model="device.description" density="compact" hide-details></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                </v-col>
+-              </v-row>
+-            </div>
+-            <v-divider class="my-2"></v-divider>
+-            <v-row>
+-              <v-col cols="12" class="d-flex align-center justify-space-between">
+-                <span class="text-title-medium font-weight-medium">{{ $t('variables') }}</span>
+-                <v-btn
+-                  variant="text"
+-                  size="small"
+-                  class="ma-1 pa-0 float-right"
+-                  style="min-width: 0; color: green"
+-                  @click="form.variables.push({ _uid: uid(), name: '', key: '', value: '', mask: false })"
+-                  title="Add variable"
+-                  aria-label="add variable"
+-                >
+-                  <v-icon size="18" class="mr-1">mdi-plus</v-icon>
+-                  {{ $t('add') }}
+-                </v-btn>
+-              </v-col>
+-            </v-row>
+-            <div v-for="(variable, i) in form.variables" :key="variable._uid">
+-              <v-divider v-if="i > 0" class="my-2"></v-divider>
+-              <v-row>
+-                <v-col cols="1" class="d-flex flex-column justify-center align-center">
+-                  <div class="d-flex flex-column align-center">
+-                    <v-btn
+-                      icon
+-                      size="x-small"
+-                      color="green"
+-                      class="pa-0"
+-                      style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
+-                      @click="form.variables.splice(i + 1, 0, { _uid: uid(), name: '', key: '', value: '', mask: false })"
+-                      title="Add variable"
+-                      aria-label="add variable"
+-                    >
+-                      <v-icon size="18">mdi-plus</v-icon>
+-                    </v-btn>
+-                    <v-btn
+-                      icon
+-                      size="x-small"
+-                      color="error"
+-                      class="pa-0"
+-                      style="width: 24px; height: 24px; min-width: 24px"
+-                      @click="removeVariable(i)"
+-                      title="Remove variable"
+-                      aria-label="remove variable"
+-                    >
+-                      <v-icon size="18">mdi-delete</v-icon>
+-                    </v-btn>
+-                  </div>
+-                </v-col>
+-                <v-col cols="11">
+-                  <v-row>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.variable_name')">
+-                        <v-text-field :label="$t('name')" v-model="variable.name" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.variable_mask')" inline>
+-                        <v-switch :label="$t('masked')" v-model="variable.mask" inset color="green" density="compact"></v-switch>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                  <v-row class="mt-n2">
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.variable_key')">
+-                        <v-text-field :label="$t('key')" v-model="variable.key" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.variable_value')">
+-                        <v-text-field :label="$t('value')" v-model="variable.value" density="compact" :type="variable.mask ? 'password' : 'text'"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                  <v-row class="mt-n2">
+-                    <v-col cols="12">
+-                      <helpTip :text="$t('pageHelp.docker.variable_description')">
+-                        <v-text-field :label="$t('description')" v-model="variable.description" density="compact" hide-details></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                </v-col>
+-              </v-row>
+-            </div>
+-            <v-divider class="my-2"></v-divider>
+-            <v-row>
+-              <v-col cols="12" class="d-flex align-center justify-space-between">
+-                <span class="text-title-medium font-weight-medium">{{ $t('labels') }}</span>
+-                <v-btn
+-                  variant="text"
+-                  size="small"
+-                  class="ma-1 pa-0 float-right"
+-                  style="min-width: 0; color: green"
+-                  @click="form.labels.push({ _uid: uid(), name: '', key: '', value: '', mask: false })"
+-                  title="Add label"
+-                  aria-label="add label"
+-                >
+-                  <v-icon size="18" class="mr-1">mdi-plus</v-icon>
+-                  {{ $t('add') }}
+-                </v-btn>
+-              </v-col>
+-            </v-row>
+-            <div v-for="(label, i) in form.labels" :key="label._uid">
+-              <v-divider v-if="i > 0" class="my-2"></v-divider>
+-              <v-row>
+-                <v-col cols="1" class="d-flex flex-column justify-center align-center">
+-                  <div class="d-flex flex-column align-center">
+-                    <v-btn
+-                      icon
+-                      size="x-small"
+-                      color="green"
+-                      class="pa-0"
+-                      style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
+-                      @click="form.labels.splice(i + 1, 0, { _uid: uid(), name: '', key: '', value: '', mask: false })"
+-                      title="Add label"
+-                      aria-label="add label"
+-                    >
+-                      <v-icon size="18">mdi-plus</v-icon>
+-                    </v-btn>
+-                    <v-btn icon size="x-small" color="error" class="pa-0" style="width: 24px; height: 24px; min-width: 24px" @click="removeLabel(i)" title="Remove label" aria-label="remove label">
+-                      <v-icon size="18">mdi-delete</v-icon>
+-                    </v-btn>
+-                  </div>
+-                </v-col>
+-                <v-col cols="11">
+-                  <v-row>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.label_name')">
+-                        <v-text-field :label="$t('name')" v-model="label.name" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.label_mask')" inline>
+-                        <v-switch :label="$t('masked')" v-model="label.mask" inset color="green" density="compact"></v-switch>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                  <v-row class="mt-n2">
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.label_key')">
+-                        <v-text-field :label="$t('key')" v-model="label.key" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.label_value')">
+-                        <v-text-field :label="$t('value')" v-model="label.value" density="compact" :type="label.mask ? 'password' : 'text'"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                  <v-row class="mt-n2">
+-                    <v-col cols="12">
+-                      <helpTip :text="$t('pageHelp.docker.label_description')">
+-                        <v-text-field :label="$t('description')" v-model="label.description" density="compact" hide-details></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                </v-col>
+-              </v-row>
++        </div>
++      </formSection>
++      <formSection :title="$t('ports')">
++        <template #actions>
++          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-eye" @click="sidePanel.open = true" title="inspect" aria-label="inspect">
++            {{ $t('inspect') }}
++          </v-btn>
++          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus"
++            @click="form.ports.push({ _uid: uid(), name: '', protocol: '', host: '', container: '' })"
++            title="Add port"
++            aria-label="add port"
++          >
++            {{ $t('add') }}
++          </v-btn>
++        </template>
++        <div v-for="(port, i) in form.ports" :key="port._uid" class="f-item">
++          <formRow :label="$t('name')" :help="$t('pageHelp.docker.port_name')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="port.name"></v-text-field>
++          </formRow>
++          <formRow :label="$t('protocol')" :help="$t('pageHelp.docker.port_protocol')" width="xs" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="port.protocol"></v-text-field>
++          </formRow>
++          <formRow :label="$t('host')" :help="$t('pageHelp.docker.port_host')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" type="text" v-model="port.host" :error="!!port.host && !/^[0-9.\-:]+$/.test(port.host)"></v-text-field>
++          </formRow>
++          <formRow :label="$t('container')" :help="$t('pageHelp.docker.port_container')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" type="text" v-model="port.container" :error="!!port.container && !/^[0-9.\-:]+$/.test(port.container)"></v-text-field>
++          </formRow>
++          <formRow :label="$t('description')" :help="$t('pageHelp.docker.port_description')" width="l" v-slot="{ id }">
++            <v-text-field :id="id" v-model="port.description" hide-details></v-text-field>
++          </formRow>
++          <div class="f-item__remove">
++            <v-btn
++              icon
++              size="x-small"
++              color="green"
++              class="pa-0"
++              style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
++              @click="form.ports.splice(i + 1, 0, { _uid: uid(), name: '', protocol: '', host: '', container: '' })"
++              title="Add port"
++              aria-label="add port"
++            >
++              <v-icon size="18">mdi-plus</v-icon>
++            </v-btn>
++            <v-btn icon size="x-small" color="error" class="pa-0" style="width: 24px; height: 24px; min-width: 24px" @click="removePort(i)" title="Remove port" aria-label="remove port">
++              <v-icon size="18">mdi-delete</v-icon>
++            </v-btn>
++          </div>
++        </div>
++      </formSection>
++      <formSection :title="$t('devices')">
++        <template #actions>
++          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus"
++            @click="form.devices.push({ _uid: uid(), name: '', host: '', container: '' })"
++            title="Add device"
++            aria-label="add device"
++          >
++            {{ $t('add') }}
++          </v-btn>
++        </template>
++        <div v-for="(device, i) in form.devices" :key="device._uid" class="f-item">
++          <formRow :label="$t('name')" :help="$t('pageHelp.docker.device_name')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="device.name"></v-text-field>
++          </formRow>
++          <formRow :label="$t('container')" :help="$t('pageHelp.docker.device_container')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="device.container"></v-text-field>
++          </formRow>
++          <formRow :label="$t('host')" :help="$t('pageHelp.docker.device_host')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="device.host"></v-text-field>
++          </formRow>
++          <formRow :label="$t('description')" :help="$t('pageHelp.docker.device_description')" width="l" v-slot="{ id }">
++            <v-text-field :id="id" v-model="device.description" hide-details></v-text-field>
++          </formRow>
++          <div class="f-item__remove">
++            <v-btn
++              icon
++              size="x-small"
++              color="green"
++              class="pa-0"
++              style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
++              @click="form.devices.splice(i + 1, 0, { _uid: uid(), name: '', host: '', container: '' })"
++              title="Add device"
++              aria-label="add device"
++            >
++              <v-icon size="18">mdi-plus</v-icon>
++            </v-btn>
++            <v-btn icon size="x-small" color="error" class="pa-0" style="width: 24px; height: 24px; min-width: 24px" @click="removeDevice(i)" title="Remove device" aria-label="remove device">
++              <v-icon size="18">mdi-delete</v-icon>
++            </v-btn>
++          </div>
++        </div>
++      </formSection>
++      <formSection :title="$t('variables')">
++        <template #actions>
++          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus"
++            @click="form.variables.push({ _uid: uid(), name: '', key: '', value: '', mask: false })"
++            title="Add variable"
++            aria-label="add variable"
++          >
++            {{ $t('add') }}
++          </v-btn>
++        </template>
++        <div v-for="(variable, i) in form.variables" :key="variable._uid" class="f-item">
++          <formRow :label="$t('name')" :help="$t('pageHelp.docker.variable_name')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="variable.name"></v-text-field>
++          </formRow>
++          <formRow :label="$t('masked')" :help="$t('pageHelp.docker.variable_mask')" width="xs" toggle v-slot="{ id }">
++            <v-switch :id="id" hide-details="auto" v-model="variable.mask" inset color="green"></v-switch>
++          </formRow>
++          <formRow :label="$t('key')" :help="$t('pageHelp.docker.variable_key')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="variable.key"></v-text-field>
++          </formRow>
++          <formRow :label="$t('value')" :help="$t('pageHelp.docker.variable_value')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="variable.value" :type="variable.mask ? 'password' : 'text'"></v-text-field>
++          </formRow>
++          <formRow :label="$t('description')" :help="$t('pageHelp.docker.variable_description')" width="l" v-slot="{ id }">
++            <v-text-field :id="id" v-model="variable.description" hide-details></v-text-field>
++          </formRow>
++          <div class="f-item__remove">
++            <v-btn
++              icon
++              size="x-small"
++              color="green"
++              class="pa-0"
++              style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
++              @click="form.variables.splice(i + 1, 0, { _uid: uid(), name: '', key: '', value: '', mask: false })"
++              title="Add variable"
++              aria-label="add variable"
++            >
++              <v-icon size="18">mdi-plus</v-icon>
++            </v-btn>
++            <v-btn
++              icon
++              size="x-small"
++              color="error"
++              class="pa-0"
++              style="width: 24px; height: 24px; min-width: 24px"
++              @click="removeVariable(i)"
++              title="Remove variable"
++              aria-label="remove variable"
++            >
++              <v-icon size="18">mdi-delete</v-icon>
++            </v-btn>
++          </div>
++        </div>
++      </formSection>
++      <formSection :title="$t('labels')">
++        <template #actions>
++          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus"
++            @click="form.labels.push({ _uid: uid(), name: '', key: '', value: '', mask: false })"
++            title="Add label"
++            aria-label="add label"
++          >
++            {{ $t('add') }}
++          </v-btn>
++        </template>
++        <div v-for="(label, i) in form.labels" :key="label._uid" class="f-item">
++          <formRow :label="$t('name')" :help="$t('pageHelp.docker.label_name')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="label.name"></v-text-field>
++          </formRow>
++          <formRow :label="$t('masked')" :help="$t('pageHelp.docker.label_mask')" width="xs" toggle v-slot="{ id }">
++            <v-switch :id="id" hide-details="auto" v-model="label.mask" inset color="green"></v-switch>
++          </formRow>
++          <formRow :label="$t('key')" :help="$t('pageHelp.docker.label_key')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="label.key"></v-text-field>
++          </formRow>
++          <formRow :label="$t('value')" :help="$t('pageHelp.docker.label_value')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="label.value" :type="label.mask ? 'password' : 'text'"></v-text-field>
++          </formRow>
++          <formRow :label="$t('description')" :help="$t('pageHelp.docker.label_description')" width="l" v-slot="{ id }">
++            <v-text-field :id="id" v-model="label.description" hide-details></v-text-field>
++          </formRow>
++          <div class="f-item__remove">
++            <v-btn
++              icon
++              size="x-small"
++              color="green"
++              class="pa-0"
++              style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
++              @click="form.labels.splice(i + 1, 0, { _uid: uid(), name: '', key: '', value: '', mask: false })"
++              title="Add label"
++              aria-label="add label"
++            >
++              <v-icon size="18">mdi-plus</v-icon>
++            </v-btn>
++            <v-btn icon size="x-small" color="error" class="pa-0" style="width: 24px; height: 24px; min-width: 24px" @click="removeLabel(i)" title="Remove label" aria-label="remove label">
++              <v-icon size="18">mdi-delete</v-icon>
++            </v-btn>
++          </div>
++        </div>
++      </formSection>
++      <template #bar>
++        <div class="apply-slot">
++          <div class="apply-bar">
++            <div class="apply-bar__buttons">
++              <v-btn color="primary" variant="flat" prepend-icon="mdi-content-save" @click="updateDocker()">{{ $t('update') }}</v-btn>
+             </div>
+-          </v-card-text>
+-        </v-card>
+-      </v-container>
+-    </v-container>
++          </div>
++        </div>
++      </template>
++    </formPage>
+   </v-container>
+ 
+   <!-- WebSocket Operation Dialog -->
+@@ -565,14 +405,12 @@
+ 
+   <!-- File System Navigator Dialog -->
+   <fsNavigatorDialog v-model="fsDialog" :initial-path="'/mnt'" :roots="'/mnt'" select-type="all" :title="$t('select file or directory')" @selected="handleFsSelected" />
+-
+-  <!-- Floating Action Button -->
+-  <v-fab :aria-label="$t('update')" :title="$t('update')" color="primary" @click="updateDocker()" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+-    <v-icon color="onPrimary">mdi-content-save</v-icon>
+-  </v-fab>
+ </template>
+ 
+ <script setup>
++import formPage from '@/components/form/formPage.vue';
++import formRow from '@/components/form/formRow.vue';
++import formSection from '@/components/form/formSection.vue';
+ import { ref, onMounted, reactive, nextTick } from 'vue';
+ import { useI18n } from 'vue-i18n';
+ import { useRouter } from 'vue-router';
+diff --git a/src/views/docker/dockerCreate.vue b/src/views/docker/dockerCreate.vue
+index 5f228f2..6cd983c 100644
+--- a/src/views/docker/dockerCreate.vue
++++ b/src/views/docker/dockerCreate.vue
+@@ -44,502 +44,337 @@
+         </div>
+       </template>
+     </v-navigation-drawer>
+-    <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+-      <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <v-row>
+-          <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px">
+-            <v-icon :aria-label="$t('back')" :title="$t('back')" @click="$router.back()" class="mr-2" style="vertical-align: middle">mdi-arrow-left</v-icon>
+-          </v-col>
+-          <div class="d-flex align-center ga-3 mb-4" style="height: 40px">
+-            <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+-            <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ $t('create docker containers') }}</h2>
++    <formPage :title="$t('create docker containers')">
++      <formSection :title="$t('general')">
++        <formRow :label="$t('template')" :help="$t('pageHelp.docker.template')" v-slot="{ id }">
++          <v-select
++            :id="id"
++            :items="allTemplatesMixed || []"
++            v-model="form.selectedTemplate"
++            @update:model-value="selectTemplate"
++            hide-details="auto"
++          ></v-select>
++        </formRow>
++        <formRow :label="$t('name')" :help="$t('pageHelp.docker.name')" v-slot="{ id }">
++          <v-text-field
++            :id="id"
++            :model-value="form.name"
++            @keydown.space.prevent="showSpaceHint = true"
++            @update:model-value="onNameInput"
++            required
++            :hide-details="isContainerNameExists || showSpaceHint ? 'auto' : false"
++          ></v-text-field>
++        </formRow>
++        <div v-if="showSpaceHint" class="f-warn">{{ $t('spaces in the container name are removed automatically') }}</div>
++        <div v-if="isContainerNameExists" class="f-warn">{{ $t('warning: container with this name already exists, this will overwrite the existing container') }}</div>
++        <formRow :label="$t('repository')" :help="$t('pageHelp.docker.repo')" width="l" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="form.repo" required></v-text-field>
++        </formRow>
++        <formRow :label="$t('network')" :help="$t('pageHelp.docker.network')" width="s" v-slot="{ id }">
++          <v-select
++            :id="id" hide-details="auto"
++            v-model="networkMode"
++            :items="networkOptions"
++            item-title="name"
++            item-value="name"
++            :loading="loadingNetworks"
++            clearable
++            @update:model-value="onNetworkChange"
++          ></v-select>
++        </formRow>
++        <formRow v-if="networkMode === 'container-network'" :label="$t('container')" :help="$t('pageHelp.docker.network_container')" v-slot="{ id }">
++          <v-select
++            :id="id" hide-details="auto"
++            v-model="selectedContainer"
++            :items="containerOptions"
++            item-title="name"
++            item-value="name"
++            :loading="loadingContainers"
++            clearable
++            @update:model-value="onContainerChange"
++          ></v-select>
++        </formRow>
++        <formRow :label="$t('custom ip')" :help="$t('pageHelp.docker.custom_ip')" width="s" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="form.custom_ip"></v-text-field>
++        </formRow>
++        <formRow :label="$t('default shell')" :help="$t('pageHelp.docker.default_shell')" width="s" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="form.default_shell"></v-text-field>
++        </formRow>
++        <formRow :label="$t('gpu')" :help="$t('pageHelp.docker.gpu')" width="l" v-slot="{ id }">
++          <v-select :id="id" hide-details="auto" v-model="form.gpus" :items="gpuIds" item-title="value" item-value="key" multiple clearable chips hide-selected></v-select>
++        </formRow>
++        <formRow :label="$t('privileged')" :help="$t('pageHelp.docker.privileged')" toggle v-slot="{ id }">
++          <v-switch :id="id" v-model="form.privileged" inset color="green" hide-details="auto"></v-switch>
++        </formRow>
++        <formRow :label="$t('no autoupdate')" :help="$t('pageHelp.docker.no_autoupdate')" toggle v-slot="{ id }">
++          <v-switch :id="id" hide-details="auto" v-model="form.no_autoupdate" inset color="green"></v-switch>
++        </formRow>
++        <formRow :label="$t('extra parameters')" :help="$t('pageHelp.docker.extra_parameters')" width="full" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="form.extra_parameters"></v-text-field>
++        </formRow>
++        <formRow :label="$t('post parameters')" :help="$t('pageHelp.docker.post_parameters')" width="full" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="form.post_parameters"></v-text-field>
++        </formRow>
++        <formRow :label="$t('web ui url')" :help="$t('pageHelp.docker.web_ui_url')" width="l" v-slot="{ id }">
++          <v-text-field :id="id" hide-details="auto" v-model="form.web_ui_url"></v-text-field>
++        </formRow>
++        <formRow :label="$t('icon')" :help="$t('pageHelp.docker.icon')" width="l" v-slot="{ id }">
++          <v-text-field :id="id" v-model="form.icon" hide-details="auto"></v-text-field>
++        </formRow>
++      </formSection>
++      <formSection :title="$t('paths')">
++        <template #actions>
++          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus"
++            @click="form.paths.push({ name: '', mode: '', host: '', container: '', _uid: uid() })"
++            title="Add path"
++            aria-label="add path"
++          >
++            {{ $t('add') }}
++          </v-btn>
++        </template>
++        <div v-for="(path, i) in form.paths" :key="path._uid" class="f-item">
++          <formRow :label="$t('name')" :help="$t('pageHelp.docker.path_name')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="path.name"></v-text-field>
++          </formRow>
++          <formRow :label="$t('mode')" :help="$t('pageHelp.docker.path_mode')" width="xs" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="path.mode"></v-text-field>
++          </formRow>
++          <formRow :label="$t('host')" :help="$t('pageHelp.docker.path_host')" v-slot="{ id }">
++            <v-text-field
++              :id="id" hide-details="auto"
++              v-model="path.host"
++              append-inner-icon="mdi-folder"
++              @click:append-inner="
++                openFsDialog((item) => {
++                  path.host = item.path;
++                })
++              "
++            ></v-text-field>
++          </formRow>
++          <formRow :label="$t('container')" :help="$t('pageHelp.docker.path_container')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="path.container"></v-text-field>
++          </formRow>
++          <formRow :label="$t('description')" :help="$t('pageHelp.docker.path_description')" width="l" v-slot="{ id }">
++            <v-text-field :id="id" v-model="path.description" hide-details></v-text-field>
++          </formRow>
++          <div class="f-item__remove">
++            <v-btn
++              icon
++              size="x-small"
++              color="green"
++              class="pa-0"
++              style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
++              @click="form.paths.splice(i + 1, 0, { name: '', mode: '', host: '', container: '', _uid: uid() })"
++              title="Add path"
++              aria-label="add path"
++            >
++              <v-icon size="18">mdi-plus</v-icon>
++            </v-btn>
++            <v-btn icon size="x-small" color="error" class="pa-0" style="width: 24px; height: 24px; min-width: 24px" @click="removePath(i)" title="Remove path" aria-label="remove path">
++              <v-icon size="18">mdi-delete</v-icon>
++            </v-btn>
+           </div>
+-        </v-row>
+-      </v-container>
+-      <v-container fluid class="pa-0">
+-        <v-card class="px-0" style="margin-bottom: 80px">
+-          <v-card-text>
+-            <helpTip :text="$t('pageHelp.docker.template')">
+-              <v-select
+-                :items="allTemplatesMixed || []"
+-                :label="$t('template')"
+-                v-model="form.selectedTemplate"
+-                @update:model-value="selectTemplate"
+-                hide-details="auto"
+-                density="comfortable"
+-                outlined
+-              ></v-select>
+-            </helpTip>
+-          </v-card-text>
+-          <v-divider :color="$vuetify.theme.name === 'dark' ? 'white' : 'black'"></v-divider>
+-          <v-card-text>
+-            <helpTip :text="$t('pageHelp.docker.name')">
+-              <v-text-field
+-                :label="$t('name')"
+-                :model-value="form.name"
+-                @keydown.space.prevent="showSpaceHint = true"
+-                @update:model-value="onNameInput"
+-                required
+-                :hide-details="isContainerNameExists || showSpaceHint ? 'auto' : false"
+-              ></v-text-field>
+-            </helpTip>
+-            <div v-if="showSpaceHint" class="text-caption text-warning mb-2">{{ $t('spaces in the container name are removed automatically') }}</div>
+-            <div v-if="isContainerNameExists" class="text-caption text-warning mb-2">{{ $t('warning: container with this name already exists, this will overwrite the existing container') }}</div>
+-            <helpTip :text="$t('pageHelp.docker.repo')">
+-              <v-text-field :label="$t('repository')" v-model="form.repo" required></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('pageHelp.docker.network')">
+-              <v-select
+-                :label="$t('network')"
+-                v-model="networkMode"
+-                :items="networkOptions"
+-                item-title="name"
+-                item-value="name"
+-                :loading="loadingNetworks"
+-                clearable
+-                @update:model-value="onNetworkChange"
+-              ></v-select>
+-            </helpTip>
+-            <helpTip v-if="networkMode === 'container-network'" :text="$t('pageHelp.docker.network_container')">
+-              <v-select
+-                :label="$t('container')"
+-                v-model="selectedContainer"
+-                :items="containerOptions"
+-                item-title="name"
+-                item-value="name"
+-                :loading="loadingContainers"
+-                clearable
+-                @update:model-value="onContainerChange"
+-              ></v-select>
+-            </helpTip>
+-            <helpTip :text="$t('pageHelp.docker.custom_ip')">
+-              <v-text-field :label="$t('custom ip')" v-model="form.custom_ip"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('pageHelp.docker.default_shell')">
+-              <v-text-field :label="$t('default shell')" v-model="form.default_shell"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('pageHelp.docker.gpu')">
+-              <v-select :label="$t('gpu')" v-model="form.gpus" :items="gpuIds" item-title="value" item-value="key" multiple clearable chips hide-selected></v-select>
+-            </helpTip>
+-            <helpTip :text="$t('pageHelp.docker.privileged')" inline>
+-              <v-switch :label="$t('privileged')" v-model="form.privileged" inset color="green" density="compact" hide-details="auto"></v-switch>
+-            </helpTip>
+-            <helpTip :text="$t('pageHelp.docker.no_autoupdate')" inline>
+-              <v-switch :label="$t('no autoupdate')" v-model="form.no_autoupdate" inset color="green" density="compact"></v-switch>
+-            </helpTip>
+-            <helpTip :text="$t('pageHelp.docker.extra_parameters')">
+-              <v-text-field :label="$t('extra parameters')" v-model="form.extra_parameters"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('pageHelp.docker.post_parameters')">
+-              <v-text-field :label="$t('post parameters')" v-model="form.post_parameters"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('pageHelp.docker.web_ui_url')">
+-              <v-text-field :label="$t('web ui url')" v-model="form.web_ui_url"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('pageHelp.docker.icon')">
+-              <v-text-field :label="$t('icon')" v-model="form.icon" hide-details="auto"></v-text-field>
+-            </helpTip>
+-          </v-card-text>
+-          <v-divider :color="$vuetify.theme.name === 'dark' ? 'white' : 'black'"></v-divider>
+-          <v-card-text>
+-            <v-row>
+-              <v-col cols="12" class="d-flex align-center justify-space-between">
+-                <span class="text-title-medium font-weight-medium">{{ $t('paths') }}</span>
+-                <v-btn
+-                  variant="text"
+-                  size="small"
+-                  color="green"
+-                  class="ma-1 pa-0 float-right"
+-                  style="min-width: 0; color: green"
+-                  @click="form.paths.push({ name: '', mode: '', host: '', container: '', _uid: uid() })"
+-                  title="Add path"
+-                  aria-label="add path"
+-                >
+-                  <v-icon size="18" class="mr-1">mdi-plus</v-icon>
+-                  {{ $t('add') }}
+-                </v-btn>
+-              </v-col>
+-            </v-row>
+-            <div v-for="(path, i) in form.paths" :key="path._uid">
+-              <v-divider v-if="i > 0" class="my-2"></v-divider>
+-              <v-row>
+-                <v-col cols="1" class="d-flex flex-column justify-center align-center">
+-                  <div class="d-flex flex-column align-center">
+-                    <v-btn
+-                      icon
+-                      size="x-small"
+-                      color="green"
+-                      class="pa-0"
+-                      style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
+-                      @click="form.paths.splice(i + 1, 0, { name: '', mode: '', host: '', container: '', _uid: uid() })"
+-                      title="Add path"
+-                      aria-label="add path"
+-                    >
+-                      <v-icon size="18">mdi-plus</v-icon>
+-                    </v-btn>
+-                    <v-btn icon size="x-small" color="error" class="pa-0" style="width: 24px; height: 24px; min-width: 24px" @click="removePath(i)" title="Remove path" aria-label="remove path">
+-                      <v-icon size="18">mdi-delete</v-icon>
+-                    </v-btn>
+-                  </div>
+-                </v-col>
+-                <v-col cols="11">
+-                  <v-row>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.path_name')">
+-                        <v-text-field :label="$t('name')" v-model="path.name" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.path_mode')">
+-                        <v-text-field :label="$t('mode')" v-model="path.mode" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                  <v-row class="mt-n2">
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.path_host')">
+-                        <v-text-field
+-                          :label="$t('host')"
+-                          v-model="path.host"
+-                          density="compact"
+-                          append-inner-icon="mdi-folder"
+-                          @click:append-inner="
+-                            openFsDialog((item) => {
+-                              path.host = item.path;
+-                            })
+-                          "
+-                        ></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.path_container')">
+-                        <v-text-field :label="$t('container')" v-model="path.container" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                  <v-row class="mt-n2">
+-                    <v-col cols="12">
+-                      <helpTip :text="$t('pageHelp.docker.path_description')">
+-                        <v-text-field :label="$t('description')" v-model="path.description" density="compact" hide-details></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                </v-col>
+-              </v-row>
+-            </div>
+-            <v-divider class="my-2"></v-divider>
+-            <v-row>
+-              <v-col cols="12" class="d-flex align-center justify-space-between">
+-                <span class="text-title-medium font-weight-medium">{{ $t('ports') }}</span>
+-                <v-spacer />
+-                <v-btn variant="text" size="small" class="ma-1 pa-0 float-right" style="min-width: 0; color: green" @click="sidePanel.open = true" title="inspect" aria-label="inspect">
+-                  <v-icon size="18" class="mr-1">mdi-eye</v-icon>
+-                  {{ $t('inspect') }}
+-                </v-btn>
+-                <v-btn
+-                  variant="text"
+-                  size="small"
+-                  class="ma-1 pa-0 float-right"
+-                  style="min-width: 0; color: green"
+-                  @click="form.ports.push({ name: '', protocol: '', host: '', container: '', _uid: uid() })"
+-                  title="Add port"
+-                  aria-label="add port"
+-                >
+-                  <v-icon size="18" class="mr-1">mdi-plus</v-icon>
+-                  {{ $t('add') }}
+-                </v-btn>
+-              </v-col>
+-            </v-row>
+-            <div v-for="(port, i) in form.ports" :key="port._uid">
+-              <v-divider v-if="i > 0" class="my-2"></v-divider>
+-              <v-row>
+-                <v-col cols="1" class="d-flex flex-column justify-center align-center">
+-                  <div class="d-flex flex-column align-center">
+-                    <v-btn
+-                      icon
+-                      size="x-small"
+-                      color="green"
+-                      class="pa-0"
+-                      style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
+-                      @click="form.ports.splice(i + 1, 0, { name: '', protocol: '', host: '', container: '', _uid: uid() })"
+-                      title="Add port"
+-                      aria-label="add port"
+-                    >
+-                      <v-icon size="18">mdi-plus</v-icon>
+-                    </v-btn>
+-                    <v-btn icon size="x-small" color="error" class="pa-0" style="width: 24px; height: 24px; min-width: 24px" @click="removePort(i)" title="Remove port" aria-label="remove port">
+-                      <v-icon size="18">mdi-delete</v-icon>
+-                    </v-btn>
+-                  </div>
+-                </v-col>
+-                <v-col cols="11">
+-                  <v-row>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.port_name')">
+-                        <v-text-field :label="$t('name')" v-model="port.name" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.port_protocol')">
+-                        <v-text-field :label="$t('protocol')" v-model="port.protocol" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                  <v-row class="mt-n2">
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.port_host')">
+-                        <v-text-field :label="$t('host')" type="text" v-model="port.host" density="compact" :error="!!port.host && !/^[0-9.\-:]+$/.test(port.host)"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.port_container')">
+-                        <v-text-field :label="$t('container')" type="text" v-model="port.container" density="compact" :error="!!port.container && !/^[0-9.\-:]+$/.test(port.container)"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                  <v-row class="mt-n2">
+-                    <v-col cols="12">
+-                      <helpTip :text="$t('pageHelp.docker.port_description')">
+-                        <v-text-field :label="$t('description')" v-model="port.description" density="compact" hide-details></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                </v-col>
+-              </v-row>
+-            </div>
+-            <v-divider class="my-2"></v-divider>
+-            <v-row>
+-              <v-col cols="12" class="d-flex align-center justify-space-between">
+-                <span class="text-title-medium font-weight-medium">{{ $t('devices') }}</span>
+-                <v-btn
+-                  variant="text"
+-                  size="small"
+-                  class="ma-1 pa-0 float-right"
+-                  style="min-width: 0; color: green"
+-                  @click="form.devices.push({ name: '', host: '', container: '', _uid: uid() })"
+-                  title="Add device"
+-                  aria-label="add device"
+-                >
+-                  <v-icon size="18" class="mr-1">mdi-plus</v-icon>
+-                  {{ $t('add') }}
+-                </v-btn>
+-              </v-col>
+-            </v-row>
+-            <div v-for="(device, i) in form.devices" :key="device._uid">
+-              <v-divider v-if="i > 0" class="my-2"></v-divider>
+-              <v-row>
+-                <v-col cols="1" class="d-flex flex-column justify-center align-center">
+-                  <div class="d-flex flex-column align-center">
+-                    <v-btn
+-                      icon
+-                      size="x-small"
+-                      color="green"
+-                      class="pa-0"
+-                      style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
+-                      @click="form.devices.splice(i + 1, 0, { name: '', host: '', container: '', _uid: uid() })"
+-                      title="Add device"
+-                      aria-label="add device"
+-                    >
+-                      <v-icon size="18">mdi-plus</v-icon>
+-                    </v-btn>
+-                    <v-btn icon size="x-small" color="error" class="pa-0" style="width: 24px; height: 24px; min-width: 24px" @click="removeDevice(i)" title="Remove device" aria-label="remove device">
+-                      <v-icon size="18">mdi-delete</v-icon>
+-                    </v-btn>
+-                  </div>
+-                </v-col>
+-                <v-col cols="11">
+-                  <v-row class="mt-n2">
+-                    <v-col cols="12">
+-                      <helpTip :text="$t('pageHelp.docker.device_name')">
+-                        <v-text-field :label="$t('name')" v-model="device.name" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                  <v-row class="mt-n2">
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.device_container')">
+-                        <v-text-field :label="$t('container')" v-model="device.container" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.device_host')">
+-                        <v-text-field :label="$t('host')" v-model="device.host" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                  <v-row class="mt-n2">
+-                    <v-col cols="12">
+-                      <helpTip :text="$t('pageHelp.docker.device_description')">
+-                        <v-text-field :label="$t('description')" v-model="device.description" density="compact" hide-details></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                </v-col>
+-              </v-row>
+-            </div>
+-            <v-divider class="my-2"></v-divider>
+-            <v-row>
+-              <v-col cols="12" class="d-flex align-center justify-space-between">
+-                <span class="text-title-medium font-weight-medium">{{ $t('variables') }}</span>
+-                <v-btn
+-                  variant="text"
+-                  size="small"
+-                  class="ma-1 pa-0 float-right"
+-                  style="min-width: 0; color: green"
+-                  @click="form.variables.push({ name: '', key: '', value: '', mask: false, _uid: uid() })"
+-                  title="Add variable"
+-                  aria-label="add variable"
+-                >
+-                  <v-icon size="18" class="mr-1">mdi-plus</v-icon>
+-                  {{ $t('add') }}
+-                </v-btn>
+-              </v-col>
+-            </v-row>
+-            <div v-for="(variable, i) in form.variables" :key="variable._uid">
+-              <v-divider v-if="i > 0" class="my-2"></v-divider>
+-              <v-row>
+-                <v-col cols="1" class="d-flex flex-column justify-center align-center">
+-                  <div class="d-flex flex-column align-center">
+-                    <v-btn
+-                      icon
+-                      size="x-small"
+-                      color="green"
+-                      class="pa-0"
+-                      style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
+-                      @click="form.variables.splice(i + 1, 0, { name: '', key: '', value: '', mask: false, _uid: uid() })"
+-                      title="Add variable"
+-                      aria-label="add variable"
+-                    >
+-                      <v-icon size="18">mdi-plus</v-icon>
+-                    </v-btn>
+-                    <v-btn
+-                      icon
+-                      size="x-small"
+-                      color="error"
+-                      class="pa-0"
+-                      style="width: 24px; height: 24px; min-width: 24px"
+-                      @click="removeVariable(i)"
+-                      title="Remove variable"
+-                      aria-label="remove variable"
+-                    >
+-                      <v-icon size="18">mdi-delete</v-icon>
+-                    </v-btn>
+-                  </div>
+-                </v-col>
+-                <v-col cols="11">
+-                  <v-row>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.variable_name')">
+-                        <v-text-field :label="$t('name')" v-model="variable.name" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.variable_mask')" inline>
+-                        <v-switch :label="$t('masked')" v-model="variable.mask" inset color="green" density="compact"></v-switch>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                  <v-row class="mt-n2">
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.variable_key')">
+-                        <v-text-field :label="$t('key')" v-model="variable.key" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.variable_value')">
+-                        <v-text-field :label="$t('value')" v-model="variable.value" density="compact" :type="variable.mask ? 'password' : 'text'"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                  <v-row class="mt-n2">
+-                    <v-col cols="12">
+-                      <helpTip :text="$t('pageHelp.docker.variable_description')">
+-                        <v-text-field :label="$t('description')" v-model="variable.description" density="compact" hide-details></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                </v-col>
+-              </v-row>
+-            </div>
+-            <v-divider class="my-2"></v-divider>
+-            <v-row>
+-              <v-col cols="12" class="d-flex align-center justify-space-between">
+-                <span class="text-title-medium font-weight-medium">{{ $t('labels') }}</span>
+-                <v-btn
+-                  variant="text"
+-                  size="small"
+-                  class="ma-1 pa-0 float-right"
+-                  style="min-width: 0; color: green"
+-                  @click="form.labels.push({ name: '', key: '', value: '', mask: false, _uid: uid() })"
+-                  title="Add label"
+-                  aria-label="add label"
+-                >
+-                  <v-icon size="18" class="mr-1">mdi-plus</v-icon>
+-                  {{ $t('add') }}
+-                </v-btn>
+-              </v-col>
+-            </v-row>
+-            <div v-for="(label, i) in form.labels" :key="label._uid">
+-              <v-divider v-if="i > 0" class="my-2"></v-divider>
+-              <v-row>
+-                <v-col cols="1" class="d-flex flex-column justify-center align-center">
+-                  <div class="d-flex flex-column align-center">
+-                    <v-btn
+-                      icon
+-                      size="x-small"
+-                      color="green"
+-                      class="pa-0"
+-                      style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
+-                      @click="form.labels.splice(i + 1, 0, { name: '', key: '', value: '', mask: false, _uid: uid() })"
+-                      title="Add label"
+-                      aria-label="add label"
+-                    >
+-                      <v-icon size="18">mdi-plus</v-icon>
+-                    </v-btn>
+-                    <v-btn icon size="x-small" color="error" class="pa-0" style="width: 24px; height: 24px; min-width: 24px" @click="removeLabel(i)" title="Remove label" aria-label="remove label">
+-                      <v-icon size="18">mdi-delete</v-icon>
+-                    </v-btn>
+-                  </div>
+-                </v-col>
+-                <v-col cols="11">
+-                  <v-row>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.label_name')">
+-                        <v-text-field :label="$t('name')" v-model="label.name" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.label_mask')" inline>
+-                        <v-switch :label="$t('masked')" v-model="label.mask" inset color="green" density="compact"></v-switch>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                  <v-row class="mt-n2">
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.label_key')">
+-                        <v-text-field :label="$t('key')" v-model="label.key" density="compact"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                    <v-col cols="6">
+-                      <helpTip :text="$t('pageHelp.docker.label_value')">
+-                        <v-text-field :label="$t('value')" v-model="label.value" density="compact" :type="label.mask ? 'password' : 'text'"></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                  <v-row class="mt-n2">
+-                    <v-col cols="12">
+-                      <helpTip :text="$t('pageHelp.docker.label_description')">
+-                        <v-text-field :label="$t('description')" v-model="label.description" density="compact" hide-details></v-text-field>
+-                      </helpTip>
+-                    </v-col>
+-                  </v-row>
+-                </v-col>
+-              </v-row>
++        </div>
++      </formSection>
++      <formSection :title="$t('ports')">
++        <template #actions>
++          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-eye" @click="sidePanel.open = true" title="inspect" aria-label="inspect">
++            {{ $t('inspect') }}
++          </v-btn>
++          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus"
++            @click="form.ports.push({ name: '', protocol: '', host: '', container: '', _uid: uid() })"
++            title="Add port"
++            aria-label="add port"
++          >
++            {{ $t('add') }}
++          </v-btn>
++        </template>
++        <div v-for="(port, i) in form.ports" :key="port._uid" class="f-item">
++          <formRow :label="$t('name')" :help="$t('pageHelp.docker.port_name')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="port.name"></v-text-field>
++          </formRow>
++          <formRow :label="$t('protocol')" :help="$t('pageHelp.docker.port_protocol')" width="xs" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="port.protocol"></v-text-field>
++          </formRow>
++          <formRow :label="$t('host')" :help="$t('pageHelp.docker.port_host')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" type="text" v-model="port.host" :error="!!port.host && !/^[0-9.\-:]+$/.test(port.host)"></v-text-field>
++          </formRow>
++          <formRow :label="$t('container')" :help="$t('pageHelp.docker.port_container')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" type="text" v-model="port.container" :error="!!port.container && !/^[0-9.\-:]+$/.test(port.container)"></v-text-field>
++          </formRow>
++          <formRow :label="$t('description')" :help="$t('pageHelp.docker.port_description')" width="l" v-slot="{ id }">
++            <v-text-field :id="id" v-model="port.description" hide-details></v-text-field>
++          </formRow>
++          <div class="f-item__remove">
++            <v-btn
++              icon
++              size="x-small"
++              color="green"
++              class="pa-0"
++              style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
++              @click="form.ports.splice(i + 1, 0, { name: '', protocol: '', host: '', container: '', _uid: uid() })"
++              title="Add port"
++              aria-label="add port"
++            >
++              <v-icon size="18">mdi-plus</v-icon>
++            </v-btn>
++            <v-btn icon size="x-small" color="error" class="pa-0" style="width: 24px; height: 24px; min-width: 24px" @click="removePort(i)" title="Remove port" aria-label="remove port">
++              <v-icon size="18">mdi-delete</v-icon>
++            </v-btn>
++          </div>
++        </div>
++      </formSection>
++      <formSection :title="$t('devices')">
++        <template #actions>
++          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus"
++            @click="form.devices.push({ name: '', host: '', container: '', _uid: uid() })"
++            title="Add device"
++            aria-label="add device"
++          >
++            {{ $t('add') }}
++          </v-btn>
++        </template>
++        <div v-for="(device, i) in form.devices" :key="device._uid" class="f-item">
++          <formRow :label="$t('name')" :help="$t('pageHelp.docker.device_name')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="device.name"></v-text-field>
++          </formRow>
++          <formRow :label="$t('container')" :help="$t('pageHelp.docker.device_container')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="device.container"></v-text-field>
++          </formRow>
++          <formRow :label="$t('host')" :help="$t('pageHelp.docker.device_host')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="device.host"></v-text-field>
++          </formRow>
++          <formRow :label="$t('description')" :help="$t('pageHelp.docker.device_description')" width="l" v-slot="{ id }">
++            <v-text-field :id="id" v-model="device.description" hide-details></v-text-field>
++          </formRow>
++          <div class="f-item__remove">
++            <v-btn
++              icon
++              size="x-small"
++              color="green"
++              class="pa-0"
++              style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
++              @click="form.devices.splice(i + 1, 0, { name: '', host: '', container: '', _uid: uid() })"
++              title="Add device"
++              aria-label="add device"
++            >
++              <v-icon size="18">mdi-plus</v-icon>
++            </v-btn>
++            <v-btn icon size="x-small" color="error" class="pa-0" style="width: 24px; height: 24px; min-width: 24px" @click="removeDevice(i)" title="Remove device" aria-label="remove device">
++              <v-icon size="18">mdi-delete</v-icon>
++            </v-btn>
++          </div>
++        </div>
++      </formSection>
++      <formSection :title="$t('variables')">
++        <template #actions>
++          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus"
++            @click="form.variables.push({ name: '', key: '', value: '', mask: false, _uid: uid() })"
++            title="Add variable"
++            aria-label="add variable"
++          >
++            {{ $t('add') }}
++          </v-btn>
++        </template>
++        <div v-for="(variable, i) in form.variables" :key="variable._uid" class="f-item">
++          <formRow :label="$t('name')" :help="$t('pageHelp.docker.variable_name')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="variable.name"></v-text-field>
++          </formRow>
++          <formRow :label="$t('masked')" :help="$t('pageHelp.docker.variable_mask')" width="xs" toggle v-slot="{ id }">
++            <v-switch :id="id" hide-details="auto" v-model="variable.mask" inset color="green"></v-switch>
++          </formRow>
++          <formRow :label="$t('key')" :help="$t('pageHelp.docker.variable_key')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="variable.key"></v-text-field>
++          </formRow>
++          <formRow :label="$t('value')" :help="$t('pageHelp.docker.variable_value')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="variable.value" :type="variable.mask ? 'password' : 'text'"></v-text-field>
++          </formRow>
++          <formRow :label="$t('description')" :help="$t('pageHelp.docker.variable_description')" width="l" v-slot="{ id }">
++            <v-text-field :id="id" v-model="variable.description" hide-details></v-text-field>
++          </formRow>
++          <div class="f-item__remove">
++            <v-btn
++              icon
++              size="x-small"
++              color="green"
++              class="pa-0"
++              style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
++              @click="form.variables.splice(i + 1, 0, { name: '', key: '', value: '', mask: false, _uid: uid() })"
++              title="Add variable"
++              aria-label="add variable"
++            >
++              <v-icon size="18">mdi-plus</v-icon>
++            </v-btn>
++            <v-btn
++              icon
++              size="x-small"
++              color="error"
++              class="pa-0"
++              style="width: 24px; height: 24px; min-width: 24px"
++              @click="removeVariable(i)"
++              title="Remove variable"
++              aria-label="remove variable"
++            >
++              <v-icon size="18">mdi-delete</v-icon>
++            </v-btn>
++          </div>
++        </div>
++      </formSection>
++      <formSection :title="$t('labels')">
++        <template #actions>
++          <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-plus"
++            @click="form.labels.push({ name: '', key: '', value: '', mask: false, _uid: uid() })"
++            title="Add label"
++            aria-label="add label"
++          >
++            {{ $t('add') }}
++          </v-btn>
++        </template>
++        <div v-for="(label, i) in form.labels" :key="label._uid" class="f-item">
++          <formRow :label="$t('name')" :help="$t('pageHelp.docker.label_name')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="label.name"></v-text-field>
++          </formRow>
++          <formRow :label="$t('masked')" :help="$t('pageHelp.docker.label_mask')" width="xs" toggle v-slot="{ id }">
++            <v-switch :id="id" hide-details="auto" v-model="label.mask" inset color="green"></v-switch>
++          </formRow>
++          <formRow :label="$t('key')" :help="$t('pageHelp.docker.label_key')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="label.key"></v-text-field>
++          </formRow>
++          <formRow :label="$t('value')" :help="$t('pageHelp.docker.label_value')" v-slot="{ id }">
++            <v-text-field :id="id" hide-details="auto" v-model="label.value" :type="label.mask ? 'password' : 'text'"></v-text-field>
++          </formRow>
++          <formRow :label="$t('description')" :help="$t('pageHelp.docker.label_description')" width="l" v-slot="{ id }">
++            <v-text-field :id="id" v-model="label.description" hide-details></v-text-field>
++          </formRow>
++          <div class="f-item__remove">
++            <v-btn
++              icon
++              size="x-small"
++              color="green"
++              class="pa-0"
++              style="width: 24px; height: 24px; min-width: 24px; margin-bottom: 6px"
++              @click="form.labels.splice(i + 1, 0, { name: '', key: '', value: '', mask: false, _uid: uid() })"
++              title="Add label"
++              aria-label="add label"
++            >
++              <v-icon size="18">mdi-plus</v-icon>
++            </v-btn>
++            <v-btn icon size="x-small" color="error" class="pa-0" style="width: 24px; height: 24px; min-width: 24px" @click="removeLabel(i)" title="Remove label" aria-label="remove label">
++              <v-icon size="18">mdi-delete</v-icon>
++            </v-btn>
++          </div>
++        </div>
++      </formSection>
++      <template #bar>
++        <div class="apply-slot">
++          <div class="apply-bar">
++            <div class="apply-bar__buttons">
++              <v-btn color="primary" variant="flat" prepend-icon="mdi-content-save" @click="createDocker()">{{ $t('create') }}</v-btn>
+             </div>
+-          </v-card-text>
+-        </v-card>
+-      </v-container>
+-    </v-container>
++          </div>
++        </div>
++      </template>
++    </formPage>
+   </v-container>
+ 
+   <!-- WebSocket Operation Dialog -->
+@@ -588,14 +423,12 @@
+ 
+   <!-- File System Navigator Dialog -->
+   <fsNavigatorDialog v-model="fsDialog" :initial-path="'/mnt'" :roots="'/mnt'" select-type="all" :title="$t('select file or directory')" @selected="handleFsSelected" />
+-
+-  <!-- Floating Action Button -->
+-  <v-fab :aria-label="$t('create')" :title="$t('create')" color="primary" @click="createDocker()" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+-    <v-icon color="onPrimary">mdi-content-save</v-icon>
+-  </v-fab>
+ </template>
+ 
+ <script setup>
++import formPage from '@/components/form/formPage.vue';
++import formRow from '@/components/form/formRow.vue';
++import formSection from '@/components/form/formSection.vue';
+ import { onMounted, ref, nextTick, computed } from 'vue';
+ import { useI18n } from 'vue-i18n';
+ import { useRouter } from 'vue-router';

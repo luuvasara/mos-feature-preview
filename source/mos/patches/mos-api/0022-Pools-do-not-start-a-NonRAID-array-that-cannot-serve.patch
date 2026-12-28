@@ -1,0 +1,91 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 12:57:17 +0200
+Subject: [PATCH] Pools: do not start a NonRAID array that cannot serve its
+ missing data disk
+
+With one parity and both a data disk and the parity gone the driver still allows
+the start: it counts the failures of imported slots only, and MOS does not import
+the second parity that does not exist. The start disables both disks in the
+superblock and drops their ids. mount_missing now refuses when more data disks
+are missing or invalid than valid parities are there, says what is missing and
+what to do, and changes nothing.
+---
+ src/services/pools.service.js | 51 +++++++++++++++++++++++++++++++----
+ 1 file changed, 46 insertions(+), 5 deletions(-)
+
+diff --git a/src/services/pools.service.js b/src/services/pools.service.js
+index d265c13..562c210 100755
+--- a/src/services/pools.service.js
++++ b/src/services/pools.service.js
+@@ -13127,6 +13127,17 @@ class PoolsService {
+         }
+ 
+         await this._importUnusedNonRaidSlots(pool, nmdstat);
++
++        if (missingDataDevices.length > 0) {
++          try {
++            await this._assertNonRaidMissingReadable(pool, missingDataDevices, availableParityDevices);
++          } catch (error) {
++            // What was imported stays in a loaded driver and would be in the way of the next try
++            await execPromise('modprobe -r md-nonraid')
++              .catch(err => console.warn(`Failed to unload md-nonraid: ${err.message}`));
++            throw error;
++          }
++        }
+         arrayStartedHere = true;
+ 
+         // Any other state means that starting changes the array
+@@ -13288,17 +13299,47 @@ class PoolsService {
+     const wanted = missingDevices.filter(d => d.mount !== false);
+     if (wanted.length === 0) return { served: [], hidden: [], spare: 0 };
+ 
++    const { nmdstat, state, parity, down } = await this._countNonRaidDownDisks(pool, missingDevices, parityDevices);
++
++    const readable = nmdstat?.mdState === 'STARTED' && down.length <= parity;
++    const served = readable ? wanted.filter(d => state(parseInt(d.slot)) & 6) : [];
++    return { served, hidden: wanted.filter(d => !served.includes(d)), spare: Math.max(parity - down.length, 0) };
++  }
++
++  // Data disks that are not there or not valid, and how many parities can stand in for them
++  async _countNonRaidDownDisks(pool, missingDevices, parityDevices) {
+     const nmdstat = await this._readNmdstat();
+     const state = slot => parseInt(nmdstat?.[`diskState.${slot}`]) || 0;
+-
+     const parity = parityDevices.filter(d => state(parseInt(d.slot) === 1 ? 0 : 29) & 1).length;
+     const down = pool.data_devices.filter(d =>
+       missingDevices.includes(d) || (state(parseInt(d.slot)) & 6 && !(state(parseInt(d.slot)) & 1))
+-    ).length;
++    );
++    return { nmdstat, state, parity, down };
++  }
+ 
+-    const readable = nmdstat?.mdState === 'STARTED' && down <= parity;
+-    const served = readable ? wanted.filter(d => state(parseInt(d.slot)) & 6) : [];
+-    return { served, hidden: wanted.filter(d => !served.includes(d)), spare: Math.max(parity - down, 0) };
++  /**
++   * Before an array is started with data disks missing: the start disables them in the superblock and drops
++   * their ids. The driver counts failures of imported slots only, so in a pool with one parity the second one
++   * does not count and it starts with a data disk and that parity gone. Once back, its recovery meets three
++   * invalid columns, rebuilds nothing and still marks the parity as valid
++   * @private
++   */
++  async _assertNonRaidMissingReadable(pool, missingDevices, parityDevices) {
++    const { state, parity, down } = await this._countNonRaidDownDisks(pool, missingDevices, parityDevices);
++    if (down.length <= parity) return;
++
++    const names = devices => devices.map(d => `disk${d.slot}`).join(', ');
++    const lacking = (pool.parity_devices || [])
++      .filter(d => !parityDevices.some(p => p.slot === d.slot) || !(state(parseInt(d.slot) === 1 ? 0 : 29) & 1))
++      .map(d => `parity${d.slot} is ${parityDevices.some(p => p.slot === d.slot) ? 'not built' : 'missing'}`);
++
++    throw new Error(
++      `Cannot mount NonRAID pool: ${names(missingDevices)} missing and ${lacking.join(', ')}. ` +
++      `Nothing can compute the files of ${names(down)}, and starting the array now would record ` +
++      `${names(missingDevices)} as lost. Nothing was changed. Connect the missing disks again and mount the pool. ` +
++      'If a disk is lost for good: remove the pool, which leaves the files on the other disks, ' +
++      'and make a new pool from them with Format off.'
++    );
+   }
+ 
+   // An array that was already running (e.g. rebuild after a device change) is left running

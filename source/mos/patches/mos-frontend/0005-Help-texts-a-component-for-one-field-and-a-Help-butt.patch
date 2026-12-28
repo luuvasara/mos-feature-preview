@@ -1,0 +1,208 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:20:52 +0200
+Subject: [PATCH] Help texts: a component for one field and a Help button for
+ the whole page
+
+---
+ src/components/helpTip.vue | 114 +++++++++++++++++++++++++++++++++++++
+ src/composables/useHelp.ts |  26 +++++++++
+ src/layouts/AppShell.vue   |   6 ++
+ src/locales/en.json        |   8 ++-
+ 4 files changed, 153 insertions(+), 1 deletion(-)
+ create mode 100644 src/components/helpTip.vue
+ create mode 100644 src/composables/useHelp.ts
+
+diff --git a/src/components/helpTip.vue b/src/components/helpTip.vue
+new file mode 100644
+index 0000000..534d728
+--- /dev/null
++++ b/src/components/helpTip.vue
+@@ -0,0 +1,114 @@
++<!-- The explanation of a setting. Wrap the field:
++       <helpTip :text="..."><v-text-field /></helpTip>
++       <helpTip :text="..." inline><v-switch /></helpTip>   (switch or checkbox: the button follows the label)
++     Without content it is only the button, for a heading.
++     The button opens the text on hover, tap or keyboard focus; Escape and leaving close it.
++     With the Help button of the top bar on, every text is shown under its field instead. -->
++<template>
++  <div :class="$slots.default ? ['help-tip', { 'help-tip--inline': inline }] : 'help-tip--bare'">
++    <div v-if="$slots.default" ref="field" class="help-tip__field">
++      <slot />
++    </div>
++    <v-btn
++      icon
++      variant="text"
++      size="x-small"
++      type="button"
++      class="help-tip__button"
++      :aria-label="$t('helpText.ui.help')"
++      :aria-describedby="id"
++      @click.stop.prevent="open = true"
++      @focus="onFocus"
++      @blur="onBlur"
++      @keydown.esc="onEscape"
++    >
++      <v-icon icon="mdi-information-outline" size="18" />
++      <v-tooltip v-model="open" activator="parent" :disabled="helpAll" :open-on-hover="hovers" :open-on-focus="false" :open-on-click="false" location="top" max-width="320">
++        {{ text }}
++      </v-tooltip>
++    </v-btn>
++    <div :id="id" :class="helpAll ? 'help-tip__text text-medium-emphasis' : 'd-sr-only'">{{ text }}</div>
++  </div>
++</template>
++
++<script setup>
++import { onBeforeUnmount, onMounted, ref, useId } from 'vue';
++import { useHelp } from '@/composables/useHelp';
++
++defineProps({
++  text: { type: String, required: true },
++  inline: { type: Boolean, default: false },
++});
++
++const id = `help-${useId()}`;
++const { helpAll } = useHelp();
++const open = ref(false);
++const field = ref(null);
++const hovers = window.matchMedia('(hover: hover)').matches;
++
++const onFocus = (event) => {
++  if (event.target.matches(':focus-visible')) open.value = true;
++};
++
++// Close only once the focus has moved: closing in the blur itself makes the tooltip
++// hand the focus back to the button, and Tab cannot leave it.
++const onBlur = () => setTimeout(() => (open.value = false));
++
++// Escape closes the text only, not the dialog around it.
++const onEscape = (event) => {
++  if (!open.value) return;
++  open.value = false;
++  event.stopPropagation();
++};
++
++// The input inside the slot is made by Vuetify, which writes its own aria-describedby
++// again now and then, so the id is added again when it is gone.
++let observer = null;
++const describe = () => {
++  field.value.querySelectorAll('input:not([type="hidden"]), textarea').forEach((input) => {
++    const ids = (input.getAttribute('aria-describedby') || '').split(' ').filter(Boolean);
++    if (!ids.includes(id)) input.setAttribute('aria-describedby', [...ids, id].join(' '));
++  });
++};
++
++onMounted(() => {
++  if (!field.value) return;
++  describe();
++  observer = new MutationObserver(describe);
++  observer.observe(field.value, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-describedby'] });
++});
++onBeforeUnmount(() => observer?.disconnect());
++</script>
++
++<style scoped>
++.help-tip {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: flex-start;
++  column-gap: 4px;
++}
++.help-tip--bare {
++  display: contents;
++}
++.help-tip__field {
++  flex: 1 1 0;
++  min-width: 0;
++}
++.help-tip--inline .help-tip__field {
++  flex: 0 1 auto;
++  /* room for the button, so that a long label wraps instead of pushing it down */
++  max-width: calc(100% - 40px);
++}
++.help-tip__button {
++  flex-shrink: 0;
++}
++.help-tip > .help-tip__button {
++  margin-top: 12px;
++}
++.help-tip__text {
++  flex-basis: 100%;
++  font-size: 0.8125rem;
++  line-height: 1.35;
++  margin-bottom: 12px;
++}
++</style>
+diff --git a/src/composables/useHelp.ts b/src/composables/useHelp.ts
+new file mode 100644
+index 0000000..3b4cf5d
+--- /dev/null
++++ b/src/composables/useHelp.ts
+@@ -0,0 +1,26 @@
++import { ref } from 'vue';
++
++// The page-wide Help switch: show every help text under its field. Remembered per browser.
++const KEY = 'mosShowAllHelp';
++
++const stored = () => {
++  try {
++    return localStorage.getItem(KEY) === '1';
++  } catch {
++    return false;
++  }
++};
++
++const helpAll = ref(stored());
++
++export function useHelp() {
++  const setHelpAll = (value: boolean) => {
++    helpAll.value = value;
++    try {
++      localStorage.setItem(KEY, value ? '1' : '0');
++    } catch {
++      // Storage is blocked: the switch still works until the page is loaded again.
++    }
++  };
++  return { helpAll, setHelpAll };
++}
+diff --git a/src/layouts/AppShell.vue b/src/layouts/AppShell.vue
+index 7a7172e..f9ad828 100644
+--- a/src/layouts/AppShell.vue
++++ b/src/layouts/AppShell.vue
+@@ -107,6 +107,9 @@
+         </v-menu>
+       </v-btn>
+     </v-badge>
++    <v-btn icon variant="text" :aria-pressed="helpAll" :aria-label="$t('helpText.ui.show_all')" :title="$t('helpText.ui.show_all')" @click="setHelpAll(!helpAll)">
++      <v-icon>{{ helpAll ? 'mdi-help-circle' : 'mdi-help' }}</v-icon>
++    </v-btn>
+     <v-badge :model-value="notificationsBadge" color="green" dot floating bordered location="bottom end" offset-x="18" offset-y="18">
+       <v-btn icon variant="text" :aria-label="$t('notifications')" to="/notifications">
+         <v-icon>mdi-bell</v-icon>
+@@ -226,6 +229,9 @@ import { useNotifications } from '../composables/useNotifications';
+ import { useServerInfo } from '../composables/useServerInfo';
+ import { useApi } from '../composables/useApi';
+ import { useI18n } from 'vue-i18n';
++import { useHelp } from '@/composables/useHelp';
++
++const { helpAll, setHelpAll } = useHelp();
+ 
+ const { t } = useI18n();
+ const { call } = useApi();
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 07fe22f..f36efee 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -1925,5 +1925,11 @@
+   "mergerfs replace without parity": "This pool has no parity: the files on the old disk are not copied to the new one. They stay on the old disk and are no longer in the pool. To keep them in the pool, add the new disk, move the files over, then remove the old disk.",
+   "nonraid add format": "Everything on the disk is erased and it gets the chosen file system. Off: the file system and the files already on it are kept.",
+   "nonraid add parity valid": "Only for a disk that holds nothing but zeros: it is then not cleared and the parity is not calculated again. If anything else is on it, the parity is wrong and a failed disk cannot be rebuilt.",
+-  "no icon hint": "No icon: the template has none, or MOS could not fetch it. MOS fetches icons itself so that the icon hosts do not see your address."
++  "no icon hint": "No icon: the template has none, or MOS could not fetch it. MOS fetches icons itself so that the icon hosts do not see your address.",
++  "helpText": {
++    "ui": {
++      "help": "Help",
++      "show_all": "Show all help texts"
++    }
++  }
+ }

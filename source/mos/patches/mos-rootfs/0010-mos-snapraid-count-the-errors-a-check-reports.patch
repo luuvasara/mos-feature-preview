@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Sun, 27 Dec 2026 13:24:18 +0200
+Subject: [PATCH] mos-snapraid: count the errors a check reports
+
+The check result was read from summary:error, which SnapRAID 14 does not print. A check that found errors was reported as completed and no result was stored. The soft, io and data error counts are added up.
+---
+ rootfs_files/usr/local/bin/mos-snapraid | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/rootfs_files/usr/local/bin/mos-snapraid b/rootfs_files/usr/local/bin/mos-snapraid
+index b6dd305..0d32228 100644
+--- a/rootfs_files/usr/local/bin/mos-snapraid
++++ b/rootfs_files/usr/local/bin/mos-snapraid
+@@ -112,7 +112,8 @@ done
+       echo "{}" > /boot/config/snapraid/$1.results
+     fi
+     # Get results from current run
+-    ERRORS=$(cat /var/log/snapraid/${1}-${2%% *} | awk -F: '/summary:error:/{print $3}')
++    # SnapRAID counts soft, io and data errors apart, older versions had one line
++    ERRORS=$(cat /var/log/snapraid/${1}-${2%% *} | awk -F: '/summary:error(_soft|_io|_data)?:/{sum+=$3; found=1} END{if (found) print sum}')
+     ERRORS_UNRECOVERABLE=$(cat /var/log/snapraid/${1}-${2%% *} | awk -F: '/summary:error_unrecoverable:/{print $3}')
+     STATUS=$(cat /var/log/snapraid/${1}-${2%% *} | awk -F: '/msg:status:/{print $3}' | sed 's/^ //')
+     DATE=$(date '+%Y-%m-%d %H:%M:%S')

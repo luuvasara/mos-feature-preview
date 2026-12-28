@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 20:57:44 +0200
+Subject: [PATCH] mos-update_check: for an image that is not a release, say it
+ is kept instead of "scheduled"
+
+One notification for each new MOS version, as before, with the security notice if the release has one.
+---
+ rootfs_files/usr/local/bin/mos-update_check | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/rootfs_files/usr/local/bin/mos-update_check b/rootfs_files/usr/local/bin/mos-update_check
+index 668dec2..d3e1dec 100644
+--- a/rootfs_files/usr/local/bin/mos-update_check
++++ b/rootfs_files/usr/local/bin/mos-update_check
+@@ -38,6 +38,17 @@ if [ "$(cat /var/mos/mos_update_check 2>/dev/null)" != "$AVAIL_V" ] ; then
+         MESSAGE="New MOS version: $AVAIL_V found! Please upgrade as soon as possible, since this release includes security updates!"
+       fi
+     fi
++    # An image that is not a MOS release names itself (mos.name): automatic updates keep it, so nothing is
++    # scheduled. notify puts the text into JSON as it is, hence no double quote or backslash in it.
++    NAME=$(jq -r '.mos.name // empty' /etc/mos-release.json 2>/dev/null | tr -d '"\\[:cntrl:]')
++    if [ -n "$NAME" ] ; then
++      BUILD=$(jq -r '.mos.build // empty' /etc/mos-release.json 2>/dev/null | tr -d '"\\[:cntrl:]')
++      MESSAGE="New MOS version: $AVAIL_V is out. This server keeps its build (${NAME}${BUILD:+, $BUILD}): automatic updates do not replace it, because the released MOS lacks the pages and fixes of this image. 'Update system' installs the released MOS by hand."
++      if [[ ! -z "$SECURITY_NOTICE" ]]; then
++        MESSAGE="$MESSAGE This release includes security updates, so do not put it off!"
++      fi
++      AUTO_MESSAGE="$MESSAGE"
++    fi
+     # If automatic updates are enabled, announce the scheduled auto update
+     AUTO_UPDATE_ENABLED=$(jq -r '.update_check.auto_update.enabled' /boot/config/system.json 2>/dev/null)
+     if [ "$AUTO_UPDATE_ENABLED" == "true" ] ; then

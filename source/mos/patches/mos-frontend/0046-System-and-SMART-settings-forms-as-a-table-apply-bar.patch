@@ -1,0 +1,904 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 09:12:08 +0200
+Subject: [PATCH] System and SMART settings: forms as a table, apply bar at the
+ form
+
+The floating save button is replaced by the bar under the form.
+---
+ src/locales/en.json              |  25 ++
+ src/views/mosSettings/smart.vue  | 233 +++++---------
+ src/views/mosSettings/system.vue | 519 +++++++++++++------------------
+ 3 files changed, 313 insertions(+), 464 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index c64d0b2..270ef01 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -2711,7 +2711,31 @@
+     "leave_title": "Leave without applying?",
+     "stay": "Stay on this page",
+     "leave": "Leave and lose them",
++    "ntp_servers": "NTP servers",
++    "preset_kernel": "Kernel in manual updates",
++    "auto_kernel": "Kernel in automatic updates",
++    "intro": {
++      "system": "Name, keyboard and clock of this server, and what survives a restart.",
++      "webui": "How you reach these pages: encryption, ports and on which network connections.",
++      "time": "The clock of the server, set by hand or by time servers (NTP).",
++      "updates": "Looking for new versions, and what an update you start includes.",
++      "auto": "Installing updates on a schedule, without you.",
++      "swap": "A file on a pool that takes over when memory runs full.",
++      "logs": "Logs are kept in memory and are lost at a restart.",
++      "display": "The screen attached to the server.",
++      "sounds": "Beeps from the server's speaker.",
++      "binfmt": "Running programs built for another processor.",
++      "proxy": "For networks that reach the internet only through a proxy. Leave empty otherwise.",
++      "checks": "When drives are checked and how often you are told."
++    },
+     "effect": {
++      "webui": "Restarts the web server: this page may be unreachable for a moment, or move to a new address.",
++      "certificates": "Makes new certificates: browsers ask to trust them again.",
++      "ntp": "Restarts or stops the time service.",
++      "logs": "Resizes the log folder in memory.",
++      "swap": "Sets the swap file up again.",
++      "binfmt_off": "Switching binfmt off takes effect after a restart.",
++      "smart": "The drive monitor (smartd) reads its settings again.",
+       "docker": "Saving stops Docker and starts it again: running containers are interrupted.",
+       "lxc": "Restarts the LXC service: running containers are stopped.",
+       "vm": "Restarts the VM service: running virtual machines are affected.",
+@@ -2721,6 +2745,7 @@
+       "nut": "Restarts the UPS services (NUT): the UPS is not watched for a moment.",
+       "interfaces": "Applying restarts the network. You are asked to confirm within a short time, or the old settings come back."
+     },
++    "checks": "Checks and messages",
+     "add_network": "Add network",
+     "refresh_log": "Read again",
+     "general": "General",
+diff --git a/src/views/mosSettings/smart.vue b/src/views/mosSettings/smart.vue
+index 5bb2ad8..dd4f865 100644
+--- a/src/views/mosSettings/smart.vue
++++ b/src/views/mosSettings/smart.vue
+@@ -1,168 +1,71 @@
+ <template>
+-  <v-container fluid class="d-flex justify-center">
+-    <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+-      <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <v-row>
+-          <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px">
+-            <v-icon @click="$router.back()" class="mr-2" style="vertical-align: middle">mdi-arrow-left</v-icon>
+-          </v-col>
+-          <div class="d-flex align-center ga-3 mb-4" style="height: 40px">
+-            <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+-            <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ $t('s.m.a.r.t.') }}</h2>
++  <formPage :title="$t('s.m.a.r.t.')">
++    <v-skeleton-loader v-if="dockerServiceLoading" type="card" />
++    <template v-else>
++      <formSection :title="$t('temperature limits')" :help="$t('helpText.smart.temperature')" :intro="$t('helpText.smart.new_drives')">
++        <div class="f-groups">
++          <div class="f-group">
++            <h3>{{ $t('hdd') }} <helpTip :text="$t('helpText.smart.hdd')" /></h3>
++            <formRow :label="$t('warning')" :help="$t('helpText.smart.temperature_warning', { value: 45 })" path="smart.defaults.temperatureLimits.hdd.warning" :name="`HDD ${$t('warning').toLowerCase()}`" width="xs" v-slot="{ id }">
++              <v-text-field :id="id" v-model.number="smartConfig.defaults.temperatureLimits.hdd.warning" type="number" suffix="°C" hide-details="auto"></v-text-field>
++            </formRow>
++            <formRow :label="$t('critical')" :help="$t('helpText.smart.temperature_critical', { value: 55 })" path="smart.defaults.temperatureLimits.hdd.critical" :name="`HDD ${$t('critical').toLowerCase()}`" width="xs" v-slot="{ id }">
++              <v-text-field :id="id" v-model.number="smartConfig.defaults.temperatureLimits.hdd.critical" type="number" suffix="°C" hide-details="auto"></v-text-field>
++            </formRow>
+           </div>
+-        </v-row>
+-      </v-container>
+-      <v-container fluid class="pa-0">
+-        <v-skeleton-loader :loading="dockerServiceLoading" type="card" class="w-100">
+-          <v-card fluid style="margin-bottom: 80px" class="pa-0">
+-            <v-card-text>
+-              <div class="d-flex align-center flex-wrap ga-1">
+-                <span class="text-title-medium">{{ $t('temperature limits') }}</span>
+-                <helpTip :text="$t('helpText.smart.temperature')" />
+-              </div>
+-              <div class="text-body-small text-medium-emphasis">{{ $t('helpText.smart.new_drives') }}</div>
+-              <v-row class="pt-4">
+-                <v-col cols="12" md="4">
+-                  <div class="d-flex align-center flex-wrap ga-1">
+-                    <span class="text-caption">{{ $t('hdd') }}</span>
+-                    <helpTip :text="$t('helpText.smart.hdd')" />
+-                  </div>
+-                  <helpTip :text="$t('helpText.smart.temperature_warning', { value: 45 })">
+-                    <v-text-field
+-                      v-model.number="smartConfig.defaults.temperatureLimits.hdd.warning"
+-                      :label="$t('warning')"
+-                      type="number"
+-                      density="compact"
+-                      hide-details="auto"
+-                      class="pt-2"
+-                      suffix="°C"
+-                    ></v-text-field>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.smart.temperature_critical', { value: 55 })">
+-                    <v-text-field
+-                      v-model.number="smartConfig.defaults.temperatureLimits.hdd.critical"
+-                      :label="$t('critical')"
+-                      type="number"
+-                      density="compact"
+-                      hide-details="auto"
+-                      class="mt-2"
+-                      suffix="°C"
+-                    ></v-text-field>
+-                  </helpTip>
+-                </v-col>
+-                <v-col cols="12" md="4">
+-                  <div class="d-flex align-center flex-wrap ga-1">
+-                    <span class="text-caption">{{ $t('ssd') }}</span>
+-                    <helpTip :text="$t('helpText.smart.ssd')" />
+-                  </div>
+-                  <helpTip :text="$t('helpText.smart.temperature_warning', { value: 55 })">
+-                    <v-text-field
+-                      v-model.number="smartConfig.defaults.temperatureLimits.ssd.warning"
+-                      :label="$t('warning')"
+-                      type="number"
+-                      density="compact"
+-                      hide-details="auto"
+-                      class="pt-2"
+-                      suffix="°C"
+-                    ></v-text-field>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.smart.temperature_critical', { value: 70 })">
+-                    <v-text-field
+-                      v-model.number="smartConfig.defaults.temperatureLimits.ssd.critical"
+-                      :label="$t('critical')"
+-                      type="number"
+-                      density="compact"
+-                      hide-details="auto"
+-                      class="mt-2"
+-                      suffix="°C"
+-                    ></v-text-field>
+-                  </helpTip>
+-                </v-col>
+-                <v-col cols="12" md="4">
+-                  <div class="d-flex align-center flex-wrap ga-1">
+-                    <span class="text-caption">{{ $t('nvme') }}</span>
+-                    <helpTip :text="$t('helpText.smart.nvme')" />
+-                  </div>
+-                  <helpTip :text="$t('helpText.smart.temperature_warning', { value: 65 })">
+-                    <v-text-field
+-                      v-model.number="smartConfig.defaults.temperatureLimits.nvme.warning"
+-                      :label="$t('warning')"
+-                      type="number"
+-                      density="compact"
+-                      hide-details="auto"
+-                      class="pt-2"
+-                      suffix="°C"
+-                    ></v-text-field>
+-                  </helpTip>
+-                  <helpTip :text="$t('helpText.smart.temperature_critical', { value: 80 })">
+-                    <v-text-field
+-                      v-model.number="smartConfig.defaults.temperatureLimits.nvme.critical"
+-                      :label="$t('critical')"
+-                      type="number"
+-                      density="compact"
+-                      hide-details="auto"
+-                      class="mt-2"
+-                      suffix="°C"
+-                    ></v-text-field>
+-                  </helpTip>
+-                </v-col>
+-              </v-row>
+-              <v-divider class="my-4"></v-divider>
+-              <div class="d-flex align-center flex-wrap ga-1">
+-                <span class="text-title-medium">{{ $t('default monitored attributes') }}</span>
+-                <helpTip :text="$t('helpText.smart.attributes')" />
+-              </div>
+-              <v-row class="pt-2 ga-2">
+-                <v-col cols="12" sm="6">
+-                  <helpTip :text="$t('helpText.smart.attribute_5')" inline>
+-                    <v-checkbox v-model="smartConfig.defaults.monitoredAttributes" :value="5" label="5 - Reallocated Sectors" density="compact" hide-details></v-checkbox>
+-                  </helpTip>
+-                </v-col>
+-                <v-col cols="12" sm="6">
+-                  <helpTip :text="$t('helpText.smart.attribute_187')" inline>
+-                    <v-checkbox v-model="smartConfig.defaults.monitoredAttributes" :value="187" label="187 - Reported Uncorrectable Errors" density="compact" hide-details></v-checkbox>
+-                  </helpTip>
+-                </v-col>
+-                <v-col cols="12" sm="6">
+-                  <helpTip :text="$t('helpText.smart.attribute_198')" inline>
+-                    <v-checkbox v-model="smartConfig.defaults.monitoredAttributes" :value="198" label="198 - Offline Uncorrectable Sectors" density="compact" hide-details></v-checkbox>
+-                  </helpTip>
+-                </v-col>
+-                <v-col cols="12" sm="6">
+-                  <helpTip :text="$t('helpText.smart.attribute_199')" inline>
+-                    <v-checkbox v-model="smartConfig.defaults.monitoredAttributes" :value="199" label="199 - UDMA CRC Errors" density="compact" hide-details></v-checkbox>
+-                  </helpTip>
+-                </v-col>
+-              </v-row>
+-              <v-divider class="my-4"></v-divider>
+-              <helpTip :text="$t('helpText.smart.boot_check')" inline>
+-                <v-switch v-model="smartConfig.defaults.bootCheck" :label="$t('boot check')" inset density="compact" color="green" hide-details="auto"></v-switch>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.smart.cooldown')">
+-                <v-text-field
+-                  v-model.number="smartConfig.defaults.attributeNotificationCooldown"
+-                  :label="$t('attribute notification cooldown')"
+-                  type="number"
+-                  min="0"
+-                  suffix="s"
+-                  hide-details="auto"
+-                  class="mt-4"
+-                ></v-text-field>
+-              </helpTip>
+-            </v-card-text>
+-          </v-card>
+-        </v-skeleton-loader>
+-      </v-container>
+-    </v-container>
+-  </v-container>
++          <div class="f-group">
++            <h3>{{ $t('ssd') }} <helpTip :text="$t('helpText.smart.ssd')" /></h3>
++            <formRow :label="$t('warning')" :help="$t('helpText.smart.temperature_warning', { value: 55 })" path="smart.defaults.temperatureLimits.ssd.warning" :name="`SSD ${$t('warning').toLowerCase()}`" width="xs" v-slot="{ id }">
++              <v-text-field :id="id" v-model.number="smartConfig.defaults.temperatureLimits.ssd.warning" type="number" suffix="°C" hide-details="auto"></v-text-field>
++            </formRow>
++            <formRow :label="$t('critical')" :help="$t('helpText.smart.temperature_critical', { value: 70 })" path="smart.defaults.temperatureLimits.ssd.critical" :name="`SSD ${$t('critical').toLowerCase()}`" width="xs" v-slot="{ id }">
++              <v-text-field :id="id" v-model.number="smartConfig.defaults.temperatureLimits.ssd.critical" type="number" suffix="°C" hide-details="auto"></v-text-field>
++            </formRow>
++          </div>
++          <div class="f-group">
++            <h3>{{ $t('nvme') }} <helpTip :text="$t('helpText.smart.nvme')" /></h3>
++            <formRow :label="$t('warning')" :help="$t('helpText.smart.temperature_warning', { value: 65 })" path="smart.defaults.temperatureLimits.nvme.warning" :name="`NVMe ${$t('warning').toLowerCase()}`" width="xs" v-slot="{ id }">
++              <v-text-field :id="id" v-model.number="smartConfig.defaults.temperatureLimits.nvme.warning" type="number" suffix="°C" hide-details="auto"></v-text-field>
++            </formRow>
++            <formRow :label="$t('critical')" :help="$t('helpText.smart.temperature_critical', { value: 80 })" path="smart.defaults.temperatureLimits.nvme.critical" :name="`NVMe ${$t('critical').toLowerCase()}`" width="xs" v-slot="{ id }">
++              <v-text-field :id="id" v-model.number="smartConfig.defaults.temperatureLimits.nvme.critical" type="number" suffix="°C" hide-details="auto"></v-text-field>
++            </formRow>
++          </div>
++        </div>
++      </formSection>
++      <formSection :title="$t('default monitored attributes')" :intro="$t('helpText.smart.attributes')">
++        <div class="f-checks">
++          <helpTip :text="$t('helpText.smart.attribute_5')" inline>
++            <v-checkbox v-model="smartConfig.defaults.monitoredAttributes" :value="5" label="5 - Reallocated Sectors" color="primary" density="compact" hide-details></v-checkbox>
++          </helpTip>
++          <helpTip :text="$t('helpText.smart.attribute_187')" inline>
++            <v-checkbox v-model="smartConfig.defaults.monitoredAttributes" :value="187" label="187 - Reported Uncorrectable Errors" color="primary" density="compact" hide-details></v-checkbox>
++          </helpTip>
++          <helpTip :text="$t('helpText.smart.attribute_198')" inline>
++            <v-checkbox v-model="smartConfig.defaults.monitoredAttributes" :value="198" label="198 - Offline Uncorrectable Sectors" color="primary" density="compact" hide-details></v-checkbox>
++          </helpTip>
++          <helpTip :text="$t('helpText.smart.attribute_199')" inline>
++            <v-checkbox v-model="smartConfig.defaults.monitoredAttributes" :value="199" label="199 - UDMA CRC Errors" color="primary" density="compact" hide-details></v-checkbox>
++          </helpTip>
++        </div>
++      </formSection>
++      <formSection :title="$t('form.checks')" :intro="$t('form.intro.checks')">
++        <formRow :label="$t('boot check')" :help="$t('helpText.smart.boot_check')" path="smart.defaults.bootCheck" toggle v-slot="{ id }">
++          <v-switch :id="id" v-model="smartConfig.defaults.bootCheck" color="primary" inset density="compact" hide-details></v-switch>
++        </formRow>
++        <formRow :label="$t('attribute notification cooldown')" :help="$t('helpText.smart.cooldown')" path="smart.defaults.attributeNotificationCooldown" width="xs" v-slot="{ id }">
++          <v-text-field :id="id" v-model.number="smartConfig.defaults.attributeNotificationCooldown" type="number" min="0" suffix="s" hide-details="auto"></v-text-field>
++        </formRow>
++      </formSection>
++    </template>
++    <template #bar>
++      <applyBar :form="form" :effects="form.changes.value.length ? [$t('form.effect.smart')] : []" @apply="setSmartSettings()" />
++    </template>
++  </formPage>
+ 
+   <!-- File System Navigator Dialog -->
+   <fsNavigatorDialog v-model="fsDialog" :initial-path="'/'" select-type="directory" :title="$t('select directory')" @selected="handleFsSelected" />
+ 
+-  <!-- Floating Action Button -->
+-  <v-fab @click="setSmartSettings()" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+-    <v-icon>mdi-content-save</v-icon>
+-  </v-fab>
+ 
+ </template>
+ 
+@@ -173,6 +76,11 @@ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
+ import fsNavigatorDialog from '@/components/fsNavigatorDialog.vue';
+ import helpTip from '@/components/helpTip.vue';
++import formPage from '@/components/form/formPage.vue';
++import formSection from '@/components/form/formSection.vue';
++import formRow from '@/components/form/formRow.vue';
++import applyBar from '@/components/form/applyBar.vue';
++import { useFormState } from '@/composables/useFormState';
+ 
+ const fsDialog = ref(false);
+ const fsDialogCallback = ref(null);
+@@ -201,6 +109,11 @@ const dockerServiceLoading = ref(true);
+ const { overlay } = useOverlay();
+ const { t } = useI18n();
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
++const form = useFormState({
++  get: () => ({ smart: smartConfig.value }),
++  set: (key, value) => (smartConfig.value = value),
++  names: { 'smart.defaults.monitoredAttributes': () => t('default monitored attributes') },
++});
+ 
+ onMounted(() => {
+   getSmartSettings();
+@@ -232,6 +145,7 @@ const getSmartSettings = async () => {
+     }
+ 
+     smartConfig.value = await res.json();
++    form.commit();
+   } catch (e) {
+     const [userMessage, apiErrorMessage] = e.message.split('|$|');
+     showSnackbarError(userMessage, apiErrorMessage);
+@@ -257,6 +171,7 @@ const setSmartSettings = async () => {
+       throw new Error(`${t('smart settings could not be saved')}|$| ${error.error || t('unknown error')}`);
+     }
+ 
++    form.commit();
+     showSnackbarSuccess(t('smart settings saved successfully'));
+   } catch (e) {
+     const [userMessage, apiErrorMessage] = e.message.split('|$|');
+diff --git a/src/views/mosSettings/system.vue b/src/views/mosSettings/system.vue
+index eebe92b..4eeadb2 100644
+--- a/src/views/mosSettings/system.vue
++++ b/src/views/mosSettings/system.vue
+@@ -1,303 +1,189 @@
+ <template>
+-  <v-container fluid class="d-flex justify-center">
+-    <v-container style="width: 100%; max-width: 1920px" class="pa-0">
+-      <v-container fluid class="pt-2 pr-0 pl-0 pb-2">
+-        <v-row>
+-          <v-col cols="auto" class="d-flex align-center justify-center" style="height: 40px">
+-            <v-icon @click="$router.back()" class="mr-2" style="vertical-align: middle">mdi-arrow-left</v-icon>
+-          </v-col>
+-          <div class="d-flex align-center ga-3 mb-4" style="height: 40px">
+-            <div style="width: 4px; height: 32px; border-radius: 2px; background: rgb(var(--v-theme-primary))"></div>
+-            <h2 class="font-weight-medium ma-0" style="font-weight: 600; line-height: 1.1">{{ $t('system') }}</h2>
+-          </div>
+-        </v-row>
+-      </v-container>
+-      <v-container fluid class="pa-0">
+-        <v-card fluid style="margin-bottom: 80px" class="pa-0">
+-          <v-card-text>
+-            <helpTip :text="$t('helpText.system.hostname')">
+-              <v-text-field :label="$t('hostname')" v-model="settingsSystem.hostname"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.keymap')">
+-              <v-select :items="keymaps" :label="$t('keymap')" v-model="settingsSystem.keymap" item-title="keymap" item-value="keymap"></v-select>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.timezone')">
+-              <v-select :items="timezones" :label="$t('timezone')" v-model="settingsSystem.timezone" item-title="timezone" item-value="timezone"></v-select>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.governor')">
+-              <v-select :items="governors" :label="$t('cpu governor')" v-model="settingsSystem.cpufreq.governor" item-title="governor" item-value="governor"></v-select>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.spindown')">
+-              <v-text-field :label="$t('global spindown (min)')" type="number" v-model="settingsSystem.global_spindown"></v-text-field>
+-            </helpTip>
+-            <v-row class="ga-2">
+-              <v-col cols="12" sm="6">
+-                <helpTip :text="$t('helpText.system.persist_history')" inline>
+-                  <v-switch :label="$t('persist history')" color="green" inset v-model="settingsSystem.persist_history" hide-details="auto" density="compact"></v-switch>
+-                </helpTip>
+-              </v-col>
+-              <v-col cols="12" sm="6">
+-                <helpTip :text="$t('helpText.system.persist_notifications')" inline>
+-                  <v-switch :label="$t('persist notifications')" color="green" inset v-model="settingsSystem.persist_notifications" hide-details="auto" density="compact"></v-switch>
+-                </helpTip>
+-              </v-col>
+-            </v-row>
+-            <v-divider class="my-2"></v-divider>
+-            <span class="text-title-medium font-weight-medium">{{ $t('web ui') }}</span>
+-            <helpTip :text="$t('helpText.system.https')" inline>
+-              <v-switch :label="$t('https enabled')" color="green" inset v-model="settingsSystem.webui.https_enabled" density="compact" class="pt-4 pb-4" hide-details="auto"></v-switch>
+-            </helpTip>
+-            <v-row class="ga-2">
+-              <v-col cols="12" sm="auto">
+-                <v-btn color="primary" variant="outlined" @click="openShowCertificatesDialog()" :disabled="!settingsSystem.webui.https_enabled" block>{{ $t('show certificates') }}</v-btn>
+-              </v-col>
+-              <v-col cols="12" sm="auto">
+-                <v-btn color="primary" variant="outlined" @click="recreateCertificatesDialog.value = true" :disabled="!settingsSystem.webui.https_enabled" block>
+-                  {{ $t('recreate certificates') }}
+-                </v-btn>
+-              </v-col>
+-              <v-col cols="12" sm="auto">
+-                <v-btn color="primary" variant="outlined" @click="downloadCertificate()" :disabled="!settingsSystem.webui.https_enabled" block>{{ $t('download root certificate') }}</v-btn>
+-              </v-col>
+-            </v-row>
+-            <helpTip :text="$t('helpText.system.http_port')">
+-              <v-text-field class="mt-6" :label="$t('http port')" type="number" v-model.number="settingsSystem.webui.ports.http"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.https_port')">
+-              <v-text-field :label="$t('https port')" type="number" v-model.number="settingsSystem.webui.ports.https"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.searchname')">
+-              <v-text-field :label="$t('local dns searchname')" v-model="settingsSystem.webui.local_dns_searchname" class="mb-4" hide-details="auto"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.listen')">
+-              <v-select :items="listenInterfaces" :label="$t('network interfaces')" v-model="settingsSystem.webui.listen_interfaces" multiple chips></v-select>
+-            </helpTip>
+-            <v-divider class="my-2"></v-divider>
+-            <span class="text-title-medium font-weight-medium">{{ $t('logs') }}</span>
+-            <helpTip :text="$t('helpText.system.logsize')">
+-              <v-text-field :label="$t('max log directory size')" type="number" v-model="settingsSystem.logsize" class="mb-4 mt-4" suffix="MB"></v-text-field>
+-            </helpTip>
+-            <v-divider class="my-2"></v-divider>
+-            <span class="text-title-medium font-weight-medium">{{ $t('update settings') }}</span>
+-            <div class="d-flex flex-column flex-sm-row align-sm-center ga-2 ga-sm-6 mt-4">
+-              <div style="min-width: 280px">
+-                <helpTip :text="$t('helpText.system.update_check')" inline>
+-                  <v-switch :label="$t('update checks')" color="green" inset v-model="settingsSystem.update_check.enabled" density="compact" hide-details></v-switch>
+-                </helpTip>
+-              </div>
+-              <helpTip class="flex-grow-1" :text="$t('helpText.system.update_schedule')">
+-                <v-text-field
+-                  :label="$t('update check schedule (cron)')"
+-                  v-model="settingsSystem.update_check.update_check_schedule"
+-                  :disabled="!settingsSystem.update_check.enabled"
+-                  append-inner-icon="mdi-calendar-clock"
+-                  hide-details
+-                  density="compact"
+-                  class="update-cron-field"
+-                  @click:append-inner="openCronDialog(settingsSystem.update_check.update_check_schedule, (schedule) => (settingsSystem.update_check.update_check_schedule = schedule))"
+-                ></v-text-field>
+-              </helpTip>
+-            </div>
+-            <div class="mt-4">
+-              <helpTip :text="$t('helpText.system.update_webui')" inline>
+-                <v-switch :disabled="!settingsSystem.update_check.enabled" :label="$t('webui notification')" color="green" inset v-model="settingsSystem.update_check.webui_notification" density="compact" hide-details></v-switch>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.system.preset_kernel')" inline>
+-                <v-switch :disabled="!settingsSystem.update_check.enabled" :label="$t('update kernel')" color="green" inset v-model="settingsSystem.update.update_kernel" density="compact" hide-details></v-switch>
+-              </helpTip>
+-              <helpTip :text="$t('helpText.system.preset_plugins')" inline>
+-                <v-switch :disabled="!settingsSystem.update_check.enabled" :label="$t('update plugins')" color="green" inset v-model="settingsSystem.update.update_plugins" density="compact" hide-details></v-switch>
+-              </helpTip>
+-            </div>
+-            <span id="auto-update" tabindex="-1" class="text-title-small font-weight-medium mt-4 d-block">{{ $t('auto update') }}</span>
+-            <div class="d-flex flex-column flex-sm-row align-sm-center ga-2 ga-sm-6 mt-4">
+-              <div style="min-width: 280px">
+-                <helpTip :text="$t('helpText.system.auto_update')" inline>
+-                  <v-switch :disabled="!settingsSystem.update_check.enabled" :label="$t('auto update')" color="green" inset v-model="settingsSystem.update_check.auto_update.enabled" density="compact" hide-details></v-switch>
+-                </helpTip>
+-              </div>
+-              <helpTip class="flex-grow-1" :text="$t('helpText.system.auto_schedule')">
+-                <v-text-field
+-                  :label="$t('auto update schedule')"
+-                  v-model="settingsSystem.update_check.auto_update.auto_update_schedule"
+-                  :disabled="!settingsSystem.update_check.enabled || !settingsSystem.update_check.auto_update.enabled"
+-                  append-inner-icon="mdi-calendar-clock"
+-                  hide-details
+-                  density="compact"
+-                  class="update-cron-field"
+-                  @click:append-inner="openCronDialog(settingsSystem.update_check.auto_update.auto_update_schedule, (schedule) => (settingsSystem.update_check.auto_update.auto_update_schedule = schedule))"
+-                ></v-text-field>
+-              </helpTip>
+-            </div>
+-            <div class="mt-4">
+-              <helpTip :text="$t('helpText.system.auto_kernel')" inline>
+-                <v-switch :disabled="!settingsSystem.update_check.enabled || !settingsSystem.update_check.auto_update.enabled" :label="$t('update kernel')" color="green" inset v-model="settingsSystem.update_check.auto_update.update_kernel" density="compact" hide-details></v-switch>
+-              </helpTip>
+-            </div>
+-            <v-divider class="my-2"></v-divider>
+-            <span class="text-title-medium font-weight-medium">{{ $t('display settings') }}</span>
+-            <helpTip :text="$t('helpText.system.powersave')" inline>
+-              <v-switch :label="$t('powersave')" color="green" inset v-model="settingsSystem.display.powersave" :true-value="'on'" :false-value="'off'" class="pt-4" density="compact" />
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.powerdown')">
+-              <v-text-field :label="$t('powerdown (min)')" type="number" v-model="settingsSystem.display.powerdown"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.blank')">
+-              <v-text-field :label="$t('timeout (min)')" type="number" v-model="settingsSystem.display.timeout" class="mb-4"></v-text-field>
+-            </helpTip>
+-            <v-divider class="my-2"></v-divider>
+-            <span class="text-title-medium font-weight-medium">{{ $t('system sounds') }}</span>
+-            <helpTip :text="$t('helpText.system.sound_reboot')" inline>
+-              <v-switch class="pt-2" :label="$t('sound on reboot')" color="green" inset v-model="settingsSystem.notification_sound.reboot" hide-details="auto" density="compact"></v-switch>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.sound_shutdown')" inline>
+-              <v-switch :label="$t('sound on shutdown')" color="green" inset v-model="settingsSystem.notification_sound.shutdown" density="compact" hide-details="auto"></v-switch>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.sound_startup')" inline>
+-              <v-switch :label="$t('sound on startup')" color="green" inset v-model="settingsSystem.notification_sound.startup" density="compact"></v-switch>
+-            </helpTip>
+-            <v-divider class="my-2"></v-divider>
+-            <span class="text-title-medium font-weight-medium">{{ $t('swapfile') }}</span>
+-            <helpTip :text="$t('helpText.system.swap')" inline>
+-              <v-switch class="pt-2" :label="$t('enable swapfile')" color="green" inset v-model="settingsSystem.swapfile.enabled" density="compact"></v-switch>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.swap_path')">
+-              <v-text-field
+-                :label="$t('swapfile path')"
+-                v-model="settingsSystem.swapfile.path"
+-                :disabled="!settingsSystem.swapfile.enabled"
+-                append-inner-icon="mdi-folder"
+-                @click:append-inner="
+-                  openFsDialog((item) => {
+-                    settingsSystem.swapfile.path = item.path;
+-                  })
+-                "
+-              ></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.swap_size')">
+-              <v-text-field :label="$t('swapfile size')" v-model="settingsSystem.swapfile.size" :disabled="!settingsSystem.swapfile.enabled"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.swap_priority')">
+-              <v-text-field :label="$t('swapfile priority')" type="number" v-model="settingsSystem.swapfile.priority" :disabled="!settingsSystem.swapfile.enabled" hide-details="auto"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.zswap')" inline>
+-              <v-switch
+-                class="pt-2"
+-                :label="$t('zswap enabled')"
+-                color="green"
+-                inset
+-                v-model="settingsSystem.swapfile.config.zswap"
+-                :disabled="!settingsSystem.swapfile.enabled"
+-                hide-details="auto"
+-                density="compact"
+-              ></v-switch>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.shrinker')" inline>
+-              <v-switch
+-                class="pb-2"
+-                :label="$t('shrinker enabled')"
+-                color="green"
+-                inset
+-                v-model="settingsSystem.swapfile.config.shrinker"
+-                :disabled="!settingsSystem.swapfile.enabled"
+-                density="compact"
+-              ></v-switch>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.max_pool')">
+-              <v-text-field :label="$t('zswap max pool percent')" type="number" v-model="settingsSystem.swapfile.config.max_pool_percent" :disabled="!settingsSystem.swapfile.enabled"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.compressor')">
+-              <v-select
+-                :items="zswapAlgorithms"
+-                :label="$t('zswap compressor')"
+-                v-model="settingsSystem.swapfile.config.compressor"
+-                :disabled="!settingsSystem.swapfile.enabled"
+-                density="comfortable"
+-                outlined
+-              ></v-select>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.accept_threshold')">
+-              <v-text-field
+-                :label="$t('zswap accept threshold percent')"
+-                type="number"
+-                v-model="settingsSystem.swapfile.config.accept_threshold_percent"
+-                :disabled="!settingsSystem.swapfile.enabled"
+-              ></v-text-field>
+-            </helpTip>
+-            <v-divider class="my-4"></v-divider>
+-            <span class="text-title-medium font-weight-medium">{{ $t('binfmt') }}</span>
+-            <helpTip :text="$t('helpText.system.binfmt')" inline>
+-              <v-switch :label="$t('enable binfmt')" color="green" inset v-model="settingsSystem.binfmt.enabled" hide-details="auto" class="mb-2 mt-2" density="compact"></v-switch>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.architectures')">
+-              <v-select multiple chips :items="architectures" :label="$t('binfmt architectures')" v-model="settingsSystem.binfmt.architectures" :disabled="!settingsSystem.binfmt.enabled"></v-select>
+-            </helpTip>
+-            <v-divider class="my-4"></v-divider>
+-            <span class="text-title-medium font-weight-medium">{{ $t('date & time') }}</span>
+-            <helpTip :text="$t('helpText.system.current_time')">
+-              <v-text-field class="mt-4" :label="$t('currently')" :model-value="`${currentTimeDate.date} ${currentTimeDate.time}`" readonly></v-text-field>
+-            </helpTip>
+-            <helpTip v-if="!settingsSystem.ntp.enabled" :text="$t('helpText.system.set_date')">
+-              <v-text-field
+-                :label="$t('set date or leave empty to keep current')"
+-                v-model="timedate.date"
+-                placeholder="YYYY-MM-DD"
+-                hint="Format: YYYY-MM-DD"
+-              ></v-text-field>
+-            </helpTip>
+-            <helpTip v-if="!settingsSystem.ntp.enabled" :text="$t('helpText.system.set_time')">
+-              <v-text-field
+-                :label="$t('set time or leave empty to keep current')"
+-                v-model="timedate.time"
+-                placeholder="HH:mm:ss"
+-                hint="Format: HH:mm:ss"
+-              ></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.ntp')" inline>
+-              <v-switch :label="$t('ntp enabled')" color="green" inset v-model="settingsSystem.ntp.enabled" density="compact"></v-switch>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.ntp_mode')">
+-              <v-text-field :label="$t('ntp mode')" v-model="settingsSystem.ntp.mode" :disabled="!settingsSystem.ntp.enabled"></v-text-field>
+-            </helpTip>
+-            <v-row>
+-              <v-col cols="12" v-for="(server, i) in settingsSystem.ntp.servers" :key="`ntp-${i}`">
+-                <helpTip :text="$t('helpText.system.ntp_server')">
+-                  <v-text-field
+-                    :label="$t('ntp server number', { number: i + 1 })"
+-                    v-model="settingsSystem.ntp.servers[i]"
+-                    :disabled="!settingsSystem.ntp.enabled"
+-                    hide-details
+-                  >
+-                    <template #append-inner>
+-                      <v-btn icon="mdi-delete" variant="text" size="small" density="comfortable" :aria-label="$t('remove this server')" :title="$t('remove this server')" :disabled="!settingsSystem.ntp.enabled" @click="settingsSystem.ntp.servers.splice(i, 1)"></v-btn>
+-                    </template>
+-                  </v-text-field>
+-                </helpTip>
+-              </v-col>
+-              <v-col cols="12" class="py-0 mb-2">
+-                <div class="my-2">
+-                  <v-btn color="green" size="small" variant="tonal" prepend-icon="mdi-plus" @click="settingsSystem.ntp.servers.push('')" :disabled="!settingsSystem.ntp.enabled">{{ $t('add ntp server') }}</v-btn>
+-                </div>
+-              </v-col>
+-            </v-row>
+-            <span class="text-title-medium font-weight-medium">{{ $t('proxy') }}</span>
+-            <helpTip :text="$t('helpText.system.http_proxy')">
+-              <v-text-field :label="$t('http proxy')" v-model="proxies.http_proxy" :placeholder="proxies.http_proxy" class="mt-4"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.https_proxy')">
+-              <v-text-field :label="$t('https proxy')" v-model="proxies.https_proxy" :placeholder="proxies.https_proxy"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.ftp_proxy')">
+-              <v-text-field :label="$t('ftp proxy')" v-model="proxies.ftp_proxy" :placeholder="proxies.ftp_proxy"></v-text-field>
+-            </helpTip>
+-            <helpTip :text="$t('helpText.system.no_proxy')">
+-              <v-text-field :label="$t('no proxy')" v-model="proxies.no_proxy" :placeholder="proxies.no_proxy"></v-text-field>
+-            </helpTip>
+-          </v-card-text>
+-        </v-card>
+-      </v-container>
+-    </v-container>
+-  </v-container>
++  <formPage :title="$t('system')">
++    <formSection :title="$t('system')" :intro="$t('form.intro.system')">
++    <formRow :label="$t('hostname')" :help="$t('helpText.system.hostname')" path="system.hostname" width="m" v-slot="{ id }">
++      <v-text-field :id="id" v-model="settingsSystem.hostname" hide-details="auto"></v-text-field>
++    </formRow>
++    <formRow :label="$t('keymap')" :help="$t('helpText.system.keymap')" path="system.keymap" width="s" v-slot="{ id }">
++      <v-select :id="id" v-model="settingsSystem.keymap" hide-details="auto" :items="keymaps" item-title="keymap" item-value="keymap"></v-select>
++    </formRow>
++    <formRow :label="$t('timezone')" :help="$t('helpText.system.timezone')" path="system.timezone" width="m" v-slot="{ id }">
++      <v-select :id="id" v-model="settingsSystem.timezone" hide-details="auto" :items="timezones" item-title="timezone" item-value="timezone"></v-select>
++    </formRow>
++    <formRow :label="$t('cpu governor')" :help="$t('helpText.system.governor')" path="system.cpufreq.governor" width="s" v-slot="{ id }">
++      <v-select :id="id" v-model="settingsSystem.cpufreq.governor" hide-details="auto" :items="governors" item-title="governor" item-value="governor"></v-select>
++    </formRow>
++    <formRow :label="$t('global spindown (min)')" :help="$t('helpText.system.spindown')" path="system.global_spindown" width="xs" v-slot="{ id }">
++      <v-text-field :id="id" v-model="settingsSystem.global_spindown" hide-details="auto" type="number"></v-text-field>
++    </formRow>
++    <formRow :label="$t('persist history')" :help="$t('helpText.system.persist_history')" path="system.persist_history" width="m" toggle v-slot="{ id }">
++      <v-switch :id="id" v-model="settingsSystem.persist_history" color="primary" inset density="compact" hide-details></v-switch>
++    </formRow>
++    <formRow :label="$t('persist notifications')" :help="$t('helpText.system.persist_notifications')" path="system.persist_notifications" width="m" toggle v-slot="{ id }">
++      <v-switch :id="id" v-model="settingsSystem.persist_notifications" color="primary" inset density="compact" hide-details></v-switch>
++    </formRow>
++    </formSection>
++    <formSection :title="$t('web ui')" :intro="$t('form.intro.webui')">
++    <formRow :label="$t('https enabled')" :help="$t('helpText.system.https')" path="system.webui.https_enabled" width="m" toggle v-slot="{ id }">
++      <v-switch :id="id" v-model="settingsSystem.webui.https_enabled" color="primary" inset density="compact" hide-details></v-switch>
++    </formRow>
++    <div class="f-buttons">
++      <v-btn color="primary" variant="outlined" size="small" :disabled="!settingsSystem.webui.https_enabled" @click="openShowCertificatesDialog()">{{ $t('show certificates') }}</v-btn>
++      <v-btn color="primary" variant="outlined" size="small" :disabled="!settingsSystem.webui.https_enabled" @click="recreateCertificatesDialog.value = true">{{ $t('recreate certificates') }}</v-btn>
++      <v-btn color="primary" variant="outlined" size="small" :disabled="!settingsSystem.webui.https_enabled" @click="downloadCertificate()">{{ $t('download root certificate') }}</v-btn>
++    </div>
++    <formRow :label="$t('http port')" :help="$t('helpText.system.http_port')" path="system.webui.ports.http" width="xs" v-slot="{ id }">
++      <v-text-field :id="id" v-model.number="settingsSystem.webui.ports.http" hide-details="auto" type="number"></v-text-field>
++    </formRow>
++    <formRow :label="$t('https port')" :help="$t('helpText.system.https_port')" path="system.webui.ports.https" width="xs" v-slot="{ id }">
++      <v-text-field :id="id" v-model.number="settingsSystem.webui.ports.https" hide-details="auto" type="number"></v-text-field>
++    </formRow>
++    <formRow :label="$t('local dns searchname')" :help="$t('helpText.system.searchname')" path="system.webui.local_dns_searchname" width="s" v-slot="{ id }">
++      <v-text-field :id="id" v-model="settingsSystem.webui.local_dns_searchname" hide-details="auto"></v-text-field>
++    </formRow>
++    <formRow :label="$t('network interfaces')" :help="$t('helpText.system.listen')" path="system.webui.listen_interfaces" width="m" v-slot="{ id }">
++      <v-select :id="id" v-model="settingsSystem.webui.listen_interfaces" hide-details="auto" :items="listenInterfaces" multiple chips></v-select>
++    </formRow>
++    </formSection>
++    <formSection :title="$t('date & time')" :intro="$t('form.intro.time')">
++    <formRow :label="$t('currently')" :help="$t('helpText.system.current_time')" path="" width="s" v-slot="{ id }">
++      <v-text-field :id="id" :model-value="`${currentTimeDate.date} ${currentTimeDate.time}`" readonly hide-details></v-text-field>
++    </formRow>
++    <formRow :label="$t('ntp enabled')" :help="$t('helpText.system.ntp')" path="system.ntp.enabled" width="m" toggle v-slot="{ id }">
++      <v-switch :id="id" v-model="settingsSystem.ntp.enabled" color="primary" inset density="compact" hide-details></v-switch>
++    </formRow>
++    <template v-if="!settingsSystem.ntp.enabled">
++    <formRow :label="$t('set date or leave empty to keep current')" :help="$t('helpText.system.set_date')" path="timedate.date" width="s" v-slot="{ id }">
++      <v-text-field :id="id" v-model="timedate.date" placeholder="YYYY-MM-DD" hide-details="auto"></v-text-field>
++    </formRow>
++    <formRow :label="$t('set time or leave empty to keep current')" :help="$t('helpText.system.set_time')" path="timedate.time" width="s" v-slot="{ id }">
++      <v-text-field :id="id" v-model="timedate.time" placeholder="HH:mm:ss" hide-details="auto"></v-text-field>
++    </formRow>
++    </template>
++    <formRow :label="$t('ntp mode')" :help="$t('helpText.system.ntp_mode')" path="system.ntp.mode" width="s" v-slot="{ id }">
++      <v-text-field :id="id" v-model="settingsSystem.ntp.mode" hide-details="auto" :disabled="!settingsSystem.ntp.enabled"></v-text-field>
++    </formRow>
++    <formRow v-for="(server, i) in settingsSystem.ntp.servers" :key="`ntp-${i}`" :label="$t('ntp server number', { number: i + 1 })" :help="$t('helpText.system.ntp_server')" path="system.ntp.servers" :name="$t('form.ntp_servers')" width="m" v-slot="{ id }">
++      <v-text-field :id="id" v-model="settingsSystem.ntp.servers[i]" :disabled="!settingsSystem.ntp.enabled" hide-details>
++        <template #append-inner>
++          <v-btn icon="mdi-delete" variant="text" size="small" density="comfortable" :aria-label="$t('remove this server')" :title="$t('remove this server')" :disabled="!settingsSystem.ntp.enabled" @click="settingsSystem.ntp.servers.splice(i, 1)"></v-btn>
++        </template>
++      </v-text-field>
++    </formRow>
++    <div class="f-buttons">
++      <v-btn color="primary" size="small" variant="tonal" prepend-icon="mdi-plus" :disabled="!settingsSystem.ntp.enabled" @click="settingsSystem.ntp.servers.push('')">{{ $t('add ntp server') }}</v-btn>
++    </div>
++    </formSection>
++    <formSection :title="$t('update settings')" :intro="$t('form.intro.updates')">
++    <formRow :label="$t('update checks')" :help="$t('helpText.system.update_check')" path="system.update_check.enabled" width="m" toggle v-slot="{ id }">
++      <v-switch :id="id" v-model="settingsSystem.update_check.enabled" color="primary" inset density="compact" hide-details></v-switch>
++    </formRow>
++    <formRow :label="$t('update check schedule (cron)')" :help="$t('helpText.system.update_schedule')" path="system.update_check.update_check_schedule" width="s" v-slot="{ id }">
++      <v-text-field :id="id" v-model="settingsSystem.update_check.update_check_schedule" hide-details="auto" :disabled="!settingsSystem.update_check.enabled" append-inner-icon="mdi-calendar-clock" @click:append-inner="openCronDialog(settingsSystem.update_check.update_check_schedule, (schedule) => (settingsSystem.update_check.update_check_schedule = schedule))"></v-text-field>
++    </formRow>
++    <formRow :label="$t('webui notification')" :help="$t('helpText.system.update_webui')" path="system.update_check.webui_notification" width="m" toggle v-slot="{ id }">
++      <v-switch :id="id" v-model="settingsSystem.update_check.webui_notification" color="primary" inset density="compact" hide-details :disabled="!settingsSystem.update_check.enabled"></v-switch>
++    </formRow>
++    <formRow :label="$t('update kernel')" :help="$t('helpText.system.preset_kernel')" path="system.update.update_kernel" width="m" toggle :name="$t('form.preset_kernel')" v-slot="{ id }">
++      <v-switch :id="id" v-model="settingsSystem.update.update_kernel" color="primary" inset density="compact" hide-details :disabled="!settingsSystem.update_check.enabled"></v-switch>
++    </formRow>
++    <formRow :label="$t('update plugins')" :help="$t('helpText.system.preset_plugins')" path="system.update.update_plugins" width="m" toggle v-slot="{ id }">
++      <v-switch :id="id" v-model="settingsSystem.update.update_plugins" color="primary" inset density="compact" hide-details :disabled="!settingsSystem.update_check.enabled"></v-switch>
++    </formRow>
++    </formSection>
++    <formSection :title="$t('auto update')" :intro="$t('form.intro.auto')" anchor="auto-update">
++    <formRow :label="$t('auto update')" :help="$t('helpText.system.auto_update')" path="system.update_check.auto_update.enabled" width="m" toggle v-slot="{ id }">
++      <v-switch :id="id" v-model="settingsSystem.update_check.auto_update.enabled" color="primary" inset density="compact" hide-details :disabled="!settingsSystem.update_check.enabled"></v-switch>
++    </formRow>
++    <formRow :label="$t('auto update schedule')" :help="$t('helpText.system.auto_schedule')" path="system.update_check.auto_update.auto_update_schedule" width="s" v-slot="{ id }">
++      <v-text-field :id="id" v-model="settingsSystem.update_check.auto_update.auto_update_schedule" hide-details="auto" :disabled="!settingsSystem.update_check.enabled || !settingsSystem.update_check.auto_update.enabled" append-inner-icon="mdi-calendar-clock" @click:append-inner="openCronDialog(settingsSystem.update_check.auto_update.auto_update_schedule, (schedule) => (settingsSystem.update_check.auto_update.auto_update_schedule = schedule))"></v-text-field>
++    </formRow>
++    <formRow :label="$t('update kernel')" :help="$t('helpText.system.auto_kernel')" path="system.update_check.auto_update.update_kernel" width="m" toggle :name="$t('form.auto_kernel')" v-slot="{ id }">
++      <v-switch :id="id" v-model="settingsSystem.update_check.auto_update.update_kernel" color="primary" inset density="compact" hide-details :disabled="!settingsSystem.update_check.enabled || !settingsSystem.update_check.auto_update.enabled"></v-switch>
++    </formRow>
++    </formSection>
++    <formSection :title="$t('swapfile')" :intro="$t('form.intro.swap')">
++    <formRow :label="$t('enable swapfile')" :help="$t('helpText.system.swap')" path="system.swapfile.enabled" width="m" toggle v-slot="{ id }">
++      <v-switch :id="id" v-model="settingsSystem.swapfile.enabled" color="primary" inset density="compact" hide-details></v-switch>
++    </formRow>
++    <formRow :label="$t('swapfile path')" :help="$t('helpText.system.swap_path')" path="system.swapfile.path" width="m" v-slot="{ id }">
++      <v-text-field :id="id" v-model="settingsSystem.swapfile.path" hide-details="auto" :disabled="!settingsSystem.swapfile.enabled" append-inner-icon="mdi-folder" @click:append-inner="openFsDialog((item) => { settingsSystem.swapfile.path = item.path })"></v-text-field>
++    </formRow>
++    <formRow :label="$t('swapfile size')" :help="$t('helpText.system.swap_size')" path="system.swapfile.size" width="xs" v-slot="{ id }">
++      <v-text-field :id="id" v-model="settingsSystem.swapfile.size" hide-details="auto" :disabled="!settingsSystem.swapfile.enabled"></v-text-field>
++    </formRow>
++    <formRow :label="$t('swapfile priority')" :help="$t('helpText.system.swap_priority')" path="system.swapfile.priority" width="xs" v-slot="{ id }">
++      <v-text-field :id="id" v-model="settingsSystem.swapfile.priority" hide-details="auto" :disabled="!settingsSystem.swapfile.enabled" type="number"></v-text-field>
++    </formRow>
++    <formRow :label="$t('zswap enabled')" :help="$t('helpText.system.zswap')" path="system.swapfile.config.zswap" width="m" toggle v-slot="{ id }">
++      <v-switch :id="id" v-model="settingsSystem.swapfile.config.zswap" color="primary" inset density="compact" hide-details :disabled="!settingsSystem.swapfile.enabled"></v-switch>
++    </formRow>
++    <formRow :label="$t('shrinker enabled')" :help="$t('helpText.system.shrinker')" path="system.swapfile.config.shrinker" width="m" toggle v-slot="{ id }">
++      <v-switch :id="id" v-model="settingsSystem.swapfile.config.shrinker" color="primary" inset density="compact" hide-details :disabled="!settingsSystem.swapfile.enabled"></v-switch>
++    </formRow>
++    <formRow :label="$t('zswap max pool percent')" :help="$t('helpText.system.max_pool')" path="system.swapfile.config.max_pool_percent" width="xs" v-slot="{ id }">
++      <v-text-field :id="id" v-model="settingsSystem.swapfile.config.max_pool_percent" hide-details="auto" :disabled="!settingsSystem.swapfile.enabled" type="number" suffix="%"></v-text-field>
++    </formRow>
++    <formRow :label="$t('zswap compressor')" :help="$t('helpText.system.compressor')" path="system.swapfile.config.compressor" width="s" v-slot="{ id }">
++      <v-select :id="id" v-model="settingsSystem.swapfile.config.compressor" hide-details="auto" :items="zswapAlgorithms" :disabled="!settingsSystem.swapfile.enabled"></v-select>
++    </formRow>
++    <formRow :label="$t('zswap accept threshold percent')" :help="$t('helpText.system.accept_threshold')" path="system.swapfile.config.accept_threshold_percent" width="xs" v-slot="{ id }">
++      <v-text-field :id="id" v-model="settingsSystem.swapfile.config.accept_threshold_percent" hide-details="auto" :disabled="!settingsSystem.swapfile.enabled" type="number" suffix="%"></v-text-field>
++    </formRow>
++    </formSection>
++    <formSection :title="$t('logs')" :intro="$t('form.intro.logs')">
++    <formRow :label="$t('max log directory size')" :help="$t('helpText.system.logsize')" path="system.logsize" width="xs" v-slot="{ id }">
++      <v-text-field :id="id" v-model="settingsSystem.logsize" hide-details="auto" type="number" suffix="MB"></v-text-field>
++    </formRow>
++    </formSection>
++    <formSection :title="$t('display settings')" :intro="$t('form.intro.display')">
++    <formRow :label="$t('powersave')" :help="$t('helpText.system.powersave')" path="system.display.powersave" width="m" toggle v-slot="{ id }">
++      <v-switch :id="id" v-model="settingsSystem.display.powersave" true-value="on" false-value="off" color="primary" inset density="compact" hide-details></v-switch>
++    </formRow>
++    <formRow :label="$t('powerdown (min)')" :help="$t('helpText.system.powerdown')" path="system.display.powerdown" width="xs" v-slot="{ id }">
++      <v-text-field :id="id" v-model="settingsSystem.display.powerdown" hide-details="auto" type="number"></v-text-field>
++    </formRow>
++    <formRow :label="$t('timeout (min)')" :help="$t('helpText.system.blank')" path="system.display.timeout" width="xs" v-slot="{ id }">
++      <v-text-field :id="id" v-model="settingsSystem.display.timeout" hide-details="auto" type="number"></v-text-field>
++    </formRow>
++    </formSection>
++    <formSection :title="$t('system sounds')" :intro="$t('form.intro.sounds')">
++    <formRow :label="$t('sound on reboot')" :help="$t('helpText.system.sound_reboot')" path="system.notification_sound.reboot" width="m" toggle v-slot="{ id }">
++      <v-switch :id="id" v-model="settingsSystem.notification_sound.reboot" color="primary" inset density="compact" hide-details></v-switch>
++    </formRow>
++    <formRow :label="$t('sound on shutdown')" :help="$t('helpText.system.sound_shutdown')" path="system.notification_sound.shutdown" width="m" toggle v-slot="{ id }">
++      <v-switch :id="id" v-model="settingsSystem.notification_sound.shutdown" color="primary" inset density="compact" hide-details></v-switch>
++    </formRow>
++    <formRow :label="$t('sound on startup')" :help="$t('helpText.system.sound_startup')" path="system.notification_sound.startup" width="m" toggle v-slot="{ id }">
++      <v-switch :id="id" v-model="settingsSystem.notification_sound.startup" color="primary" inset density="compact" hide-details></v-switch>
++    </formRow>
++    </formSection>
++    <formSection :title="$t('binfmt')" :intro="$t('form.intro.binfmt')">
++    <formRow :label="$t('enable binfmt')" :help="$t('helpText.system.binfmt')" path="system.binfmt.enabled" width="m" toggle v-slot="{ id }">
++      <v-switch :id="id" v-model="settingsSystem.binfmt.enabled" color="primary" inset density="compact" hide-details></v-switch>
++    </formRow>
++    <formRow :label="$t('binfmt architectures')" :help="$t('helpText.system.architectures')" path="system.binfmt.architectures" width="m" v-slot="{ id }">
++      <v-select :id="id" v-model="settingsSystem.binfmt.architectures" hide-details="auto" :items="architectures" multiple chips :disabled="!settingsSystem.binfmt.enabled"></v-select>
++    </formRow>
++    </formSection>
++    <formSection :title="$t('proxy')" :intro="$t('form.intro.proxy')">
++    <formRow :label="$t('http proxy')" :help="$t('helpText.system.http_proxy')" path="proxies.http_proxy" width="m" v-slot="{ id }">
++      <v-text-field :id="id" v-model="proxies.http_proxy" hide-details="auto" placeholder="http://proxy.example:3128"></v-text-field>
++    </formRow>
++    <formRow :label="$t('https proxy')" :help="$t('helpText.system.https_proxy')" path="proxies.https_proxy" width="m" v-slot="{ id }">
++      <v-text-field :id="id" v-model="proxies.https_proxy" hide-details="auto" placeholder="http://proxy.example:3128"></v-text-field>
++    </formRow>
++    <formRow :label="$t('ftp proxy')" :help="$t('helpText.system.ftp_proxy')" path="proxies.ftp_proxy" width="m" v-slot="{ id }">
++      <v-text-field :id="id" v-model="proxies.ftp_proxy" hide-details="auto" placeholder="http://proxy.example:3128"></v-text-field>
++    </formRow>
++    <formRow :label="$t('no proxy')" :help="$t('helpText.system.no_proxy')" path="proxies.no_proxy" width="m" v-slot="{ id }">
++      <v-text-field :id="id" v-model="proxies.no_proxy" hide-details="auto" placeholder="localhost,192.168.1.0/24"></v-text-field>
++    </formRow>
++    </formSection>
++    <template #bar>
++      <applyBar :form="form" :effects="effects" @apply="setSystemSettings()" />
++    </template>
++  </formPage>
+ 
+   <!-- Show Certificates Dialog -->
+   <v-dialog v-model="showCertificatesDialog.value" max-width="600px">
+@@ -371,21 +257,21 @@
+ 
+   <CronScheduleDialog v-model="cronDialog.value" :schedule="cronDialog.schedule" @apply="applyCronSchedule" @cancel="resetCronDialog" />
+ 
+-  <!-- Floating Action Button -->
+-  <v-fab @click="setSystemSettings()" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+-    <v-icon>mdi-content-save</v-icon>
+-  </v-fab>
+ </template>
+ 
+ <script setup>
+-import { nextTick, onMounted, onUnmounted, ref, reactive, watch } from 'vue';
++import { computed, nextTick, onMounted, onUnmounted, ref, reactive, watch } from 'vue';
+ import { useRoute } from 'vue-router';
+ import { showSnackbarError, showSnackbarSuccess } from '@/composables/snackbar';
+ import { useI18n } from 'vue-i18n';
+ import { useOverlay } from '@/composables/useOverlay';
+ import fsNavigatorDialog from '@/components/fsNavigatorDialog.vue';
+ import CronScheduleDialog from '@/components/cronScheduleDialog.vue';
+-import helpTip from '@/components/helpTip.vue';
++import formPage from '@/components/form/formPage.vue';
++import formSection from '@/components/form/formSection.vue';
++import formRow from '@/components/form/formRow.vue';
++import applyBar from '@/components/form/applyBar.vue';
++import { useFormState } from '@/composables/useFormState';
+ 
+ // "Automatic update settings" of the version details leads to this part of the page.
+ const route = useRoute();
+@@ -581,6 +467,26 @@ watch(
+ );
+ let dateTimeInterval = null;
+ 
++const parts = { system: () => settingsSystem, proxies: () => proxies, timedate: () => timedate };
++const form = useFormState({
++  get: () => ({ system: settingsSystem.value, proxies: proxies.value, timedate: timedate.value }),
++  set: (key, value) => (parts[key]().value = value),
++});
++form.commit('timedate');
++
++// What applying does besides saving, from mos-api's updateSystemSettings.
++const effects = computed(() => {
++  const any = (...paths) => paths.some((p) => form.isChanged(`system.${p}`));
++  return [
++    any('webui') && t('form.effect.webui'),
++    any('webui.local_dns_searchname') && t('form.effect.certificates'),
++    any('ntp') && t('form.effect.ntp'),
++    any('logsize') && t('form.effect.logs'),
++    any('swapfile') && t('form.effect.swap'),
++    form.isChanged('system.binfmt.enabled') && !settingsSystem.value.binfmt.enabled && t('form.effect.binfmt_off'),
++  ].filter(Boolean);
++});
++
+ onMounted(() => {
+   getSystemSettings();
+   getKeymaps();
+@@ -655,6 +561,7 @@ const getSystemSettings = async () => {
+     }
+ 
+     settingsSystemOriginal.value = settingsSystem.value = await res.json();
++    form.commit('system');
+ 
+     if (!settingsSystem.value.ntp.enabled) {
+       await getTimeDate();
+@@ -766,6 +673,7 @@ const setSystemSettings = async () => {
+       }
+     }
+ 
++    form.commit();
+     showSnackbarSuccess(t('system settings changed successfully'));
+   } catch (e) {
+     const [userMessage, apiErrorMessage] = e.message.split('|$|');
+@@ -829,6 +737,7 @@ const getProxies = async () => {
+     }
+ 
+     proxies.value = await res.json();
++    form.commit('proxies');
+   } catch (e) {
+     const [userMessage, apiErrorMessage] = e.message.split('|$|');
+     showSnackbarError(userMessage, apiErrorMessage);

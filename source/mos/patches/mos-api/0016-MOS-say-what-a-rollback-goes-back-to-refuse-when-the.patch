@@ -1,0 +1,304 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:10:54 +0200
+Subject: [PATCH] MOS: say what a rollback goes back to, refuse when there is
+ nothing
+
+GET /mos/rollback reads the boot device: the MOS version and the kernel a
+rollback would restore, the kernel version from the image header. Both
+rollback calls answered success when nothing was stored; they now refuse
+with the reason, wait for the script and report its failure.
+---
+ src/routes/mos.routes.js         |  29 +++++++
+ src/services/mos.service.js      |  41 ++++++---
+ src/services/rollback.service.js | 140 +++++++++++++++++++++++++++++++
+ 3 files changed, 199 insertions(+), 11 deletions(-)
+ create mode 100644 src/services/rollback.service.js
+
+diff --git a/src/routes/mos.routes.js b/src/routes/mos.routes.js
+index 8bc4fe9..6cbc5ec 100755
+--- a/src/routes/mos.routes.js
++++ b/src/routes/mos.routes.js
+@@ -8,6 +8,7 @@ const zramService = require('../services/zram.service');
+ const swapService = require('../services/swap.service');
+ const pluginsService = require('../services/plugins.service');
+ const { checkRole } = require('../middleware/auth.middleware');
++const rollbackService = require('../services/rollback.service');
+ 
+ /**
+  * @swagger
+@@ -4200,6 +4201,34 @@ router.post('/updateos', async (req, res) => {
+   }
+ });
+ 
++/**
++ * @swagger
++ * /mos/rollback:
++ *   get:
++ *     summary: What a rollback would go back to
++ *     description: >
++ *       Read from the boot device, changes nothing (admin only). `current` is what runs now (with the kernel
++ *       on the boot device for the next start), `os` and `kernel` what /rollbackos and /rollbackkernel would
++ *       restore. Where `available` is false, `reason` (none, with_mos, incomplete) and `message` say why, and
++ *       the rollback call answers 400 with that message. A kernel `version` is null when the image does not
++ *       tell it (arm64).
++ *     tags: [MOS]
++ *     security:
++ *       - bearerAuth: []
++ *     responses:
++ *       200:
++ *         description: current, os and kernel
++ */
++
++// GET: Rollback facts
++router.get('/rollback', async (req, res) => {
++  try {
++    res.json(await rollbackService.facts());
++  } catch (error) {
++    res.status(500).json({ error: error.message });
++  }
++});
++
+ /**
+  * @swagger
+  * /mos/rollbackos:
+diff --git a/src/services/mos.service.js b/src/services/mos.service.js
+index 9212443..5a28248 100755
+--- a/src/services/mos.service.js
++++ b/src/services/mos.service.js
+@@ -9,6 +9,7 @@ const crypto = require('crypto');
+ const axios = require('axios');
+ const PoolsService = require('./pools.service');
+ const hubService = require('./hub.service');
++const rollbackService = require('./rollback.service');
+ const systemService = require('./system.service');
+ const swapService = require('./swap.service');
+ const { SUPPORTER_PUBLIC_KEY } = require('../config/supporter');
+@@ -6005,7 +6006,16 @@ lxc.net.0.hwaddr = 00:16:3e:xx:xx:xx
+    * @returns {Promise<Object>} Rollback status
+    */
+   async rollbackOS(kernelRollback = true) {
++    const refuse = error => ({ success: false, error, kernelRollback, timestamp: new Date().toISOString() });
++    if (this._rollingBack) return refuse('A rollback is running already.');
++    this._rollingBack = true;
+     try {
++      const stored = (await rollbackService.facts()).os;
++      if (!stored.available) return refuse(stored.message);
++      if (kernelRollback !== false && stored.kernel && !stored.kernel.drivers) {
++        return refuse('The stored kernel has no drivers file next to it. Roll back MOS without the kernel.');
++      }
++
+       // Arguments for the command
+       const args = ['rollback'];
+ 
+@@ -6027,6 +6037,9 @@ lxc.net.0.hwaddr = 00:16:3e:xx:xx:xx
+         child.on('exit', (code) => resolve(code));
+         child.on('error', () => resolve(null));
+       });
++      // The script only moves files on the boot device: wait, so that a failure is not answered with success
++      const code = await done;
++      if (code !== 0) return refuse(`The MOS rollback failed (mos-os_update ${code === null ? 'did not run' : `ended with ${code}`}). See the notifications.`);
+ 
+       return {
+         success: true,
+@@ -6044,6 +6057,8 @@ lxc.net.0.hwaddr = 00:16:3e:xx:xx:xx
+         kernelRollback,
+         timestamp: new Date().toISOString()
+       };
++    } finally {
++      this._rollingBack = false;
+     }
+   }
+ 
+@@ -6240,18 +6255,24 @@ lxc.net.0.hwaddr = 00:16:3e:xx:xx:xx
+    * @returns {Promise<Object>} Rollback status
+    */
+   async rollbackKernel() {
++    const refuse = error => ({ success: false, error, timestamp: new Date().toISOString() });
++    if (this._rollingBack) return refuse('A rollback is running already.');
++    this._rollingBack = true;
+     try {
+-      // Create a detached child process that executes the kernel rollback immediately
+-      const { spawn } = require('child_process');
++      const stored = (await rollbackService.facts()).kernel;
++      if (!stored.available) return refuse(stored.message);
+ 
+-      // Execute the kernel rollback directly in a detached process
++      const { spawn } = require('child_process');
+       const child = spawn('/usr/local/bin/mos-kernel_update', ['rollback'], {
+         detached: true,
+         stdio: 'ignore'
+       });
+-
+-      // Detach the child process from the parent, so it continues running even if the API is terminated
+-      child.unref();
++      // Detached so that it finishes when the API is stopped, and awaited so that a failure is not answered with success
++      const code = await new Promise((resolve) => {
++        child.on('exit', (exitCode) => resolve(exitCode));
++        child.on('error', () => resolve(null));
++      });
++      if (code !== 0) return refuse(`The kernel rollback failed (mos-kernel_update ${code === null ? 'did not run' : `ended with ${code}`}). See the notifications.`);
+ 
+       return {
+         success: true,
+@@ -6261,11 +6282,9 @@ lxc.net.0.hwaddr = 00:16:3e:xx:xx:xx
+ 
+     } catch (error) {
+       console.error('Kernel rollback error:', error.message);
+-      return {
+-        success: false,
+-        error: error.message,
+-        timestamp: new Date().toISOString()
+-      };
++      return refuse(error.message);
++    } finally {
++      this._rollingBack = false;
+     }
+   }
+ 
+diff --git a/src/services/rollback.service.js b/src/services/rollback.service.js
+new file mode 100644
+index 0000000..a1a05db
+--- /dev/null
++++ b/src/services/rollback.service.js
+@@ -0,0 +1,140 @@
++// What a rollback of MOS or of the kernel would go back to, read from the boot device.
++// mos-os_update keeps the replaced MOS in /boot/rollback, mos-kernel_update the replaced kernel in
++// /boot/rollback/kernel. The answers here follow what those two scripts move.
++const fs = require('fs').promises;
++const os = require('os');
++
++const BOOT = '/boot';
++const STORE = `${BOOT}/rollback`;
++const KERNEL_STORE = `${STORE}/kernel`;
++const RELEASE = '/etc/mos-release.json';
++const PENDING = '/var/mos/reboot_pending';
++const POOLS = '/boot/config/pools.json';
++
++const statFile = async file => {
++  const stat = await fs.stat(file).catch(() => null);
++  return stat?.isFile() ? stat : null;
++};
++const readJson = async file => {
++  try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch { return null; }
++};
++const mosVersion = release => release?.mos?.version ? [release.mos.version, release.mos.channel].filter(Boolean).join('-') : null;
++// Two builds of one release have the same version. build (when it was built) tells them apart, and
++// name, which an image that MOS did not release may set.
++const identity = release => ({
++  version: mosVersion(release),
++  build: release?.mos?.build ?? null,
++  name: release?.mos?.name ?? null
++});
++
++/**
++ * Version of an x86 kernel image from its boot protocol header: the 16 bit field at 0x20E points
++ * to the version string, 0x200 further on. Two short reads, not the whole image.
++ * arm64 images have no such field: null.
++ */
++async function imageVersion(file) {
++  let handle;
++  try {
++    handle = await fs.open(file, 'r');
++    const head = Buffer.alloc(0x210);
++    await handle.read(head, 0, head.length, 0);
++    if (head.toString('latin1', 0x202, 0x206) !== 'HdrS') return null;
++    const offset = head.readUInt16LE(0x20e);
++    if (!offset) return null;
++    const text = Buffer.alloc(128);
++    await handle.read(text, 0, text.length, offset + 0x200);
++    const version = text.toString('latin1').split(/[\0 ]/)[0];
++    return /^\d+\.\d+[\w.+-]*$/.test(version) ? version : null;
++  } catch {
++    return null;
++  } finally {
++    await handle?.close();
++  }
++}
++
++/** A stored or installed kernel image: version (null: not known) and date of the file; null: no image. */
++async function kernelImage(dir) {
++  const stat = await statFile(`${dir}/image`);
++  if (!stat) return null;
++  const version = await imageVersion(`${dir}/image`);
++  return { version, version_source: version ? 'kernel image' : null, date: stat.mtime.toISOString() };
++}
++
++const refusal = (reason, message) => ({ available: false, reason, message });
++
++async function kernelRollback() {
++  const image = await kernelImage(KERNEL_STORE);
++  if (!image) {
++    if (await statFile(`${STORE}/image`)) {
++      return refusal('with_mos', 'No kernel is stored for a kernel rollback. The kernel replaced by the last MOS update is kept with that MOS version: roll back MOS, with the kernel, to get it.');
++    }
++    return refusal('none', 'No previous kernel is stored on the boot device. One is kept when the kernel is changed with "Update kernel".');
++  }
++  if (!await statFile(`${KERNEL_STORE}/drivers`)) {
++    return refusal('incomplete', 'The stored kernel has no drivers file next to it. Going back would start a kernel without its drivers. Download a kernel with "Update kernel" instead.');
++  }
++  // mos-kernel_update writes this file at the moment it puts the old kernel away
++  const note = `${KERNEL_STORE}/version.json`;
++  const noted = await statFile(note);
++  if (!image.version) {
++    const version = (await readJson(note))?.kernel_version;
++    if (version) Object.assign(image, { version, version_source: 'version.json' });
++  }
++  return { available: true, reason: null, message: null, ...image, replaced_at: noted?.mtime.toISOString() ?? null };
++}
++
++/**
++ * What a MOS without a name (a release) will not mount. An imported array has members with array_id: the
++ * release looks for them under the ids in the superblock, which these disks do not have. With a parity disk
++ * its mos-mount_disks also ends there, so the automounted pools listed after the array stay unmounted.
++ */
++async function importedArray() {
++  const pools = await readJson(POOLS);
++  if (!Array.isArray(pools)) return null;
++  const at = pools.findIndex(pool => [...(pool.data_devices ?? []), ...(pool.parity_devices ?? [])].some(disk => disk.array_id));
++  if (at < 0) return null;
++  const ends = pools[at].automount === true && !!pools[at].parity_devices?.some(disk => disk.array_id);
++  return { name: pools[at].name, pools: ends ? pools.slice(at + 1).filter(pool => pool.automount === true).map(pool => pool.name) : [] };
++}
++
++async function mosRollback() {
++  if (!await statFile(`${STORE}/rootfs`)) {
++    return refusal('none', 'No previous MOS version is stored on the boot device. One is kept when MOS is changed with "Update system".');
++  }
++  const release = await readJson(`${STORE}/mos-release.json`);
++  const noted = await statFile(`${STORE}/mos-release.json`);
++  const kernel = await kernelImage(STORE);
++  const drivers = !!await statFile(`${STORE}/drivers`);
++  return {
++    available: true, reason: null, message: null,
++    ...identity(release),
++    // an image with a name may know imported arrays, only a release is known not to
++    imported_array: release?.mos?.name ? null : await importedArray(),
++    recommended_kernel: release?.mos?.recommended_kernel ?? null,
++    replaced_at: noted?.mtime.toISOString() ?? null,
++    // null: the update kept the kernel, so a rollback keeps it too
++    kernel: kernel && { ...kernel, drivers },
++    // mos-os_update removes all of /boot/rollback, this folder included
++    drops_kernel_rollback: !!await statFile(`${KERNEL_STORE}/image`)
++  };
++}
++
++async function facts() {
++  const release = await readJson(RELEASE);
++  const installed = await kernelImage(BOOT);
++  const pending = await fs.readFile(PENDING, 'utf8').catch(() => '');
++  return {
++    current: {
++      ...identity(release),
++      recommended_kernel: release?.mos?.recommended_kernel ?? null,
++      // running now, and on the boot device for the next start: they differ until the restart
++      kernel: os.release(),
++      installed_kernel: installed?.version ?? null,
++      pending: pending.split('\n').map(line => line.trim()).filter(Boolean)
++    },
++    kernel: await kernelRollback(),
++    os: await mosRollback()
++  };
++}
++
++module.exports = { facts, imageVersion };

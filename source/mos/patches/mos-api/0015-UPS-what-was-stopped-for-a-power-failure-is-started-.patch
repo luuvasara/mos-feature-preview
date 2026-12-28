@@ -1,0 +1,142 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:28:01 +0200
+Subject: [PATCH] UPS: what was stopped for a power failure is started again,
+ also after a setting or a restart
+
+Saving a setting while on battery restarted the services with upsmon still
+running. It lost upsd for a few seconds, on battery that counts as critical,
+and the server shut down at once. upsmon is now stopped before nut-server
+restarts, and started after it.
+
+The new upsmon sends ONBATT again. The list of stopped workloads was then
+overwritten with what runs now, which is nothing. What an earlier ONBATT
+stopped now stays in the list.
+
+The list was kept in memory. After a shutdown by the UPS it was gone, and
+Docker does not start a container ended with 'docker stop', whatever its
+restart policy says. The list is now on the stick, and after a start of NUT
+(ups:event BOOT) what is on it is started, unless the UPS is still on battery.
+What the user had stopped is not on it.
+---
+ src/services/nut.service.js | 71 +++++++++++++++++++++++++++++++------
+ 1 file changed, 61 insertions(+), 10 deletions(-)
+
+diff --git a/src/services/nut.service.js b/src/services/nut.service.js
+index cb82aa8..786ddd7 100755
+--- a/src/services/nut.service.js
++++ b/src/services/nut.service.js
+@@ -8,8 +8,9 @@ const execPromise = util.promisify(exec);
+ const NUT_JSON = '/boot/config/system/nut.json';
+ const NETWORK_JSON = '/boot/config/network.json';
+ const SCRIPT_DIR = '/boot/config/system/nut';
+-const STATE_DIR = '/var/mos/nut';
+-const STATE_FILE = '/var/mos/nut/power-state.json';
++// What was stopped for the power failure. On the stick: the server may shut down before the power returns, and
++// for Docker a container ended with "docker stop" stays ended at the next start
++const STATE_FILE = '/boot/config/system/nut-stopped.json';
+ const MOS_NOTIFY_SOCKET = '/var/run/mos-notify.sock';
+ 
+ // Human readable message per upsmon NOTIFYTYPE
+@@ -240,14 +241,18 @@ class NutService {
+   }
+ 
+   /**
+-   * Restart the NUT services. nut-server renders /etc/nut and starts first,
+-   * nut-client (upsmon) follows.
++   * Restart the NUT services. upsmon (nut-client) is stopped first: one that runs while upsd restarts loses
++   * the UPS, and on battery it takes that as critical and shuts the server down at once. nut-server renders
++   * /etc/nut and starts, nut-client follows.
+    * @private
+    * @returns {Promise<void>}
+    */
+   async _applyRestart() {
++    await execPromise('/etc/init.d/nut-client stop').catch(() => {});
+     await execPromise('/etc/init.d/nut-server restart').catch(() => {});
+-    await execPromise('/etc/init.d/nut-client restart').catch(() => {});
++    await execPromise('/etc/init.d/nut-client start').catch(() => {});
++    // the power may have returned while upsmon was away; not awaited, the UPS needs a moment to answer
++    this.restoreAfterStart().catch(() => {});
+   }
+ 
+   // ============================================================
+@@ -341,6 +346,11 @@ class NutService {
+    */
+   async handleEvent(type) {
+     const event = String(type || '').toUpperCase();
++    // not from upsmon: mos-start, after it started NUT
++    if (event === 'BOOT') {
++      await this.restoreAfterStart();
++      return { event };
++    }
+     await this._sendNotification('UPS', EVENT_MESSAGES[event] || `UPS event: ${event}`, ALERT_EVENTS.has(event) ? 'alert' : 'normal');
+ 
+     if (event === 'ONBATT') {
+@@ -377,14 +387,21 @@ class NutService {
+       this._runningDocker(), this._runningLxc(), this._runningVms()
+     ]);
+ 
+-    // Only remember workloads that were actually running
++    // ONBATT comes again when upsmon is restarted on battery (e.g. a saved setting). The workloads of the
++    // first one are stopped by then and must stay remembered, or nothing starts them again
++    let before = {};
++    try {
++      before = JSON.parse(await fs.readFile(STATE_FILE, 'utf8'));
++    } catch (_) {}
++    // Only remember workloads that were running
++    const keep = (names, running, old = []) => names.filter(n => running.has(n) || old.includes(n));
+     const state = {
+-      docker: managed.docker.filter(n => dockerRunning.has(n)),
+-      lxc: managed.lxc.filter(n => lxcRunning.has(n)),
+-      vms: managed.vms.filter(n => vmRunning.has(n))
++      docker: keep(managed.docker, dockerRunning, before.docker),
++      lxc: keep(managed.lxc, lxcRunning, before.lxc),
++      vms: keep(managed.vms, vmRunning, before.vms)
+     };
+ 
+-    await fs.mkdir(STATE_DIR, { recursive: true });
++    // in one step: a power cut must not leave half a list
+     await writeFileAtomic(STATE_FILE, JSON.stringify(state, null, 2), 'utf8');
+ 
+     const tasks = [];
+@@ -395,6 +412,40 @@ class NutService {
+     return state;
+   }
+ 
++  /**
++   * After NUT was started (at boot, or for a saved setting) upsmon reports no ONLINE, so what an earlier power
++   * failure stopped is started here, unless the UPS says it is still on battery: then ONLINE comes later.
++   * A UPS that does not answer does not hold it back; upsmon stops them again if it turns out to be on battery.
++   * @returns {Promise<Object>}
++   */
++  async restoreAfterStart() {
++    let state;
++    try {
++      state = JSON.parse(await fs.readFile(STATE_FILE, 'utf8'));
++    } catch (_) {
++      return { restored: false };
++    }
++
++    const wait = () => new Promise(resolve => setTimeout(resolve, 2000));
++    let status = null;
++    for (let i = 0; i < 15 && !status; i++) {
++      if (i) await wait();
++      status = (await this.getStatus()).status;
++    }
++    if (status && status.split(' ').includes('OB')) return { restored: false };
++
++    // at boot the Docker daemon may still be starting
++    for (let i = 0; i < 30 && (state.docker || []).length; i++) {
++      try {
++        await execPromise('docker info');
++        break;
++      } catch (_) {
++        await wait();
++      }
++    }
++    return this.restoreServices();
++  }
++
+   /**
+    * Restart the workloads recorded by stopServices() and drop the state file.
+    * @returns {Promise<Object>}

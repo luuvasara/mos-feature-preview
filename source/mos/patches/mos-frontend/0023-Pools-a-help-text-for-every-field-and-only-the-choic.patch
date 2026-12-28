@@ -1,0 +1,1974 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: dev <dev@localhost>
+Date: Mon, 28 Dec 2026 04:37:03 +0200
+Subject: [PATCH] Pools: a help text for every field, and only the choices the
+ API accepts
+
+Each field of the pool dialogs says what it does, when to change it and its default. Compression no longer offers
+snappy and the cache mode no longer offers none: the API refuses both; writearound, which it has, is offered.
+The icon buttons and the automount switches of the list have a name.
+---
+ src/locales/en.json |  107 +++
+ src/views/pools.vue | 1542 ++++++++++++++++++++++++-------------------
+ 2 files changed, 985 insertions(+), 664 deletions(-)
+
+diff --git a/src/locales/en.json b/src/locales/en.json
+index aa08be9..07eb9ea 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -1,4 +1,111 @@
+ {
++  "pageHelp": {
++    "pools": {
++      "list_automount": "Mounts this pool by itself when MOS starts. Off: the pool stays unmounted after a restart until you mount it here, and services that keep their files on it cannot use them.",
++      "list_vpool_automount": "Mounts this virtual pool by itself when MOS starts. Off: you mount it by hand after each restart.",
++      "format_filesystem": "The file system the disk gets; everything on the disk is erased. It cannot be changed later without erasing again. xfs is the usual choice; btrfs adds checksums; ext4 is the classic Linux one.",
++      "format_partition": "Writes a new partition table with one partition over the whole disk, then puts the file system in it (recommended, on by default). Off: the file system is written straight to the disk.",
++      "format_wipe": "Removes the old file system and partition marks before formatting, so nothing mistakes the disk for what it was (on by default). This does not overwrite your data, and the disk is formatted either way.",
++      "create_name": "Name of the pool; its files appear under /mnt/<name>. Keep it short, without spaces or special characters. Example: media.",
++      "create_type": "How the disks are joined, and so how your data is protected. single: one disk, no protection. multi: btrfs RAID (raid1 and raid10 keep a second copy, raid0 none). mergerfs: separate disks shown as one, with optional SnapRAID parity updated on a schedule. nonraid: separate disks, parity updated at every write (needs the NonRAID driver plugin).",
++      "create_devices": "The disks that hold your files. With Format on, everything on them is erased; with Format off their existing file system is used and the files stay. single takes exactly one disk.",
++      "create_snapraid": "Optional parity disks. Parity lets a failed data disk be rebuilt, up to one disk per parity disk, but only as of the last sync. Sync is off for a new pool: switch it on in Pool Settings or nothing is protected. Each must be at least as large as the largest data disk; it gives no storage space.",
++      "create_parity": "Up to two parity disks. Parity is updated at every write and lets as many failed data disks be rebuilt. None: a failed disk loses its files. Each must be at least as large as the largest data disk, and everything on it is overwritten.",
++      "create_raid": "raid0 spreads data over the disks with no copy: one failed disk loses the whole pool. raid1 keeps two copies on different disks and survives one failure. raid10 also keeps two copies and is faster with four or more disks.",
++      "create_filesystem": "The file system on the disks. It cannot be changed later without erasing them. With Format off it must match what is already there. xfs is the default for data disks; btrfs has checksums and is what multi pools use.",
++      "create_minfreespace": "A disk with less free space than this gets no new files; another disk is used. Default 20G. Use K, M or G, for example 50G. Keep it below the free space of at least one disk, or creating files fails.",
++      "create_comment": "A note for yourself, shown with the pool. It changes nothing. Example: films and series.",
++      "create_policy_create": "Which disk gets a new file (mergerfs). pfrd (default): at random, favouring disks with more free space. mfs: most free space. ff: first disk in order. lfs: least free space. Names starting ep or msp keep files with their existing folder.",
++      "create_policy_search": "Which copy is used when the same path exists on several disks (mergerfs). ff (default): the first disk in order. newest: the most recently changed one.",
++      "create_cache": "Optional fast disks (SSD) used as cache in front of the data disks. They are formatted as part of the pool, so their content is erased.",
++      "create_data_replicas": "How many copies of each file are kept, on different disks. 1: no protection. 2 (default): survives one failed disk. It cannot exceed the number of disks that hold data for good.",
++      "create_metadata_replicas": "How many copies are kept of the file system's own records (names, folders, where data lies). Losing them loses the files, so keep at least 2 when there are two disks or more.",
++      "create_compression": "Compresses data as it is written. lz4 (default) is fast, zstd saves more space at more processor cost, gzip is slow, none switches it off. Already compressed files such as films gain nothing.",
++      "create_bg_compression": "Compresses data again later, when it is moved in the background, usually with a stronger method. Default zstd; none switches it off.",
++      "create_cache_mode": "Used only with cache disks. writethrough (default): the cache is never the only copy, so losing it loses nothing. writeback: writes land on the cache first and move later; losing it can lose recent writes. writearound: writes go to the data disks, the cache serves reads.",
++      "create_erasure": "Protects with parity instead of full copies, which leaves more usable space. Needs 2 data replicas (one disk may fail) or 3 (two may fail), and at least one disk more than that. On by default.",
++      "create_mergerfs_options": "Expert field: mergerfs mount options, comma separated, used as typed for the first mount instead of the ones MOS builds. Leave empty unless you know the option. Example: cache.files=off,dropcacheonclose=true.",
++      "create_skip_size": "Allows a parity disk smaller than the largest data disk. Whatever does not fit on the parity cannot be protected, and a sync can fail. Needs five clicks. Leave off.",
++      "create_moveonenospc": "When a disk fills up while a file is being written, mergerfs moves the file to another disk and carries on, instead of failing. On by default.",
++      "create_automount": "Mounts the pool by itself when MOS starts (on by default). Off: you mount it by hand after each restart.",
++      "create_format": "On: ERASES everything on all chosen disks, parity disks included, and makes new file systems. Off (default): disks keep their files and the file system already on them.",
++      "create_shared": "Not a network share. Makes the mount point pass later mounts below it on to containers that look into it, for example remote folders mounted inside the pool. Default off. Network shares are made on the Shares page.",
++      "create_parity_valid": "Says the parity disks already match the data disks, for example when you take over an existing array, so MOS does not calculate it. If they do not match, a failed disk is rebuilt wrongly. Leave off for a new pool.",
++      "create_encrypted": "Encrypts the disks (LUKS), so a removed or stolen disk cannot be read. Without the passphrase or key file the data is lost for good. It cannot be switched on or off later without erasing.",
++      "create_passphrase": "Opens the encrypted disks. Write it down somewhere else: there is no way to recover it. For disks that are encrypted already (Format off), enter their existing passphrase.",
++      "create_keyfile": "Saves a key file on the boot drive (/boot/config/system/luks) so the pool opens by itself at start. Anyone who has the boot drive together with the disks can then read them. Off: you type the passphrase after each restart.",
++      "mount_passphrase": "The passphrase chosen when the pool was encrypted. It is needed to mount because no key file is stored.",
++      "add_devices": "Disks to add; their space joins the pool. Choose only disks that are not in use. With Format off their files appear in the pool.",
++      "add_passphrase": "Only for encrypted pools without a key file: the passphrase of the pool, so the new disk can be opened with it.",
++      "add_format": "Off by default. Turn it on only for an empty disk or one whose content you no longer need.",
++      "add_filesystem": "File system for the freshly formatted disk. xfs is the usual choice; btrfs adds checksums.",
++      "remove_devices": "Disks to take out. Their files are not erased or moved: they leave the pool together with the disk. With SnapRAID a sync follows.",
++      "remove_unmount": "On (default): the removed disk is unmounted, so it can be pulled out or reused. Off: it stays mounted under /var/mergerfs.",
++      "replace_old": "The disk that leaves the pool. Its files are not copied to the new disk by this step.",
++      "replace_new": "The disk that takes the old one's place. It gets its files only if you copy them there.",
++      "replace_format": "Turn it on only for an empty disk or one whose content you no longer need.",
++      "replace_filesystem": "File system for the freshly formatted disk. xfs is the usual choice; btrfs adds checksums.",
++      "nr_replace_old": "The position in the array to replace, also one whose disk has failed. Its content is rebuilt onto the new disk from parity and the other disks.",
++      "nr_replace_new": "The new disk. It must be at least as large as the one it replaces, and no larger than the parity disks. Everything on it is erased.",
++      "nr_replace_format": "Confirms that the new disk may be erased. It ends up holding the rebuilt content or the parity, never its old files.",
++      "nr_replace_passphrase": "Only for encrypted pools without a key file: the passphrase of the pool.",
++      "nr_remove_passphrase": "Only for encrypted pools without a key file: the passphrase of the pool, needed to mount it again after the array is made anew.",
++      "nr_add_device": "The disk to add as another data disk. It must not be larger than the parity disks. A NonRAID pool takes up to 28 data disks.",
++      "nr_add_filesystem": "File system the new disk gets when it is formatted. It cannot be changed later without erasing the disk.",
++      "nr_add_passphrase": "Only for encrypted pools without a key file: the passphrase of the pool.",
++      "nr_add_format": "Off by default. Parity is brought up to date in both cases.",
++      "nr_add_parity_valid": "Leave off unless you zeroed the disk yourself. Default: off.",
++      "nr_parity_device": "The new parity disk, at least as large as the largest data disk. Everything on it is overwritten while the parity is calculated; until that ends it does not protect.",
++      "sr_add_devices": "Disks that hold SnapRAID parity, each at least as large as the largest data disk. They give no storage space. Protection starts with the next sync.",
++      "sr_add_format": "ERASES the disk and makes a new file system for the parity file. Off: the disk must already have a usable file system.",
++      "sr_add_skip": "Allows a parity disk smaller than the largest data disk. What does not fit cannot be protected. Needs five clicks. Leave off.",
++      "sr_remove_devices": "Parity disks to take out. Your files stay. Removing the last one ends the protection and deletes the sync, check and scrub schedules.",
++      "sr_remove_unmount": "On (default): the removed parity disk is unmounted. Off: it stays mounted.",
++      "sr_replace_old": "The parity disk to replace. The data disks and your files are not touched.",
++      "sr_replace_new": "The new parity disk, at least as large as the largest data disk. Parity is complete again only after the next sync.",
++      "sr_replace_format": "ERASES the new disk and makes a file system on it. Off: it must already have a usable one.",
++      "sr_replace_skip": "Allows a parity disk smaller than the largest data disk. What does not fit cannot be protected. Needs five clicks. Leave off.",
++      "sr_operation": "sync: writes the current files into parity; run it after changes. check: verifies files and parity, changes nothing. scrub: reads part of the data and compares checksums. status: shows the state. force_stop: ends a running operation. *.tmp, *.log, *.bak and similar files are not protected.",
++      "nr_operation": "check: reads all disks and compares them with the parity; this takes hours. pause and resume hold and continue a running check, cancel ends it. The pool stays usable.",
++      "nr_option": "NOCORRECT only counts differences. CORRECT rewrites the parity to match the data disks, so use it only when you trust the data disks: after it, a damaged file cannot be restored from parity.",
++      "btrfs_operation": "scrub: reads all data and checks it against its checksums, repairing from a second copy where the pool has one. balance: redistributes data over the disks, for example after adding one. Both can take hours.",
++      "btrfs_option": "start begins the operation; pause, resume and cancel act on one that is running.",
++      "btrfs_scrub_on": "Runs a scrub on a schedule: all data is read and checked against its checksums, so a bad disk is noticed early. Off by default.",
++      "btrfs_scrub_when": "Cron time: minute, hour, day of month, month, weekday. The calendar icon helps to build it. Default 0 4 * * WED: Wednesdays 04:00.",
++      "btrfs_balance_on": "Runs a balance on a schedule, to spread data evenly over the disks of the pool. Off by default.",
++      "btrfs_balance_when": "Cron time: minute, hour, day of month, month, weekday. The calendar icon helps to build it. Default 0 5 * * SUN: Sundays 05:00.",
++      "btrfs_warning": "A notification is sent when the pool is this full. Default 70. 0 switches this level off.",
++      "btrfs_alert": "A second, stronger notification at this level. Default 90. 0 switches this level off.",
++      "mergerfs_warning": "A notification is sent when the pool is this full. Default 70. 0 switches this level off.",
++      "mergerfs_alert": "A second, stronger notification at this level. Default 90. 0 switches this level off.",
++      "nonraid_warning": "A notification is sent when the pool is this full. Default 70. 0 switches this level off.",
++      "nonraid_alert": "A second, stronger notification at this level. Default 90. 0 switches this level off.",
++      "single_warning": "A notification is sent when the pool is this full. Default 70. 0 switches this level off.",
++      "single_alert": "A second, stronger notification at this level. Default 90. 0 switches this level off.",
++      "spindown": "Minutes without access before this disk stops spinning. 0: never. Remove the entry to use the system-wide time. Frequent stopping and starting wears disks.",
++      "sr_sync_on": "Runs a SnapRAID sync on a schedule. Off by default: without a sync, by schedule or by hand, parity protects nothing. Files changed since the last sync cannot be restored.",
++      "sr_sync_when": "Cron time: minute, hour, day of month, month, weekday. The calendar icon helps to build it. Default 30 0 * * *: every night at 00:30.",
++      "sr_check_on": "Verifies files and parity on a schedule without changing anything. Off by default.",
++      "sr_check_when": "Cron time: minute, hour, day of month, month, weekday. The calendar icon helps to build it. Default 0 0 * */3 SUN: at midnight on Sundays of every third month.",
++      "sr_scrub_on": "Reads data on a schedule and compares it with the stored checksums, to find silent damage. Off by default.",
++      "sr_scrub_when": "Cron time: minute, hour, day of month, month, weekday. The calendar icon helps to build it. Default 0 4 * * WED: Wednesdays 04:00.",
++      "sr_stop_apps": "Stops Docker containers, LXC containers and virtual machines before a sync and starts them again after it, so files do not change while parity is written. They are unavailable for the whole sync. Off by default.",
++      "mf_minfreespace": "A disk with less free space than this gets no new files; another disk is used. Default 20G. Use K, M or G. Keep it below the free space of at least one disk, or creating files fails.",
++      "mf_global": "Mount options of the joined folder, comma separated. Default: cache.files=off,dropcacheonclose=true. Free space, policy and move-on-full options have their own fields and are dropped here.",
++      "mf_options": "Expert field: further mergerfs mount options, comma separated. Leave empty unless you know the option.",
++      "mf_policy_create": "Which disk gets a new file. pfrd (default): at random, favouring disks with more free space. mfs: most free space. ff: first disk in order. lfs: least free space. Names starting ep or msp keep files with their existing folder. Files already written do not move.",
++      "mf_policy_search": "Which copy is used when the same path exists on several disks. ff (default): the first disk in order. newest: the most recently changed one.",
++      "vpool_name": "Name of the virtual pool: one folder that shows the content of the chosen paths together. No files are moved or copied.",
++      "vpool_comment": "A note for yourself, shown with the pool. It changes nothing.",
++      "vpool_policy_create": "Which path gets a new file. pfrd (default): at random, favouring more free space. mfs: most free space. ff: first path in order. Names starting ep or msp keep files with their existing folder.",
++      "vpool_policy_search": "Which file is used when the same name exists under several paths. ff (default): the first path. newest: the most recently changed one.",
++      "vpool_automount": "Mounts this virtual pool by itself when MOS starts. Off: you mount it by hand after each restart.",
++      "vpool_shared": "Not a network share. Passes mounts made later below this folder on to containers that look into it. Default off.",
++      "spindown_device": "The disk that gets its own spin-down time. Disks not listed follow the system-wide setting.",
++      "nr_check_on": "Checks the parity on a schedule: all disks are read and compared, so errors are found while the other disks are still healthy. It takes hours.",
++      "nr_check_when": "Cron time: minute, hour, day of month, month, weekday. The calendar icon helps to build it. Default 0 5 * * SUN: Sundays 05:00."
++    }
++  },
+   "mos slogan": "Your private NAS",
+   "welcome to mos": "Welcome to MOS",
+   "lets get you set up": "Let's get you set up",
+diff --git a/src/views/pools.vue b/src/views/pools.vue
+index ab1265d..c0f9d63 100644
+--- a/src/views/pools.vue
++++ b/src/views/pools.vue
+@@ -12,7 +12,7 @@
+         <draggable v-model="pools" item-key="id" handle=".drag-handle" @end="onDragEndPool">
+           <template #item="{ element: pool, index }">
+             <v-card class="mb-3 pa-0" variant="outlined" rounded="lg">
+-              <div class="d-flex align-center px-3 py-2">
++              <div class="d-flex align-center px-3 py-2 pool-head">
+                 <span :class="{ 'drag-handle': !pool.external }" class="mr-2" style="cursor: grab; line-height: 1" aria-label="drag handle" aria-hidden>
+                   <v-icon size="18">mdi-drag</v-icon>
+                 </span>
+@@ -44,20 +44,22 @@
+                 <v-chip v-if="pool.type" size="x-small" class="mr-1" variant="tonal">{{ pool.type }}</v-chip>
+                 <v-chip v-if="pool.status.mounted" size="x-small" color="green" variant="tonal">{{ $t('mounted') }}</v-chip>
+                 <v-chip v-else size="x-small" color="grey" variant="tonal">{{ $t('unmounted') }}</v-chip>
+-                <v-switch
+-                  v-if="!pool.external"
+-                  v-model="pool.automount"
+-                  hide-details
+-                  density="compact"
+-                  color="green"
+-                  inset
+-                  class="ml-3 flex-grow-0"
+-                  style="transform: scale(0.8)"
+-                  @change="switchAutomount(pool)"
+-                />
++                <helpTip v-if="!pool.external" :text="$t('pageHelp.pools.list_automount')" inline class="pool-head__auto">
++                  <v-switch
++                    v-model="pool.automount"
++                    :aria-label="$t('automount')"
++                    hide-details
++                    density="compact"
++                    color="green"
++                    inset
++                    class="ml-3 flex-grow-0"
++                    style="transform: scale(0.8)"
++                    @change="switchAutomount(pool)"
++                  />
++                </helpTip>
+                 <v-menu v-if="!pool.external">
+                   <template #activator="{ props }">
+-                    <v-btn variant="text" icon size="small" v-bind="props" color="onPrimary">
++                    <v-btn variant="text" icon size="small" v-bind="props" color="onPrimary" :aria-label="$t('actions')" :title="$t('actions')">
+                       <v-icon size="20">mdi-dots-vertical</v-icon>
+                     </v-btn>
+                   </template>
+@@ -332,7 +334,7 @@
+               <template #item="{ element: vpool }">
+                 <div>
+                   <v-divider />
+-                  <div class="d-flex align-center px-3 py-2">
++                  <div class="d-flex align-center px-3 py-2 pool-head">
+                     <span class="vpool-drag-handle mr-2" style="cursor: grab; line-height: 1" aria-label="drag handle" aria-hidden>
+                       <v-icon size="18">mdi-drag</v-icon>
+                     </span>
+@@ -341,19 +343,22 @@
+                     <v-spacer />
+                     <v-chip v-if="vpool.status?.mounted" size="x-small" color="green" variant="tonal">{{ $t('mounted') }}</v-chip>
+                     <v-chip v-else size="x-small" color="grey" variant="tonal">{{ $t('unmounted') }}</v-chip>
+-                    <v-switch
+-                      v-model="vpool.automount"
+-                      hide-details
+-                      density="compact"
+-                      color="green"
+-                      inset
+-                      class="ml-3 flex-grow-0"
+-                      style="transform: scale(0.8)"
+-                      @change="switchVPoolAutomount(vpool)"
+-                    />
++                    <helpTip :text="$t('pageHelp.pools.list_vpool_automount')" inline class="pool-head__auto">
++                      <v-switch
++                        v-model="vpool.automount"
++                        :aria-label="$t('automount')"
++                        hide-details
++                        density="compact"
++                        color="green"
++                        inset
++                        class="ml-3 flex-grow-0"
++                        style="transform: scale(0.8)"
++                        @change="switchVPoolAutomount(vpool)"
++                      />
++                    </helpTip>
+                     <v-menu>
+                       <template #activator="{ props }">
+-                        <v-btn variant="text" icon size="small" v-bind="props" color="onPrimary">
++                        <v-btn variant="text" icon size="small" v-bind="props" color="onPrimary" :aria-label="$t('actions')" :title="$t('actions')">
+                           <v-icon size="20">mdi-dots-vertical</v-icon>
+                         </v-btn>
+                       </template>
+@@ -481,16 +486,22 @@
+     <v-card class="pa-0" :title="t('confirm format')" prepend-icon="mdi-broom" style="max-height: 60vh; display: flex; flex-direction: column">
+       <v-card-text style="overflow: auto">
+         {{ $t('are you sure you want to format this disk?') }}
+-        <v-select
+-          v-model="formatDialog.filesystem"
+-          :items="formatDialog.filesystems"
+-          :label="$t('filesystem')"
+-          density="comfortable"
+-          :rules="[(v) => !!v || $t('filesystem is required')]"
+-          class="pt-4"
+-        />
+-        <v-switch v-model="formatDialog.partition" :label="$t('create partition')" inset hide-details density="compact" color="green" />
+-        <v-switch v-model="formatDialog.wipeExisting" :label="$t('wipe existing data')" inset hide-details density="compact" color="red" />
++        <helpTip :text="$t('pageHelp.pools.format_filesystem')">
++          <v-select
++            v-model="formatDialog.filesystem"
++            :items="formatDialog.filesystems"
++            :label="$t('filesystem')"
++            density="comfortable"
++            :rules="[(v) => !!v || $t('filesystem is required')]"
++            class="pt-4"
++          />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.format_partition')" inline>
++          <v-switch v-model="formatDialog.partition" :label="$t('create partition')" inset hide-details density="compact" color="green" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.format_wipe')" inline>
++          <v-switch v-model="formatDialog.wipeExisting" :label="$t('wipe existing data')" inset hide-details density="compact" color="red" />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+@@ -522,79 +533,35 @@
+   <v-dialog v-model="createPoolDialog.value" max-width="600" persistent>
+     <v-card class="pa-0" :title="t('create pool')" prepend-icon="mdi-plus" style="max-height: 60vh; display: flex; flex-direction: column">
+       <v-card-text style="overflow: auto">
+-        <v-text-field v-model="createPoolDialog.name" :label="$t('name')" class="pt-2" density="comfortable" />
+-        <v-select v-model="createPoolDialog.type" :items="poolTypes" :label="$t('type')" density="comfortable" @update:model-value="switchPoolType" />
+-        <v-select
+-          v-model="createPoolDialog.devices"
+-          :items="
+-            Array.isArray(unassignedDisks)
+-              ? unassignedDisks
+-                  .filter((disk) => createPoolDialog.type !== 'mergerfs' || !createPoolDialog.snapraidDevice.includes(disk.device))
+-                  .map((disk) => ({
+-                    title: `${disk.device} (${disk.size_human}) (${disk.serial ? disk.serial : '—'})`,
+-                    value: disk.device,
+-                  }))
+-              : []
+-          "
+-          item-title="title"
+-          item-value="value"
+-          :label="$t('devices')"
+-          :multiple="createPoolDialog.type !== 'single'"
+-          density="comfortable"
+-        />
+-        <v-select
+-          v-if="createPoolDialog.type === 'mergerfs'"
+-          v-model="createPoolDialog.snapraidDevice"
+-          :items="
+-            Array.isArray(unassignedDisks)
+-              ? unassignedDisks
+-                  .filter((disk) => !createPoolDialog.devices.includes(disk.device))
+-                  .map((disk) => ({
+-                    title: `${disk.device} (${disk.size_human}) (${disk.serial ? disk.serial : '—'})`,
+-                    value: disk.device,
+-                  }))
+-              : []
+-          "
+-          item-title="title"
+-          item-value="value"
+-          :label="$t('snapraid device')"
+-          density="comfortable"
+-          :multiple="true"
+-        />
+-        <v-select
+-          v-if="createPoolDialog.type === 'nonraid'"
+-          v-model="createPoolDialog.parity"
+-          :items="
+-            Array.isArray(unassignedDisks)
+-              ? unassignedDisks.map((disk) => ({
+-                  title: `${disk.device} (${disk.size_human}) (${disk.serial ? disk.serial : '—'})`,
+-                  value: disk.device,
+-                }))
+-              : []
+-          "
+-          item-title="title"
+-          item-value="value"
+-          :label="$t('parity')"
+-          :multiple="true"
+-          density="comfortable"
+-        />
+-        <v-select v-if="createPoolDialog.type === 'multi'" v-model="createPoolDialog.raidLevel" :items="raidLevels" :label="$t('raid level')" density="comfortable" />
+-        <v-select v-if="createPoolDialog.type !== 'bcachefs'" v-model="createPoolDialog.filesystem" :items="createPoolDialog.filesystems" :label="$t('filesystem')" density="comfortable" />
+-        <v-text-field v-if="createPoolDialog.type === 'mergerfs' || createPoolDialog.type === 'nonraid'" v-model="createPoolDialog.minfreespace" :label="$t('minfreespace')" />
+-        <v-text-field v-if="createPoolDialog.type === 'mergerfs'" v-model="createPoolDialog.comment" :label="$t('comment')" />
+-        <div v-if="createPoolDialog.type === 'mergerfs' || createPoolDialog.type === 'nonraid'">
+-          <v-divider class="mt-2 mb-4"></v-divider>
+-          <span class="text-title-medium font-weight-medium">{{ $t('mergerfs policies') }}</span>
+-          <v-select v-model="createPoolDialog.policies.create" :items="availablePolicies" :label="$t('create policy')" density="comfortable" class="mt-4" />
+-          <v-select v-model="createPoolDialog.policies.search" :items="availableSearchPolicies" :label="$t('search policy')" density="comfortable" />
+-          <a href="https://trapexit.github.io/mergerfs/latest/config/functions_categories_policies/#policy-descriptions" target="_blank" class="text-primary text-decoration-underline">
+-            {{ $t('see mergerfs documentation for policy descriptions') }}
+-          </a>
+-          <v-divider class="mt-4 mb-2"></v-divider>
+-        </div>
+-        <div v-if="createPoolDialog.type === 'bcachefs'">
++        <helpTip :text="$t('pageHelp.pools.create_name')">
++          <v-text-field v-model="createPoolDialog.name" :label="$t('name')" class="pt-2" density="comfortable" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.create_type')">
++          <v-select v-model="createPoolDialog.type" :items="poolTypes" :label="$t('type')" density="comfortable" @update:model-value="switchPoolType" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.create_devices')">
+           <v-select
+-            v-model="createPoolDialog.cache_devices"
++            v-model="createPoolDialog.devices"
++            :items="
++              Array.isArray(unassignedDisks)
++                ? unassignedDisks
++                    .filter((disk) => createPoolDialog.type !== 'mergerfs' || !createPoolDialog.snapraidDevice.includes(disk.device))
++                    .map((disk) => ({
++                      title: `${disk.device} (${disk.size_human}) (${disk.serial ? disk.serial : '—'})`,
++                      value: disk.device,
++                    }))
++                : []
++            "
++            item-title="title"
++            item-value="value"
++            :label="$t('devices')"
++            :multiple="createPoolDialog.type !== 'single'"
++            density="comfortable"
++          />
++        </helpTip>
++        <helpTip v-if="createPoolDialog.type === 'mergerfs'" :text="$t('pageHelp.pools.create_snapraid')">
++          <v-select
++            v-model="createPoolDialog.snapraidDevice"
+             :items="
+               Array.isArray(unassignedDisks)
+                 ? unassignedDisks
+@@ -607,16 +574,94 @@
+             "
+             item-title="title"
+             item-value="value"
+-            :label="$t('cache devices')"
++            :label="$t('snapraid device')"
++            density="comfortable"
++            :multiple="true"
++          />
++        </helpTip>
++        <helpTip v-if="createPoolDialog.type === 'nonraid'" :text="$t('pageHelp.pools.create_parity')">
++          <v-select
++            v-model="createPoolDialog.parity"
++            :items="
++              Array.isArray(unassignedDisks)
++                ? unassignedDisks.map((disk) => ({
++                    title: `${disk.device} (${disk.size_human}) (${disk.serial ? disk.serial : '—'})`,
++                    value: disk.device,
++                  }))
++                : []
++            "
++            item-title="title"
++            item-value="value"
++            :label="$t('parity')"
+             :multiple="true"
+             density="comfortable"
+           />
+-          <v-text-field v-model.number="createPoolDialog.data_replicas" :label="$t('data replicas')" type="number" min="1" max="3" density="comfortable" />
+-          <v-text-field v-model.number="createPoolDialog.metadata_replicas" :label="$t('metadata replicas')" type="number" min="1" max="3" density="comfortable" />
+-          <v-select v-model="createPoolDialog.compression" :items="['none', 'lz4', 'gzip', 'zstd', 'snappy']" :label="$t('compression')" density="comfortable" />
+-          <v-select v-model="createPoolDialog.background_compression" :items="['none', 'lz4', 'gzip', 'zstd', 'snappy']" :label="$t('background compression')" density="comfortable" />
+-          <v-select v-model="createPoolDialog.cache_mode" :items="['writeback', 'writethrough', 'none']" :label="$t('cache mode')" density="comfortable" />
+-          <v-switch v-model="createPoolDialog.erasure_code" :label="$t('erasure code')" hide-details density="compact" color="green" inset />
++        </helpTip>
++        <helpTip v-if="createPoolDialog.type === 'multi'" :text="$t('pageHelp.pools.create_raid')">
++          <v-select v-model="createPoolDialog.raidLevel" :items="raidLevels" :label="$t('raid level')" density="comfortable" />
++        </helpTip>
++        <helpTip v-if="createPoolDialog.type !== 'bcachefs'" :text="$t('pageHelp.pools.create_filesystem')">
++          <v-select v-model="createPoolDialog.filesystem" :items="createPoolDialog.filesystems" :label="$t('filesystem')" density="comfortable" />
++        </helpTip>
++        <helpTip v-if="createPoolDialog.type === 'mergerfs' || createPoolDialog.type === 'nonraid'" :text="$t('pageHelp.pools.create_minfreespace')">
++          <v-text-field v-model="createPoolDialog.minfreespace" :label="$t('minfreespace')" />
++        </helpTip>
++        <helpTip v-if="createPoolDialog.type === 'mergerfs'" :text="$t('pageHelp.pools.create_comment')">
++          <v-text-field v-model="createPoolDialog.comment" :label="$t('comment')" />
++        </helpTip>
++        <div v-if="createPoolDialog.type === 'mergerfs' || createPoolDialog.type === 'nonraid'">
++          <v-divider class="mt-2 mb-4"></v-divider>
++          <span class="text-title-medium font-weight-medium">{{ $t('mergerfs policies') }}</span>
++          <helpTip :text="$t('pageHelp.pools.create_policy_create')">
++            <v-select v-model="createPoolDialog.policies.create" :items="availablePolicies" :label="$t('create policy')" density="comfortable" class="mt-4" />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.pools.create_policy_search')">
++            <v-select v-model="createPoolDialog.policies.search" :items="availableSearchPolicies" :label="$t('search policy')" density="comfortable" />
++          </helpTip>
++          <a href="https://trapexit.github.io/mergerfs/latest/config/functions_categories_policies/#policy-descriptions" target="_blank" class="text-primary text-decoration-underline">
++            {{ $t('see mergerfs documentation for policy descriptions') }}
++          </a>
++          <v-divider class="mt-4 mb-2"></v-divider>
++        </div>
++        <div v-if="createPoolDialog.type === 'bcachefs'">
++          <helpTip :text="$t('pageHelp.pools.create_cache')">
++            <v-select
++              v-model="createPoolDialog.cache_devices"
++              :items="
++                Array.isArray(unassignedDisks)
++                  ? unassignedDisks
++                      .filter((disk) => !createPoolDialog.devices.includes(disk.device))
++                      .map((disk) => ({
++                        title: `${disk.device} (${disk.size_human}) (${disk.serial ? disk.serial : '—'})`,
++                        value: disk.device,
++                      }))
++                  : []
++              "
++              item-title="title"
++              item-value="value"
++              :label="$t('cache devices')"
++              :multiple="true"
++              density="comfortable"
++            />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.pools.create_data_replicas')">
++            <v-text-field v-model.number="createPoolDialog.data_replicas" :label="$t('data replicas')" type="number" min="1" max="3" density="comfortable" />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.pools.create_metadata_replicas')">
++            <v-text-field v-model.number="createPoolDialog.metadata_replicas" :label="$t('metadata replicas')" type="number" min="1" max="3" density="comfortable" />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.pools.create_compression')">
++            <v-select v-model="createPoolDialog.compression" :items="['none', 'lz4', 'gzip', 'zstd']" :label="$t('compression')" density="comfortable" />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.pools.create_bg_compression')">
++            <v-select v-model="createPoolDialog.background_compression" :items="['none', 'lz4', 'gzip', 'zstd']" :label="$t('background compression')" density="comfortable" />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.pools.create_cache_mode')">
++            <v-select v-model="createPoolDialog.cache_mode" :items="['writeback', 'writethrough', 'writearound']" :label="$t('cache mode')" density="comfortable" />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.pools.create_erasure')" inline>
++            <v-switch v-model="createPoolDialog.erasure_code" :label="$t('erasure code')" hide-details density="compact" color="green" inset />
++          </helpTip>
+         </div>
+ 
+         <div v-if="createPoolDialog.type === 'mergerfs'">
+@@ -625,38 +670,56 @@
+           </v-btn>
+           <v-slide-y-transition>
+             <div v-if="createPoolDialog.showAdvanced">
+-              <v-text-field v-if="createPoolDialog.type === 'mergerfs'" v-model="createPoolDialog.mergerfsOptions" :label="$t('mergerfs options')" />
++              <helpTip v-if="createPoolDialog.type === 'mergerfs'" :text="$t('pageHelp.pools.create_mergerfs_options')">
++                <v-text-field v-model="createPoolDialog.mergerfsOptions" :label="$t('mergerfs options')" />
++              </helpTip>
+               <div @click="createPoolDialog.skip_size_check_clicks < 5 ? createPoolDialog.skip_size_check_clicks++ : null">
+-                <v-switch
+-                  v-if="createPoolDialog.type === 'mergerfs'"
+-                  v-model="createPoolDialog.skip_size_check"
+-                  :label="$t('skip size check')"
+-                  hide-details
+-                  density="compact"
+-                  color="red"
+-                  inset
+-                  :disabled="createPoolDialog.skip_size_check_clicks < 5"
+-                />
++                <helpTip v-if="createPoolDialog.type === 'mergerfs'" :text="$t('pageHelp.pools.create_skip_size')" inline>
++                  <v-switch
++                    v-model="createPoolDialog.skip_size_check"
++                    :label="$t('skip size check')"
++                    hide-details
++                    density="compact"
++                    color="red"
++                    inset
++                    :disabled="createPoolDialog.skip_size_check_clicks < 5"
++                  />
++                </helpTip>
+               </div>
+             </div>
+           </v-slide-y-transition>
+         </div>
+-        <v-switch
+-          v-if="createPoolDialog.type === 'mergerfs' || createPoolDialog.type === 'nonraid'"
+-          v-model="createPoolDialog.moveonenospc"
+-          :label="$t('moveonenospc')"
+-          hide-details
+-          density="compact"
+-          color="green"
+-          inset
+-        />
+-        <v-switch v-model="createPoolDialog.automount" :label="$t('automount')" hide-details density="compact" color="green" inset />
+-        <v-switch v-model="createPoolDialog.format" :label="$t('format')" hide-details density="compact" color="red" inset />
+-        <v-switch v-model="createPoolDialog.shared" :label="$t('shared')" hide-details density="compact" color="green" inset />
+-        <v-switch v-if="createPoolDialog.type === 'nonraid'" v-model="createPoolDialog.parity_valid" :label="$t('parity already valid')" hide-details density="compact" color="green" inset />
+-        <v-switch v-model="createPoolDialog.encrypted" :label="$t('encrypt')" density="compact" color="red" inset />
+-        <v-text-field v-if="createPoolDialog.encrypted" v-model="createPoolDialog.passphrase" :label="$t('passphrase')" type="password" :rules="[(v) => !!v || $t('passphrase is required')]" />
+-        <v-switch v-if="createPoolDialog.encrypted" v-model="createPoolDialog.create_keyfile" :label="$t('create keyfile')" hide-details density="compact" color="red" inset />
++        <helpTip v-if="createPoolDialog.type === 'mergerfs' || createPoolDialog.type === 'nonraid'" :text="$t('pageHelp.pools.create_moveonenospc')" inline>
++          <v-switch
++            v-model="createPoolDialog.moveonenospc"
++            :label="$t('moveonenospc')"
++            hide-details
++            density="compact"
++            color="green"
++            inset
++          />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.create_automount')" inline>
++          <v-switch v-model="createPoolDialog.automount" :label="$t('automount')" hide-details density="compact" color="green" inset />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.create_format')" inline>
++          <v-switch v-model="createPoolDialog.format" :label="$t('format')" hide-details density="compact" color="red" inset />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.create_shared')" inline>
++          <v-switch v-model="createPoolDialog.shared" :label="$t('shared')" hide-details density="compact" color="green" inset />
++        </helpTip>
++        <helpTip v-if="createPoolDialog.type === 'nonraid'" :text="$t('pageHelp.pools.create_parity_valid')" inline>
++          <v-switch v-model="createPoolDialog.parity_valid" :label="$t('parity already valid')" hide-details density="compact" color="green" inset />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.create_encrypted')" inline>
++          <v-switch v-model="createPoolDialog.encrypted" :label="$t('encrypt')" density="compact" color="red" inset />
++        </helpTip>
++        <helpTip v-if="createPoolDialog.encrypted" :text="$t('pageHelp.pools.create_passphrase')">
++          <v-text-field v-model="createPoolDialog.passphrase" :label="$t('passphrase')" type="password" :rules="[(v) => !!v || $t('passphrase is required')]" />
++        </helpTip>
++        <helpTip v-if="createPoolDialog.encrypted" :text="$t('pageHelp.pools.create_keyfile')" inline>
++          <v-switch v-model="createPoolDialog.create_keyfile" :label="$t('create keyfile')" hide-details density="compact" color="red" inset />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+@@ -673,7 +736,9 @@
+     <v-card class="pa-0" :title="t('enter passphrase')" prepend-icon="mdi-key" style="max-height: 60vh; display: flex; flex-direction: column">
+       <v-card-text style="overflow: auto" class="pt-2">
+         <v-form>
+-          <v-text-field v-model="passphraseDialog.passphrase" :label="$t('passphrase')" type="password" :rules="[(v) => !!v || $t('passphrase is required')]" />
++          <helpTip :text="$t('pageHelp.pools.mount_passphrase')">
++            <v-text-field v-model="passphraseDialog.passphrase" :label="$t('passphrase')" type="password" :rules="[(v) => !!v || $t('passphrase is required')]" />
++          </helpTip>
+         </v-form>
+       </v-card-text>
+       <v-divider />
+@@ -692,18 +757,26 @@
+       <v-card-text style="overflow: auto">
+         <p class="mb-4">{{ $t('select devices to add to pool') }}</p>
+         <v-form>
+-          <v-select
+-            v-model="addMergerfsDevicesDialog.devices"
+-            :items="Array.isArray(unassignedDisks) ? unassignedDisks.map((disk) => ({ title: `${disk.device} (${disk.size_human || '—'}) (${disk.serial || '—'})`, value: disk.device })) : []"
+-            item-title="title"
+-            item-value="value"
+-            :label="$t('devices')"
+-            :multiple="true"
+-            density="comfortable"
+-          />
+-          <v-text-field v-model="addMergerfsDevicesDialog.passphrase" :label="$t('passphrase (if encrypted)')" type="password" />
+-          <v-switch v-model="addMergerfsDevicesDialog.format" :label="$t('format')" :hint="$t('mergerfs add format')" persistent-hint density="compact" color="red" inset />
+-          <v-select v-if="addMergerfsDevicesDialog.format" v-model="addMergerfsDevicesDialog.filesystem" :items="['xfs', 'ext4', 'btrfs']" :label="$t('filesystem')" :hint="$t('mergerfs new filesystem')" persistent-hint density="comfortable" class="mt-2" />
++          <helpTip :text="$t('pageHelp.pools.add_devices')">
++            <v-select
++              v-model="addMergerfsDevicesDialog.devices"
++              :items="Array.isArray(unassignedDisks) ? unassignedDisks.map((disk) => ({ title: `${disk.device} (${disk.size_human || '—'}) (${disk.serial || '—'})`, value: disk.device })) : []"
++              item-title="title"
++              item-value="value"
++              :label="$t('devices')"
++              :multiple="true"
++              density="comfortable"
++            />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.pools.add_passphrase')">
++            <v-text-field v-model="addMergerfsDevicesDialog.passphrase" :label="$t('passphrase (if encrypted)')" type="password" />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.pools.add_format')" inline>
++            <v-switch v-model="addMergerfsDevicesDialog.format" :label="$t('format')" :hint="$t('mergerfs add format')" persistent-hint density="compact" color="red" inset />
++          </helpTip>
++          <helpTip v-if="addMergerfsDevicesDialog.format" :text="$t('pageHelp.pools.add_filesystem')">
++            <v-select v-model="addMergerfsDevicesDialog.filesystem" :items="['xfs', 'ext4', 'btrfs']" :label="$t('filesystem')" :hint="$t('mergerfs new filesystem')" persistent-hint density="comfortable" class="mt-2" />
++          </helpTip>
+         </v-form>
+       </v-card-text>
+       <v-divider />
+@@ -722,23 +795,27 @@
+       <v-card-text style="overflow: auto">
+         <p class="mb-4">{{ $t('select devices to remove from pool') }}</p>
+         <v-form>
+-          <v-select
+-            v-model="removeMergerfsDevicesDialog.devices"
+-            :items="
+-              removeMergerfsDevicesDialog.pool
+-                ? removeMergerfsDevicesDialog.pool.data_devices.map((device) => ({
+-                    title: `${device.device} (${device.storage?.totalSpace_human || '—'}) (${device.diskInfo?.diskSerial || '—'})`,
+-                    value: device.device,
+-                  }))
+-                : []
+-            "
+-            item-title="title"
+-            item-value="value"
+-            :label="$t('devices')"
+-            :multiple="true"
+-            density="comfortable"
+-          />
+-          <v-switch v-model="removeMergerfsDevicesDialog.unmount" :label="$t('unmount')" hide-details density="compact" color="red" inset />
++          <helpTip :text="$t('pageHelp.pools.remove_devices')">
++            <v-select
++              v-model="removeMergerfsDevicesDialog.devices"
++              :items="
++                removeMergerfsDevicesDialog.pool
++                  ? removeMergerfsDevicesDialog.pool.data_devices.map((device) => ({
++                      title: `${device.device} (${device.storage?.totalSpace_human || '—'}) (${device.diskInfo?.diskSerial || '—'})`,
++                      value: device.device,
++                    }))
++                  : []
++              "
++              item-title="title"
++              item-value="value"
++              :label="$t('devices')"
++              :multiple="true"
++              density="comfortable"
++            />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.pools.remove_unmount')" inline>
++            <v-switch v-model="removeMergerfsDevicesDialog.unmount" :label="$t('unmount')" hide-details density="compact" color="red" inset />
++          </helpTip>
+           <v-alert type="warning" variant="tonal" density="compact" class="mt-2" :text="$t('nonraid remove files')" />
+         </v-form>
+       </v-card-text>
+@@ -756,31 +833,39 @@
+   <v-dialog v-model="replaceMergerfsDeviceDialog.value" max-width="600" persistent>
+     <v-card class="pa-0" :title="t('replace device')" prepend-icon="mdi-file-replace" style="max-height: 60vh; display: flex; flex-direction: column">
+       <v-card-text style="overflow: auto" class="pt-2">
+-        <v-select
+-          v-model="replaceMergerfsDeviceDialog.oldDevice"
+-          :items="
+-            replaceMergerfsDeviceDialog.pool
+-              ? replaceMergerfsDeviceDialog.pool.data_devices.map((device) => ({
+-                  title: `${device.device} (${device.storage?.totalSpace_human || '—'}) (${device.diskInfo?.diskSerial || '—'})`,
+-                  value: device.device,
+-                }))
+-              : []
+-          "
+-          item-title="title"
+-          item-value="value"
+-          :label="$t('old device')"
+-          density="comfortable"
+-        />
+-        <v-select
+-          v-model="replaceMergerfsDeviceDialog.newDevice"
+-          :items="Array.isArray(unassignedDisks) ? unassignedDisks.map((disk) => ({ title: `${disk.device} (${disk.size_human || '—'}) (${disk.serial || '—'})`, value: disk.device })) : []"
+-          item-title="title"
+-          item-value="value"
+-          :label="$t('new device')"
+-          density="comfortable"
+-        />
+-        <v-switch v-model="replaceMergerfsDeviceDialog.format" :label="$t('format')" :hint="$t('mergerfs add format')" persistent-hint density="compact" color="red" inset />
+-        <v-select v-if="replaceMergerfsDeviceDialog.format" v-model="replaceMergerfsDeviceDialog.filesystem" :items="['xfs', 'ext4', 'btrfs']" :label="$t('filesystem')" :hint="$t('mergerfs new filesystem')" persistent-hint density="comfortable" class="mt-2" />
++        <helpTip :text="$t('pageHelp.pools.replace_old')">
++          <v-select
++            v-model="replaceMergerfsDeviceDialog.oldDevice"
++            :items="
++              replaceMergerfsDeviceDialog.pool
++                ? replaceMergerfsDeviceDialog.pool.data_devices.map((device) => ({
++                    title: `${device.device} (${device.storage?.totalSpace_human || '—'}) (${device.diskInfo?.diskSerial || '—'})`,
++                    value: device.device,
++                  }))
++                : []
++            "
++            item-title="title"
++            item-value="value"
++            :label="$t('old device')"
++            density="comfortable"
++          />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.replace_new')">
++          <v-select
++            v-model="replaceMergerfsDeviceDialog.newDevice"
++            :items="Array.isArray(unassignedDisks) ? unassignedDisks.map((disk) => ({ title: `${disk.device} (${disk.size_human || '—'}) (${disk.serial || '—'})`, value: disk.device })) : []"
++            item-title="title"
++            item-value="value"
++            :label="$t('new device')"
++            density="comfortable"
++          />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.replace_format')" inline>
++          <v-switch v-model="replaceMergerfsDeviceDialog.format" :label="$t('format')" :hint="$t('mergerfs add format')" persistent-hint density="compact" color="red" inset />
++        </helpTip>
++        <helpTip v-if="replaceMergerfsDeviceDialog.format" :text="$t('pageHelp.pools.replace_filesystem')">
++          <v-select v-model="replaceMergerfsDeviceDialog.filesystem" :items="['xfs', 'ext4', 'btrfs']" :label="$t('filesystem')" :hint="$t('mergerfs new filesystem')" persistent-hint density="comfortable" class="mt-2" />
++        </helpTip>
+         <v-alert v-if="!replaceMergerfsDeviceDialog.pool?.parity_devices?.length" type="warning" variant="tonal" density="compact" class="mt-4" :text="$t('mergerfs replace without parity')" />
+       </v-card-text>
+       <v-divider />
+@@ -800,33 +885,41 @@
+   <v-dialog v-model="replaceNonRaidDeviceDialog.value" max-width="600" persistent>
+     <v-card class="pa-0" :title="t(replaceNonRaidDeviceDialog.type === 'parity' ? 'replace parity device' : 'replace device')" prepend-icon="mdi-file-replace" style="max-height: 60vh; display: flex; flex-direction: column">
+       <v-card-text style="overflow: auto" class="pt-2">
+-        <v-select
+-          v-model="replaceNonRaidDeviceDialog.slot"
+-          :items="
+-            replaceNonRaidDeviceDialog.pool
+-              ? (replaceNonRaidDeviceDialog.pool[`${replaceNonRaidDeviceDialog.type}_devices`] || []).map((device) => ({
+-                  title: `${device.slot}: ${device.device || t('missing')} (${device.storage?.totalSpace_human || '—'}) (${device.diskInfo?.diskSerial || '—'})`,
+-                  value: device.slot,
+-                }))
+-              : []
+-          "
+-          item-title="title"
+-          item-value="value"
+-          :label="$t('old device')"
+-          density="comfortable"
+-        />
+-        <v-select
+-          v-model="replaceNonRaidDeviceDialog.newDevice"
+-          :items="Array.isArray(unassignedDisks) ? unassignedDisks.map((disk) => ({ title: `${disk.device} (${disk.size_human || '—'}) (${disk.serial || '—'})`, value: disk.device })) : []"
+-          item-title="title"
+-          item-value="value"
+-          :label="$t('new device')"
+-          density="comfortable"
+-          :hint="t(replaceNonRaidDeviceDialog.type === 'parity' ? 'nonraid new parity size' : 'nonraid new data size')"
+-          persistent-hint
+-        />
+-        <v-switch v-model="replaceNonRaidDeviceDialog.format" :label="$t('format')" :hint="t(replaceNonRaidDeviceDialog.type === 'parity' ? 'nonraid replace parity format' : 'nonraid replace format')" persistent-hint color="red" inset />
+-        <v-text-field v-if="replaceNonRaidDeviceDialog.pool?.config?.encrypted" v-model="replaceNonRaidDeviceDialog.passphrase" :label="$t('passphrase (if encrypted)')" type="password" />
++        <helpTip :text="$t('pageHelp.pools.nr_replace_old')">
++          <v-select
++            v-model="replaceNonRaidDeviceDialog.slot"
++            :items="
++              replaceNonRaidDeviceDialog.pool
++                ? (replaceNonRaidDeviceDialog.pool[`${replaceNonRaidDeviceDialog.type}_devices`] || []).map((device) => ({
++                    title: `${device.slot}: ${device.device || t('missing')} (${device.storage?.totalSpace_human || '—'}) (${device.diskInfo?.diskSerial || '—'})`,
++                    value: device.slot,
++                  }))
++                : []
++            "
++            item-title="title"
++            item-value="value"
++            :label="$t('old device')"
++            density="comfortable"
++          />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.nr_replace_new')">
++          <v-select
++            v-model="replaceNonRaidDeviceDialog.newDevice"
++            :items="Array.isArray(unassignedDisks) ? unassignedDisks.map((disk) => ({ title: `${disk.device} (${disk.size_human || '—'}) (${disk.serial || '—'})`, value: disk.device })) : []"
++            item-title="title"
++            item-value="value"
++            :label="$t('new device')"
++            density="comfortable"
++            :hint="t(replaceNonRaidDeviceDialog.type === 'parity' ? 'nonraid new parity size' : 'nonraid new data size')"
++            persistent-hint
++          />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.nr_replace_format')" inline>
++          <v-switch v-model="replaceNonRaidDeviceDialog.format" :label="$t('format')" :hint="t(replaceNonRaidDeviceDialog.type === 'parity' ? 'nonraid replace parity format' : 'nonraid replace format')" persistent-hint color="red" inset />
++        </helpTip>
++        <helpTip v-if="replaceNonRaidDeviceDialog.pool?.config?.encrypted" :text="$t('pageHelp.pools.nr_replace_passphrase')">
++          <v-text-field v-model="replaceNonRaidDeviceDialog.passphrase" :label="$t('passphrase (if encrypted)')" type="password" />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+@@ -858,7 +951,9 @@
+         <p class="font-weight-medium mb-3">disk{{ removeNonRaidDeviceDialog.device?.slot }}: {{ removeNonRaidDeviceDialog.device?.device }} ({{ removeNonRaidDeviceDialog.device?.diskInfo?.diskSerial || '—' }})</p>
+         <p class="mb-3">{{ $t('nonraid remove files') }}</p>
+         <v-alert v-if="removeNonRaidDeviceDialog.pool?.parity_devices?.length" type="warning" variant="tonal" density="compact">{{ $t('nonraid remove parity') }}</v-alert>
+-        <v-text-field v-if="removeNonRaidDeviceDialog.pool?.config?.encrypted" v-model="removeNonRaidDeviceDialog.passphrase" :label="$t('passphrase (if encrypted)')" type="password" class="mt-3" />
++        <helpTip v-if="removeNonRaidDeviceDialog.pool?.config?.encrypted" :text="$t('pageHelp.pools.nr_remove_passphrase')">
++          <v-text-field v-model="removeNonRaidDeviceDialog.passphrase" :label="$t('passphrase (if encrypted)')" type="password" class="mt-3" />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+@@ -1083,26 +1178,32 @@
+     <v-card class="pa-0" :title="t('add parity devices')" prepend-icon="mdi-harddisk-plus" style="max-height: 60vh; display: flex; flex-direction: column">
+       <v-card-text style="overflow: auto">
+         <p class="mb-4">{{ $t('select devices to add as parity') }}</p>
+-        <v-select
+-          v-model="addMergerfsParityDevicesDialog.devices"
+-          :items="Array.isArray(unassignedDisks) ? unassignedDisks.map((disk) => ({ title: `${disk.device} (${disk.size_human || '—'}) (${disk.serial || '—'})`, value: disk.device })) : []"
+-          item-title="title"
+-          item-value="value"
+-          :label="$t('devices')"
+-          :multiple="true"
+-          density="comfortable"
+-        />
+-        <v-switch v-model="addMergerfsParityDevicesDialog.format" :label="$t('format')" hide-details density="compact" color="red" inset />
+-        <div @click="addMergerfsParityDevicesDialog.skip_size_check_clicks < 5 ? addMergerfsParityDevicesDialog.skip_size_check_clicks++ : null">
+-          <v-switch
+-            v-model="addMergerfsParityDevicesDialog.skip_size_check"
+-            :label="$t('skip size check')"
+-            hide-details
+-            density="compact"
+-            color="red"
+-            inset
+-            :disabled="addMergerfsParityDevicesDialog.skip_size_check_clicks < 5"
++        <helpTip :text="$t('pageHelp.pools.sr_add_devices')">
++          <v-select
++            v-model="addMergerfsParityDevicesDialog.devices"
++            :items="Array.isArray(unassignedDisks) ? unassignedDisks.map((disk) => ({ title: `${disk.device} (${disk.size_human || '—'}) (${disk.serial || '—'})`, value: disk.device })) : []"
++            item-title="title"
++            item-value="value"
++            :label="$t('devices')"
++            :multiple="true"
++            density="comfortable"
+           />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.sr_add_format')" inline>
++          <v-switch v-model="addMergerfsParityDevicesDialog.format" :label="$t('format')" hide-details density="compact" color="red" inset />
++        </helpTip>
++        <div @click="addMergerfsParityDevicesDialog.skip_size_check_clicks < 5 ? addMergerfsParityDevicesDialog.skip_size_check_clicks++ : null">
++          <helpTip :text="$t('pageHelp.pools.sr_add_skip')" inline>
++            <v-switch
++              v-model="addMergerfsParityDevicesDialog.skip_size_check"
++              :label="$t('skip size check')"
++              hide-details
++              density="compact"
++              color="red"
++              inset
++              :disabled="addMergerfsParityDevicesDialog.skip_size_check_clicks < 5"
++            />
++          </helpTip>
+         </div>
+       </v-card-text>
+       <v-divider />
+@@ -1131,23 +1232,27 @@
+       <v-card-text style="overflow: auto">
+         <p class="mb-4">{{ $t('select parity devices to remove') }}</p>
+         <v-form>
+-          <v-select
+-            v-model="removeMergerfsParityDevicesDialog.devices"
+-            :items="
+-              removeMergerfsParityDevicesDialog.pool
+-                ? removeMergerfsParityDevicesDialog.pool.parity_devices.map((device) => ({
+-                    title: `${device.device} (${device.storage?.totalSpace_human || '—'}) (${device.diskInfo?.diskSerial || '—'})`,
+-                    value: device.device,
+-                  }))
+-                : []
+-            "
+-            item-title="title"
+-            item-value="value"
+-            :label="$t('devices')"
+-            :multiple="true"
+-            density="comfortable"
+-          />
+-          <v-switch v-model="removeMergerfsParityDevicesDialog.unmount" :label="$t('unmount')" hide-details density="compact" color="red" inset />
++          <helpTip :text="$t('pageHelp.pools.sr_remove_devices')">
++            <v-select
++              v-model="removeMergerfsParityDevicesDialog.devices"
++              :items="
++                removeMergerfsParityDevicesDialog.pool
++                  ? removeMergerfsParityDevicesDialog.pool.parity_devices.map((device) => ({
++                      title: `${device.device} (${device.storage?.totalSpace_human || '—'}) (${device.diskInfo?.diskSerial || '—'})`,
++                      value: device.device,
++                    }))
++                  : []
++              "
++              item-title="title"
++              item-value="value"
++              :label="$t('devices')"
++              :multiple="true"
++              density="comfortable"
++            />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.pools.sr_remove_unmount')" inline>
++            <v-switch v-model="removeMergerfsParityDevicesDialog.unmount" :label="$t('unmount')" hide-details density="compact" color="red" inset />
++          </helpTip>
+         </v-form>
+       </v-card-text>
+       <v-divider />
+@@ -1165,40 +1270,48 @@
+     <v-card class="pa-0" :title="t('replace parity device')" prepend-icon="mdi-file-replace" style="max-height: 60vh; display: flex; flex-direction: column">
+       <v-card-text style="overflow: auto" class="pt-2">
+         <v-form>
+-          <v-select
+-            v-model="replaceMergerfsParityDeviceDialog.oldDevice"
+-            :items="
+-              replaceMergerfsParityDeviceDialog.pool
+-                ? replaceMergerfsParityDeviceDialog.pool.parity_devices.map((device) => ({
+-                    title: `${device.device} (${device.storage?.totalSpace_human || '—'}) (${device.diskInfo?.diskSerial || '—'})`,
+-                    value: device.device,
+-                  }))
+-                : []
+-            "
+-            item-title="title"
+-            item-value="value"
+-            :label="$t('old device')"
+-            density="comfortable"
+-          />
+-          <v-select
+-            v-model="replaceMergerfsParityDeviceDialog.newDevice"
+-            :items="Array.isArray(unassignedDisks) ? unassignedDisks.map((disk) => ({ title: `${disk.device} (${disk.size_human || '—'}) (${disk.serial || '—'})`, value: disk.device })) : []"
+-            item-title="title"
+-            item-value="value"
+-            :label="$t('new device')"
+-            density="comfortable"
+-          />
+-          <v-switch v-model="replaceMergerfsParityDeviceDialog.format" :label="$t('format')" hide-details density="compact" color="red" inset />
+-          <div @click="replaceMergerfsParityDeviceDialog.skip_size_check_clicks < 5 ? replaceMergerfsParityDeviceDialog.skip_size_check_clicks++ : null">
+-            <v-switch
+-              v-model="replaceMergerfsParityDeviceDialog.skip_size_check"
+-              :label="$t('skip size check')"
+-              hide-details
+-              density="compact"
+-              color="red"
+-              inset
+-              :disabled="replaceMergerfsParityDeviceDialog.skip_size_check_clicks < 5"
++          <helpTip :text="$t('pageHelp.pools.sr_replace_old')">
++            <v-select
++              v-model="replaceMergerfsParityDeviceDialog.oldDevice"
++              :items="
++                replaceMergerfsParityDeviceDialog.pool
++                  ? replaceMergerfsParityDeviceDialog.pool.parity_devices.map((device) => ({
++                      title: `${device.device} (${device.storage?.totalSpace_human || '—'}) (${device.diskInfo?.diskSerial || '—'})`,
++                      value: device.device,
++                    }))
++                  : []
++              "
++              item-title="title"
++              item-value="value"
++              :label="$t('old device')"
++              density="comfortable"
+             />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.pools.sr_replace_new')">
++            <v-select
++              v-model="replaceMergerfsParityDeviceDialog.newDevice"
++              :items="Array.isArray(unassignedDisks) ? unassignedDisks.map((disk) => ({ title: `${disk.device} (${disk.size_human || '—'}) (${disk.serial || '—'})`, value: disk.device })) : []"
++              item-title="title"
++              item-value="value"
++              :label="$t('new device')"
++              density="comfortable"
++            />
++          </helpTip>
++          <helpTip :text="$t('pageHelp.pools.sr_replace_format')" inline>
++            <v-switch v-model="replaceMergerfsParityDeviceDialog.format" :label="$t('format')" hide-details density="compact" color="red" inset />
++          </helpTip>
++          <div @click="replaceMergerfsParityDeviceDialog.skip_size_check_clicks < 5 ? replaceMergerfsParityDeviceDialog.skip_size_check_clicks++ : null">
++            <helpTip :text="$t('pageHelp.pools.sr_replace_skip')" inline>
++              <v-switch
++                v-model="replaceMergerfsParityDeviceDialog.skip_size_check"
++                :label="$t('skip size check')"
++                hide-details
++                density="compact"
++                color="red"
++                inset
++                :disabled="replaceMergerfsParityDeviceDialog.skip_size_check_clicks < 5"
++              />
++            </helpTip>
+           </div>
+         </v-form>
+       </v-card-text>
+@@ -1228,18 +1341,28 @@
+     <v-card class="pa-0" :title="t('add device')" prepend-icon="mdi-harddisk-plus" style="max-height: 60vh; display: flex; flex-direction: column">
+       <v-card-text style="overflow: auto">
+         <p class="mb-4">{{ $t('select device to add to pool') }}</p>
+-        <v-select
+-          v-model="addNonRaidDeviceDialog.device"
+-          :items="Array.isArray(unassignedDisks) ? unassignedDisks.map((disk) => ({ title: `${disk.device} (${disk.size_human || '—'}) (${disk.serial || '—'})`, value: disk.device })) : []"
+-          item-title="title"
+-          item-value="value"
+-          :label="$t('device')"
+-          density="comfortable"
+-        />
+-        <v-select v-model="addNonRaidDeviceDialog.filesystem" :items="addNonRaidDeviceDialog.filesystems" :label="$t('filesystem')" density="comfortable" />
+-        <v-text-field v-model="addNonRaidDeviceDialog.passphrase" :label="$t('passphrase (if encrypted)')" type="password" />
+-        <v-switch v-model="addNonRaidDeviceDialog.format" :label="$t('format')" :hint="$t('nonraid add format')" persistent-hint density="compact" color="red" inset />
+-        <v-switch v-model="addNonRaidDeviceDialog.parity_valid" :label="$t('parity valid')" :hint="$t('nonraid add parity valid')" persistent-hint density="compact" color="green" inset />
++        <helpTip :text="$t('pageHelp.pools.nr_add_device')">
++          <v-select
++            v-model="addNonRaidDeviceDialog.device"
++            :items="Array.isArray(unassignedDisks) ? unassignedDisks.map((disk) => ({ title: `${disk.device} (${disk.size_human || '—'}) (${disk.serial || '—'})`, value: disk.device })) : []"
++            item-title="title"
++            item-value="value"
++            :label="$t('device')"
++            density="comfortable"
++          />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.nr_add_filesystem')">
++          <v-select v-model="addNonRaidDeviceDialog.filesystem" :items="addNonRaidDeviceDialog.filesystems" :label="$t('filesystem')" density="comfortable" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.nr_add_passphrase')">
++          <v-text-field v-model="addNonRaidDeviceDialog.passphrase" :label="$t('passphrase (if encrypted)')" type="password" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.nr_add_format')" inline>
++          <v-switch v-model="addNonRaidDeviceDialog.format" :label="$t('format')" :hint="$t('nonraid add format')" persistent-hint density="compact" color="red" inset />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.nr_add_parity_valid')" inline>
++          <v-switch v-model="addNonRaidDeviceDialog.parity_valid" :label="$t('parity valid')" :hint="$t('nonraid add parity valid')" persistent-hint density="compact" color="green" inset />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+@@ -1262,14 +1385,16 @@
+       <v-card-text style="overflow: auto">
+         <p class="mb-4">{{ $t('select devices to add as parity') }}</p>
+         <v-form>
+-          <v-select
+-            v-model="addNonRaidParityDialog.device"
+-            :items="Array.isArray(unassignedDisks) ? unassignedDisks.map((disk) => ({ title: `${disk.device} (${disk.size_human || '—'}) (${disk.serial || '—'})`, value: disk.device })) : []"
+-            item-title="title"
+-            item-value="value"
+-            :label="$t('device')"
+-            density="comfortable"
+-          />
++          <helpTip :text="$t('pageHelp.pools.nr_parity_device')">
++            <v-select
++              v-model="addNonRaidParityDialog.device"
++              :items="Array.isArray(unassignedDisks) ? unassignedDisks.map((disk) => ({ title: `${disk.device} (${disk.size_human || '—'}) (${disk.serial || '—'})`, value: disk.device })) : []"
++              item-title="title"
++              item-value="value"
++              :label="$t('device')"
++              density="comfortable"
++            />
++          </helpTip>
+         </v-form>
+       </v-card-text>
+       <v-divider />
+@@ -1287,16 +1412,18 @@
+     <v-card class="pa-0" :title="t('snapraid operation')" prepend-icon="mdi-database-check" style="max-height: 60vh; display: flex; flex-direction: column">
+       <v-card-text style="overflow: auto">
+         <p class="mb-4">{{ $t('select the snapraid operation to be performed') }}</p>
+-        <v-select
+-          v-model="snapraidOperationDialog.operation"
+-          :items="
+-            snapraidOperationDialog.pool && snapraidOperationDialog.pool.status && snapraidOperationDialog.pool.status.parity_operation
+-              ? ['sync', 'check', 'scrub', 'status', 'force_stop']
+-              : ['sync', 'check', 'scrub', 'status']
+-          "
+-          :label="$t('operation')"
+-          density="comfortable"
+-        />
++        <helpTip :text="$t('pageHelp.pools.sr_operation')">
++          <v-select
++            v-model="snapraidOperationDialog.operation"
++            :items="
++              snapraidOperationDialog.pool && snapraidOperationDialog.pool.status && snapraidOperationDialog.pool.status.parity_operation
++                ? ['sync', 'check', 'scrub', 'status', 'force_stop']
++                : ['sync', 'check', 'scrub', 'status']
++            "
++            :label="$t('operation')"
++            density="comfortable"
++          />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+@@ -1313,8 +1440,12 @@
+     <v-card class="pa-0" :title="t('nonraid operation')" prepend-icon="mdi-database-check" style="max-height: 60vh; display: flex; flex-direction: column">
+       <v-card-text style="overflow: auto">
+         <p class="mb-4">{{ $t('select the nonraid operation to be performed') }}</p>
+-        <v-select v-model="nonRaidOperationDialog.operation" :items="nonRaidOperationDialog.operations" :label="$t('operation')" density="comfortable" />
+-        <v-select v-if="nonRaidOperationDialog.operation === 'check'" v-model="nonRaidOperationDialog.option" :items="nonRaidOperationDialog.options" :label="$t('options')" density="comfortable" />
++        <helpTip :text="$t('pageHelp.pools.nr_operation')">
++          <v-select v-model="nonRaidOperationDialog.operation" :items="nonRaidOperationDialog.operations" :label="$t('operation')" density="comfortable" />
++        </helpTip>
++        <helpTip v-if="nonRaidOperationDialog.operation === 'check'" :text="$t('pageHelp.pools.nr_option')">
++          <v-select v-model="nonRaidOperationDialog.option" :items="nonRaidOperationDialog.options" :label="$t('options')" density="comfortable" />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+@@ -1331,8 +1462,12 @@
+     <v-card class="pa-0" :title="t('btrfs operation')" prepend-icon="mdi-database-check" style="max-height: 60vh; display: flex; flex-direction: column">
+       <v-card-text style="overflow: auto">
+         <p class="mb-4">{{ $t('select the btrfs operation to be performed') }}</p>
+-        <v-select v-model="multiOperationDialog.operation" :items="multiOperationDialog.operations" :label="$t('operation')" density="comfortable" />
+-        <v-select v-model="multiOperationDialog.option" :items="multiOperationDialog.options" :label="$t('options')" density="comfortable" />
++        <helpTip :text="$t('pageHelp.pools.btrfs_operation')">
++          <v-select v-model="multiOperationDialog.operation" :items="multiOperationDialog.operations" :label="$t('operation')" density="comfortable" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.btrfs_option')">
++          <v-select v-model="multiOperationDialog.option" :items="multiOperationDialog.options" :label="$t('options')" density="comfortable" />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+@@ -1356,122 +1491,134 @@
+     <v-card class="pa-0" :title="t('btrfs settings')" prepend-icon="mdi-cog" style="max-height: 80vh; display: flex; flex-direction: column">
+       <v-card-text style="overflow: auto; flex: 1">
+         <span class="text-title-medium font-weight-medium">{{ $t('btrfs schedules') }}</span>
+-        <div class="d-flex align-center mb-4">
+-          <v-switch v-model="btrfsSettingsDialog.scrub.enabled" hide-details="auto" density="compact" color="green" inset class="mr-2 flex-grow-0" />
+-          <span class="text-body-1 mr-4" style="min-width: 60px">{{ $t('scrub') }}</span>
+-          <v-text-field
+-            v-model="btrfsSettingsDialog.scrub.schedule"
+-            :label="$t('scrub schedule (cron)')"
+-            :disabled="!btrfsSettingsDialog.scrub.enabled"
+-            hide-details="auto"
+-            density="compact"
+-            append-inner-icon="mdi-calendar-clock"
+-            @click:append-inner="openCronDialog(btrfsSettingsDialog.scrub.schedule, (schedule) => (btrfsSettingsDialog.scrub.schedule = schedule))"
+-          />
+-        </div>
+-        <div class="d-flex align-center mb-4" v-if="btrfsSettingsDialog.pool.type === 'btrfs' && btrfsSettingsDialog.pool.data_devices.length > 1">
+-          <v-switch v-model="btrfsSettingsDialog.balance.enabled" hide-details="auto" density="compact" color="green" inset class="mr-2 flex-grow-0" />
+-          <span class="text-body-1 mr-4" style="min-width: 60px">{{ $t('balance') }}</span>
+-          <v-text-field
+-            v-model="btrfsSettingsDialog.balance.schedule"
+-            :label="$t('balance schedule (cron)')"
+-            :disabled="!btrfsSettingsDialog.balance.enabled"
+-            hide-details="auto"
+-            density="compact"
+-            append-inner-icon="mdi-calendar-clock"
+-            @click:append-inner="openCronDialog(btrfsSettingsDialog.balance.schedule, (schedule) => (btrfsSettingsDialog.balance.schedule = schedule))"
+-          />
+-        </div>
++        <helpTip :text="$t('pageHelp.pools.btrfs_scrub_on') + ' ' + $t('pageHelp.pools.btrfs_scrub_when')">
++          <div class="d-flex align-center mb-4">
++            <v-switch v-model="btrfsSettingsDialog.scrub.enabled" hide-details="auto" density="compact" color="green" inset class="mr-2 flex-grow-0" />
++            <span class="text-body-1 mr-4" style="min-width: 60px">{{ $t('scrub') }}</span>
++            <v-text-field
++              v-model="btrfsSettingsDialog.scrub.schedule"
++              :label="$t('scrub schedule (cron)')"
++              :disabled="!btrfsSettingsDialog.scrub.enabled"
++              hide-details="auto"
++              density="compact"
++              append-inner-icon="mdi-calendar-clock"
++              @click:append-inner="openCronDialog(btrfsSettingsDialog.scrub.schedule, (schedule) => (btrfsSettingsDialog.scrub.schedule = schedule))"
++            />
++          </div>
++        </helpTip>
++        <helpTip v-if="btrfsSettingsDialog.pool.type === 'btrfs' && btrfsSettingsDialog.pool.data_devices.length > 1" :text="$t('pageHelp.pools.btrfs_balance_on') + ' ' + $t('pageHelp.pools.btrfs_balance_when')">
++          <div class="d-flex align-center mb-4">
++            <v-switch v-model="btrfsSettingsDialog.balance.enabled" hide-details="auto" density="compact" color="green" inset class="mr-2 flex-grow-0" />
++            <span class="text-body-1 mr-4" style="min-width: 60px">{{ $t('balance') }}</span>
++            <v-text-field
++              v-model="btrfsSettingsDialog.balance.schedule"
++              :label="$t('balance schedule (cron)')"
++              :disabled="!btrfsSettingsDialog.balance.enabled"
++              hide-details="auto"
++              density="compact"
++              append-inner-icon="mdi-calendar-clock"
++              @click:append-inner="openCronDialog(btrfsSettingsDialog.balance.schedule, (schedule) => (btrfsSettingsDialog.balance.schedule = schedule))"
++            />
++          </div>
++        </helpTip>
+         <v-divider class="mt-6 mb-4"></v-divider>
+         <span class="text-title-medium font-weight-medium">{{ $t('usage alerts') }}</span>
+         <v-row class="mt-4">
+           <v-col cols="12" md="6">
+-            <v-text-field v-model="btrfsSettingsDialog.usage_alert.warning" :label="$t('warning')" type="number" suffix="%" hide-details="auto" />
++            <helpTip :text="$t('pageHelp.pools.btrfs_warning')">
++              <v-text-field v-model="btrfsSettingsDialog.usage_alert.warning" :label="$t('warning')" type="number" suffix="%" hide-details="auto" />
++            </helpTip>
+           </v-col>
+           <v-col cols="12" md="6">
+-            <v-text-field v-model="btrfsSettingsDialog.usage_alert.alert" :label="$t('alert')" type="number" suffix="%" hide-details="auto" />
++            <helpTip :text="$t('pageHelp.pools.btrfs_alert')">
++              <v-text-field v-model="btrfsSettingsDialog.usage_alert.alert" :label="$t('alert')" type="number" suffix="%" hide-details="auto" />
++            </helpTip>
+           </v-col>
+         </v-row>
+         <v-divider class="mt-6 mb-4"></v-divider>
+         <span class="text-title-medium font-weight-medium">{{ $t('spindown') }}</span>
+-        <div v-if="btrfsSettingsDialog.pool && btrfsSettingsDialog.pool.data_devices.length > 0" class="mt-4">
+-          <div class="d-flex align-center justify-space-between mb-2">
+-            <span class="text-body-2 font-weight-medium">{{ $t('data devices') }}</span>
+-            <v-btn
+-              v-if="getAvailableSpindownDevices(btrfsSettingsDialog.pool, btrfsSettingsDialog.pool.data_devices, btrfsSettingsDialog.spindown.data_devices).length > 0"
+-              variant="text"
+-              size="small"
+-              color="success"
+-              prepend-icon="mdi-plus"
+-              @click="openAddSpindownDeviceDialog('btrfs-data', btrfsSettingsDialog.pool, btrfsSettingsDialog.pool.data_devices, btrfsSettingsDialog.spindown.data_devices)"
+-            >
+-              {{ $t('add') }}
+-            </v-btn>
++        <helpTip v-if="btrfsSettingsDialog.pool && btrfsSettingsDialog.pool.data_devices.length > 0" :text="$t('pageHelp.pools.spindown')">
++          <div class="mt-4">
++            <div class="d-flex align-center justify-space-between mb-2">
++              <span class="text-body-2 font-weight-medium">{{ $t('data devices') }}</span>
++              <v-btn
++                v-if="getAvailableSpindownDevices(btrfsSettingsDialog.pool, btrfsSettingsDialog.pool.data_devices, btrfsSettingsDialog.spindown.data_devices).length > 0"
++                variant="text"
++                size="small"
++                color="success"
++                prepend-icon="mdi-plus"
++                @click="openAddSpindownDeviceDialog('btrfs-data', btrfsSettingsDialog.pool, btrfsSettingsDialog.pool.data_devices, btrfsSettingsDialog.spindown.data_devices)"
++              >
++                {{ $t('add') }}
++              </v-btn>
++            </div>
++            <v-sheet v-if="!btrfsSettingsDialog.spindown.data_devices.length" border rounded class="pa-4 text-center text-medium-emphasis mb-2">
++              {{ $t('no devices') }}
++            </v-sheet>
++            <v-sheet v-for="(spindownDevice, idx) in btrfsSettingsDialog.spindown.data_devices" :key="idx" border rounded class="pa-3 mb-2">
++              <v-row align="center" no-gutters>
++                <v-col class="flex-grow-1">
++                  <span class="text-body-2">{{ spindownDevice.device }}</span>
++                </v-col>
++                <v-col class="flex-grow-0 pl-2" style="min-width: 120px">
++                  <v-text-field
++                    v-model.number="spindownDevice.value"
++                    type="number"
++                    density="compact"
++                    :placeholder="$t('spindown (min)')"
++                    hide-details
++                    variant="outlined"
++                    @blur="ensureSpindownNull(spindownDevice)"
++                  />
++                </v-col>
++                <v-col class="flex-grow-0 pl-2">
++                  <v-btn icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(btrfsSettingsDialog.spindown.data_devices, spindownDevice.slot)" />
++                </v-col>
++              </v-row>
++            </v-sheet>
+           </div>
+-          <v-sheet v-if="!btrfsSettingsDialog.spindown.data_devices.length" border rounded class="pa-4 text-center text-medium-emphasis mb-2">
+-            {{ $t('no devices') }}
+-          </v-sheet>
+-          <v-sheet v-for="(spindownDevice, idx) in btrfsSettingsDialog.spindown.data_devices" :key="idx" border rounded class="pa-3 mb-2">
+-            <v-row align="center" no-gutters>
+-              <v-col class="flex-grow-1">
+-                <span class="text-body-2">{{ spindownDevice.device }}</span>
+-              </v-col>
+-              <v-col class="flex-grow-0 pl-2" style="min-width: 120px">
+-                <v-text-field
+-                  v-model.number="spindownDevice.value"
+-                  type="number"
+-                  density="compact"
+-                  :placeholder="$t('spindown (min)')"
+-                  hide-details
+-                  variant="outlined"
+-                  @blur="ensureSpindownNull(spindownDevice)"
+-                />
+-              </v-col>
+-              <v-col class="flex-grow-0 pl-2">
+-                <v-btn icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(btrfsSettingsDialog.spindown.data_devices, spindownDevice.slot)" />
+-              </v-col>
+-            </v-row>
+-          </v-sheet>
+-        </div>
+-        <div v-if="btrfsSettingsDialog.pool && btrfsSettingsDialog.pool.parity_devices.length > 0" class="mt-6">
+-          <div class="d-flex align-center justify-space-between mb-2">
+-            <span class="text-body-2 font-weight-medium">{{ $t('parity devices') }}</span>
+-            <v-btn
+-              v-if="getAvailableSpindownDevices(btrfsSettingsDialog.pool, btrfsSettingsDialog.pool.parity_devices, btrfsSettingsDialog.spindown.parity_devices).length > 0"
+-              variant="text"
+-              size="small"
+-              color="success"
+-              prepend-icon="mdi-plus"
+-              @click="openAddSpindownDeviceDialog('btrfs-parity', btrfsSettingsDialog.pool, btrfsSettingsDialog.pool.parity_devices, btrfsSettingsDialog.spindown.parity_devices)"
+-            >
+-              {{ $t('add') }}
+-            </v-btn>
++        </helpTip>
++        <helpTip v-if="btrfsSettingsDialog.pool && btrfsSettingsDialog.pool.parity_devices.length > 0" :text="$t('pageHelp.pools.spindown')">
++          <div class="mt-6">
++            <div class="d-flex align-center justify-space-between mb-2">
++              <span class="text-body-2 font-weight-medium">{{ $t('parity devices') }}</span>
++              <v-btn
++                v-if="getAvailableSpindownDevices(btrfsSettingsDialog.pool, btrfsSettingsDialog.pool.parity_devices, btrfsSettingsDialog.spindown.parity_devices).length > 0"
++                variant="text"
++                size="small"
++                color="success"
++                prepend-icon="mdi-plus"
++                @click="openAddSpindownDeviceDialog('btrfs-parity', btrfsSettingsDialog.pool, btrfsSettingsDialog.pool.parity_devices, btrfsSettingsDialog.spindown.parity_devices)"
++              >
++                {{ $t('add') }}
++              </v-btn>
++            </div>
++            <v-sheet v-if="!btrfsSettingsDialog.spindown.parity_devices.length" border rounded class="pa-4 text-center text-medium-emphasis mb-2">
++              {{ $t('no devices') }}
++            </v-sheet>
++            <v-sheet v-for="(spindownDevice, idx) in btrfsSettingsDialog.spindown.parity_devices" :key="idx" border rounded class="pa-3 mb-2">
++              <v-row align="center" no-gutters>
++                <v-col class="flex-grow-1">
++                  <span class="text-body-2">{{ spindownDevice.device }}</span>
++                </v-col>
++                <v-col class="flex-grow-0 pl-2" style="min-width: 120px">
++                  <v-text-field
++                    v-model.number="spindownDevice.value"
++                    type="number"
++                    density="compact"
++                    :placeholder="$t('spindown (min)')"
++                    hide-details
++                    variant="outlined"
++                    @blur="ensureSpindownNull(spindownDevice)"
++                  />
++                </v-col>
++                <v-col class="flex-grow-0 pl-2">
++                  <v-btn icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(btrfsSettingsDialog.spindown.parity_devices, spindownDevice.slot)" />
++                </v-col>
++              </v-row>
++            </v-sheet>
+           </div>
+-          <v-sheet v-if="!btrfsSettingsDialog.spindown.parity_devices.length" border rounded class="pa-4 text-center text-medium-emphasis mb-2">
+-            {{ $t('no devices') }}
+-          </v-sheet>
+-          <v-sheet v-for="(spindownDevice, idx) in btrfsSettingsDialog.spindown.parity_devices" :key="idx" border rounded class="pa-3 mb-2">
+-            <v-row align="center" no-gutters>
+-              <v-col class="flex-grow-1">
+-                <span class="text-body-2">{{ spindownDevice.device }}</span>
+-              </v-col>
+-              <v-col class="flex-grow-0 pl-2" style="min-width: 120px">
+-                <v-text-field
+-                  v-model.number="spindownDevice.value"
+-                  type="number"
+-                  density="compact"
+-                  :placeholder="$t('spindown (min)')"
+-                  hide-details
+-                  variant="outlined"
+-                  @blur="ensureSpindownNull(spindownDevice)"
+-                />
+-              </v-col>
+-              <v-col class="flex-grow-0 pl-2">
+-                <v-btn icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(btrfsSettingsDialog.spindown.parity_devices, spindownDevice.slot)" />
+-              </v-col>
+-            </v-row>
+-          </v-sheet>
+-        </div>
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+@@ -1489,60 +1636,71 @@
+       <v-card-text style="overflow: auto; flex: 1">
+         <template v-if="mergerfsSettingsDialog.pool?.parity_devices?.length > 0">
+           <span class="text-title-medium font-weight-medium">{{ $t('snapraid schedules') }}</span>
+-          <div class="d-flex align-center mt-2 mb-4">
+-            <v-switch v-model="mergerfsSettingsDialog.sync.enabled" hide-details="auto" density="compact" color="green" inset class="mr-2 flex-grow-0" />
+-            <span class="text-body-1 mr-4" style="min-width: 60px">{{ $t('sync') }}</span>
+-            <v-text-field
+-              v-model="mergerfsSettingsDialog.sync.schedule"
+-              :label="$t('sync schedule (cron)')"
+-              :disabled="!mergerfsSettingsDialog.sync.enabled"
+-              hide-details="auto"
+-              density="compact"
+-              append-inner-icon="mdi-calendar-clock"
+-              @click:append-inner="openCronDialog(mergerfsSettingsDialog.sync.schedule, (schedule) => (mergerfsSettingsDialog.sync.schedule = schedule))"
+-            />
+-          </div>
+-          <div class="d-flex align-center mb-4">
+-            <v-switch v-model="mergerfsSettingsDialog.sync.check.enabled" hide-details="auto" density="compact" color="green" inset class="mr-2 flex-grow-0" />
+-            <span class="text-body-1 mr-4" style="min-width: 60px">{{ $t('check') }}</span>
+-            <v-text-field
+-              v-model="mergerfsSettingsDialog.sync.check.schedule"
+-              :label="$t('check schedule (cron)')"
+-              :disabled="!mergerfsSettingsDialog.sync.check.enabled"
+-              hide-details="auto"
+-              density="compact"
+-              append-inner-icon="mdi-calendar-clock"
+-              @click:append-inner="openCronDialog(mergerfsSettingsDialog.sync.check.schedule, (schedule) => (mergerfsSettingsDialog.sync.check.schedule = schedule))"
+-            />
+-          </div>
+-          <div class="d-flex align-center mb-4">
+-            <v-switch v-model="mergerfsSettingsDialog.sync.scrub.enabled" hide-details="auto" density="compact" color="green" inset class="mr-2 flex-grow-0" />
+-            <span class="text-body-1 mr-4" style="min-width: 60px">{{ $t('scrub') }}</span>
+-            <v-text-field
+-              v-model="mergerfsSettingsDialog.sync.scrub.schedule"
+-              :label="$t('scrub schedule (cron)')"
+-              :disabled="!mergerfsSettingsDialog.sync.scrub.enabled"
+-              hide-details="auto"
+-              density="compact"
+-              append-inner-icon="mdi-calendar-clock"
+-              @click:append-inner="openCronDialog(mergerfsSettingsDialog.sync.scrub.schedule, (schedule) => (mergerfsSettingsDialog.sync.scrub.schedule = schedule))"
+-            />
+-          </div>
++          <helpTip :text="$t('pageHelp.pools.sr_sync_on') + ' ' + $t('pageHelp.pools.sr_sync_when')">
++            <div class="d-flex align-center mt-2 mb-4">
++              <v-switch v-model="mergerfsSettingsDialog.sync.enabled" hide-details="auto" density="compact" color="green" inset class="mr-2 flex-grow-0" />
++              <span class="text-body-1 mr-4" style="min-width: 60px">{{ $t('sync') }}</span>
++              <v-text-field
++                v-model="mergerfsSettingsDialog.sync.schedule"
++                :label="$t('sync schedule (cron)')"
++                :disabled="!mergerfsSettingsDialog.sync.enabled"
++                hide-details="auto"
++                density="compact"
++                append-inner-icon="mdi-calendar-clock"
++                @click:append-inner="openCronDialog(mergerfsSettingsDialog.sync.schedule, (schedule) => (mergerfsSettingsDialog.sync.schedule = schedule))"
++              />
++            </div>
++          </helpTip>
++          <helpTip :text="$t('pageHelp.pools.sr_check_on') + ' ' + $t('pageHelp.pools.sr_check_when')">
++            <div class="d-flex align-center mb-4">
++              <v-switch v-model="mergerfsSettingsDialog.sync.check.enabled" hide-details="auto" density="compact" color="green" inset class="mr-2 flex-grow-0" />
++              <span class="text-body-1 mr-4" style="min-width: 60px">{{ $t('check') }}</span>
++              <v-text-field
++                v-model="mergerfsSettingsDialog.sync.check.schedule"
++                :label="$t('check schedule (cron)')"
++                :disabled="!mergerfsSettingsDialog.sync.check.enabled"
++                hide-details="auto"
++                density="compact"
++                append-inner-icon="mdi-calendar-clock"
++                @click:append-inner="openCronDialog(mergerfsSettingsDialog.sync.check.schedule, (schedule) => (mergerfsSettingsDialog.sync.check.schedule = schedule))"
++              />
++            </div>
++          </helpTip>
++          <helpTip :text="$t('pageHelp.pools.sr_scrub_on') + ' ' + $t('pageHelp.pools.sr_scrub_when')">
++            <div class="d-flex align-center mb-4">
++              <v-switch v-model="mergerfsSettingsDialog.sync.scrub.enabled" hide-details="auto" density="compact" color="green" inset class="mr-2 flex-grow-0" />
++              <span class="text-body-1 mr-4" style="min-width: 60px">{{ $t('scrub') }}</span>
++              <v-text-field
++                v-model="mergerfsSettingsDialog.sync.scrub.schedule"
++                :label="$t('scrub schedule (cron)')"
++                :disabled="!mergerfsSettingsDialog.sync.scrub.enabled"
++                hide-details="auto"
++                density="compact"
++                append-inner-icon="mdi-calendar-clock"
++                @click:append-inner="openCronDialog(mergerfsSettingsDialog.sync.scrub.schedule, (schedule) => (mergerfsSettingsDialog.sync.scrub.schedule = schedule))"
++              />
++            </div>
++          </helpTip>
+           <v-divider class="mt-6 mb-4"></v-divider>
+         </template>
+         <span class="text-title-medium font-weight-medium">{{ $t('options') }}</span>
+-        <v-switch
+-          v-if="mergerfsSettingsDialog.pool?.parity_devices?.length > 0"
+-          v-model="mergerfsSettingsDialog.sync.stop_applications"
+-          :label="$t('stop applications during sync')"
+-          class="mt-2"
+-          hide-details="auto"
+-          density="compact"
+-          color="green"
+-          inset
+-        />
+-        <v-text-field v-model="mergerfsSettingsDialog.minfreespace" :label="$t('minfreespace')" hide-details="auto" density="compact" class="mt-4" />
+-        <v-text-field v-model="mergerfsSettingsDialog.global_options" :label="$t('global options')" hide-details="auto" density="compact" class="mt-4" />
++        <helpTip v-if="mergerfsSettingsDialog.pool?.parity_devices?.length > 0" :text="$t('pageHelp.pools.sr_stop_apps')" inline>
++          <v-switch
++            v-model="mergerfsSettingsDialog.sync.stop_applications"
++            :label="$t('stop applications during sync')"
++            class="mt-2"
++            hide-details="auto"
++            density="compact"
++            color="green"
++            inset
++          />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.mf_minfreespace')">
++          <v-text-field v-model="mergerfsSettingsDialog.minfreespace" :label="$t('minfreespace')" hide-details="auto" density="compact" class="mt-4" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.mf_global')">
++          <v-text-field v-model="mergerfsSettingsDialog.global_options" :label="$t('global options')" hide-details="auto" density="compact" class="mt-4" />
++        </helpTip>
+         <v-divider class="mt-4 mb-4"></v-divider>
+         <span class="text-title-medium font-weight-medium">{{ $t('mergerfs policies') }}</span>
+         <div>
+@@ -1551,12 +1709,18 @@
+           </v-btn>
+           <v-slide-y-transition>
+             <div v-if="mergerfsSettingsDialog.showAdvanced">
+-              <v-text-field v-model="mergerfsSettingsDialog.mergerfsOptions" :label="$t('mergerfs options')" hide-details="auto" class="mt-2 mb-4" />
++              <helpTip :text="$t('pageHelp.pools.mf_options')">
++                <v-text-field v-model="mergerfsSettingsDialog.mergerfsOptions" :label="$t('mergerfs options')" hide-details="auto" class="mt-2 mb-4" />
++              </helpTip>
+             </div>
+           </v-slide-y-transition>
+         </div>
+-        <v-select v-model="mergerfsSettingsDialog.mergerfs_policies.create" :items="availablePolicies" :label="$t('create policy')" density="comfortable" class="mt-2" />
+-        <v-select v-model="mergerfsSettingsDialog.mergerfs_policies.search" :items="availableSearchPolicies" :label="$t('search policy')" density="comfortable" />
++        <helpTip :text="$t('pageHelp.pools.mf_policy_create')">
++          <v-select v-model="mergerfsSettingsDialog.mergerfs_policies.create" :items="availablePolicies" :label="$t('create policy')" density="comfortable" class="mt-2" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.mf_policy_search')">
++          <v-select v-model="mergerfsSettingsDialog.mergerfs_policies.search" :items="availableSearchPolicies" :label="$t('search policy')" density="comfortable" />
++        </helpTip>
+         <a href="https://trapexit.github.io/mergerfs/latest/config/functions_categories_policies/#policy-descriptions" target="_blank" class="text-primary text-decoration-underline">
+           {{ $t('see mergerfs documentation for policy descriptions') }}
+         </a>
+@@ -1564,92 +1728,100 @@
+         <span class="text-title-medium font-weight-medium">{{ $t('usage alerts') }}</span>
+         <v-row class="mt-4">
+           <v-col cols="12" md="6">
+-            <v-text-field v-model="mergerfsSettingsDialog.usage_alert.warning" :label="$t('warning')" type="number" suffix="%" hide-details="auto" />
++            <helpTip :text="$t('pageHelp.pools.mergerfs_warning')">
++              <v-text-field v-model="mergerfsSettingsDialog.usage_alert.warning" :label="$t('warning')" type="number" suffix="%" hide-details="auto" />
++            </helpTip>
+           </v-col>
+           <v-col cols="12" md="6">
+-            <v-text-field v-model="mergerfsSettingsDialog.usage_alert.alert" :label="$t('alert')" type="number" suffix="%" hide-details="auto" />
++            <helpTip :text="$t('pageHelp.pools.mergerfs_alert')">
++              <v-text-field v-model="mergerfsSettingsDialog.usage_alert.alert" :label="$t('alert')" type="number" suffix="%" hide-details="auto" />
++            </helpTip>
+           </v-col>
+         </v-row>
+         <v-divider class="mt-6 mb-4"></v-divider>
+         <span class="text-title-medium font-weight-medium">{{ $t('spindown') }}</span>
+-        <div v-if="mergerfsSettingsDialog.pool && mergerfsSettingsDialog.pool.data_devices.length > 0" class="mt-4">
+-          <div class="d-flex align-center justify-space-between mb-2">
+-            <span class="text-body-2 font-weight-medium">{{ $t('data devices') }}</span>
+-            <v-btn
+-              v-if="getAvailableSpindownDevices(mergerfsSettingsDialog.pool, mergerfsSettingsDialog.pool.data_devices, mergerfsSettingsDialog.spindown.data_devices).length > 0"
+-              variant="text"
+-              size="small"
+-              color="success"
+-              prepend-icon="mdi-plus"
+-              @click="openAddSpindownDeviceDialog('mergerfs-data', mergerfsSettingsDialog.pool, mergerfsSettingsDialog.pool.data_devices, mergerfsSettingsDialog.spindown.data_devices)"
+-            >
+-              {{ $t('add') }}
+-            </v-btn>
++        <helpTip v-if="mergerfsSettingsDialog.pool && mergerfsSettingsDialog.pool.data_devices.length > 0" :text="$t('pageHelp.pools.spindown')">
++          <div class="mt-4">
++            <div class="d-flex align-center justify-space-between mb-2">
++              <span class="text-body-2 font-weight-medium">{{ $t('data devices') }}</span>
++              <v-btn
++                v-if="getAvailableSpindownDevices(mergerfsSettingsDialog.pool, mergerfsSettingsDialog.pool.data_devices, mergerfsSettingsDialog.spindown.data_devices).length > 0"
++                variant="text"
++                size="small"
++                color="success"
++                prepend-icon="mdi-plus"
++                @click="openAddSpindownDeviceDialog('mergerfs-data', mergerfsSettingsDialog.pool, mergerfsSettingsDialog.pool.data_devices, mergerfsSettingsDialog.spindown.data_devices)"
++              >
++                {{ $t('add') }}
++              </v-btn>
++            </div>
++            <v-sheet v-if="!mergerfsSettingsDialog.spindown.data_devices.length" border rounded class="pa-4 text-center text-medium-emphasis mb-2">
++              {{ $t('no devices') }}
++            </v-sheet>
++            <v-sheet v-for="(spindownDevice, idx) in mergerfsSettingsDialog.spindown.data_devices" :key="idx" border rounded class="pa-3 mb-2">
++              <v-row align="center" no-gutters>
++                <v-col class="flex-grow-1">
++                  <span class="text-body-2">{{ spindownDevice.device }}</span>
++                </v-col>
++                <v-col class="flex-grow-0 pl-2" style="min-width: 120px">
++                  <v-text-field
++                    v-model.number="spindownDevice.value"
++                    type="number"
++                    density="compact"
++                    :placeholder="$t('spindown (min)')"
++                    hide-details
++                    variant="outlined"
++                    @blur="ensureSpindownNull(spindownDevice)"
++                  />
++                </v-col>
++                <v-col class="flex-grow-0 pl-2">
++                  <v-btn icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(mergerfsSettingsDialog.spindown.data_devices, spindownDevice.slot)" />
++                </v-col>
++              </v-row>
++            </v-sheet>
+           </div>
+-          <v-sheet v-if="!mergerfsSettingsDialog.spindown.data_devices.length" border rounded class="pa-4 text-center text-medium-emphasis mb-2">
+-            {{ $t('no devices') }}
+-          </v-sheet>
+-          <v-sheet v-for="(spindownDevice, idx) in mergerfsSettingsDialog.spindown.data_devices" :key="idx" border rounded class="pa-3 mb-2">
+-            <v-row align="center" no-gutters>
+-              <v-col class="flex-grow-1">
+-                <span class="text-body-2">{{ spindownDevice.device }}</span>
+-              </v-col>
+-              <v-col class="flex-grow-0 pl-2" style="min-width: 120px">
+-                <v-text-field
+-                  v-model.number="spindownDevice.value"
+-                  type="number"
+-                  density="compact"
+-                  :placeholder="$t('spindown (min)')"
+-                  hide-details
+-                  variant="outlined"
+-                  @blur="ensureSpindownNull(spindownDevice)"
+-                />
+-              </v-col>
+-              <v-col class="flex-grow-0 pl-2">
+-                <v-btn icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(mergerfsSettingsDialog.spindown.data_devices, spindownDevice.slot)" />
+-              </v-col>
+-            </v-row>
+-          </v-sheet>
+-        </div>
+-        <div v-if="mergerfsSettingsDialog.pool && mergerfsSettingsDialog.pool.parity_devices.length > 0" class="mt-6">
+-          <div class="d-flex align-center justify-space-between mb-2">
+-            <span class="text-body-2 font-weight-medium">{{ $t('parity devices') }}</span>
+-            <v-btn
+-              v-if="getAvailableSpindownDevices(mergerfsSettingsDialog.pool, mergerfsSettingsDialog.pool.parity_devices, mergerfsSettingsDialog.spindown.parity_devices).length > 0"
+-              variant="text"
+-              size="small"
+-              color="success"
+-              prepend-icon="mdi-plus"
+-              @click="openAddSpindownDeviceDialog('mergerfs-parity', mergerfsSettingsDialog.pool, mergerfsSettingsDialog.pool.parity_devices, mergerfsSettingsDialog.spindown.parity_devices)"
+-            >
+-              {{ $t('add') }}
+-            </v-btn>
++        </helpTip>
++        <helpTip v-if="mergerfsSettingsDialog.pool && mergerfsSettingsDialog.pool.parity_devices.length > 0" :text="$t('pageHelp.pools.spindown')">
++          <div class="mt-6">
++            <div class="d-flex align-center justify-space-between mb-2">
++              <span class="text-body-2 font-weight-medium">{{ $t('parity devices') }}</span>
++              <v-btn
++                v-if="getAvailableSpindownDevices(mergerfsSettingsDialog.pool, mergerfsSettingsDialog.pool.parity_devices, mergerfsSettingsDialog.spindown.parity_devices).length > 0"
++                variant="text"
++                size="small"
++                color="success"
++                prepend-icon="mdi-plus"
++                @click="openAddSpindownDeviceDialog('mergerfs-parity', mergerfsSettingsDialog.pool, mergerfsSettingsDialog.pool.parity_devices, mergerfsSettingsDialog.spindown.parity_devices)"
++              >
++                {{ $t('add') }}
++              </v-btn>
++            </div>
++            <v-sheet v-if="!mergerfsSettingsDialog.spindown.parity_devices.length" border rounded class="pa-4 text-center text-medium-emphasis mb-2">
++              {{ $t('no devices') }}
++            </v-sheet>
++            <v-sheet v-for="(spindownDevice, idx) in mergerfsSettingsDialog.spindown.parity_devices" :key="idx" border rounded class="pa-3 mb-2">
++              <v-row align="center" no-gutters>
++                <v-col class="flex-grow-1">
++                  <span class="text-body-2">{{ spindownDevice.device }}</span>
++                </v-col>
++                <v-col class="flex-grow-0 pl-2" style="min-width: 120px">
++                  <v-text-field
++                    v-model.number="spindownDevice.value"
++                    type="number"
++                    density="compact"
++                    :placeholder="$t('spindown (min)')"
++                    hide-details
++                    variant="outlined"
++                    @blur="ensureSpindownNull(spindownDevice)"
++                  />
++                </v-col>
++                <v-col class="flex-grow-0 pl-2">
++                  <v-btn icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(mergerfsSettingsDialog.spindown.parity_devices, spindownDevice.slot)" />
++                </v-col>
++              </v-row>
++            </v-sheet>
+           </div>
+-          <v-sheet v-if="!mergerfsSettingsDialog.spindown.parity_devices.length" border rounded class="pa-4 text-center text-medium-emphasis mb-2">
+-            {{ $t('no devices') }}
+-          </v-sheet>
+-          <v-sheet v-for="(spindownDevice, idx) in mergerfsSettingsDialog.spindown.parity_devices" :key="idx" border rounded class="pa-3 mb-2">
+-            <v-row align="center" no-gutters>
+-              <v-col class="flex-grow-1">
+-                <span class="text-body-2">{{ spindownDevice.device }}</span>
+-              </v-col>
+-              <v-col class="flex-grow-0 pl-2" style="min-width: 120px">
+-                <v-text-field
+-                  v-model.number="spindownDevice.value"
+-                  type="number"
+-                  density="compact"
+-                  :placeholder="$t('spindown (min)')"
+-                  hide-details
+-                  variant="outlined"
+-                  @blur="ensureSpindownNull(spindownDevice)"
+-                />
+-              </v-col>
+-              <v-col class="flex-grow-0 pl-2">
+-                <v-btn icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(mergerfsSettingsDialog.spindown.parity_devices, spindownDevice.slot)" />
+-              </v-col>
+-            </v-row>
+-          </v-sheet>
+-        </div>
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+@@ -1667,19 +1839,21 @@
+       <v-card-text style="overflow: auto; flex: 1">
+         <template v-if="nonraidSettingsDialog.pool?.parity_devices?.length > 0">
+           <span class="text-title-medium font-weight-medium">{{ $t('nonraid schedules') }}</span>
+-          <div class="d-flex align-center mb-4 mt-4">
+-            <v-switch v-model="nonraidSettingsDialog.check.enabled" hide-details="auto" density="compact" color="green" inset class="mr-2 flex-grow-0" />
+-            <span class="text-body-1 mr-4" style="min-width: 60px">{{ $t('check') }}</span>
+-            <v-text-field
+-              v-model="nonraidSettingsDialog.check.schedule"
+-              :label="$t('check schedule (cron)')"
+-              :disabled="!nonraidSettingsDialog.check.enabled"
+-              hide-details="auto"
+-              density="compact"
+-              append-inner-icon="mdi-calendar-clock"
+-              @click:append-inner="openCronDialog(nonraidSettingsDialog.check.schedule, (schedule) => (nonraidSettingsDialog.check.schedule = schedule))"
+-            />
+-          </div>
++          <helpTip :text="$t('pageHelp.pools.nr_check_on') + ' ' + $t('pageHelp.pools.nr_check_when')">
++            <div class="d-flex align-center mb-4 mt-4">
++              <v-switch v-model="nonraidSettingsDialog.check.enabled" hide-details="auto" density="compact" color="green" inset class="mr-2 flex-grow-0" />
++              <span class="text-body-1 mr-4" style="min-width: 60px">{{ $t('check') }}</span>
++              <v-text-field
++                v-model="nonraidSettingsDialog.check.schedule"
++                :label="$t('check schedule (cron)')"
++                :disabled="!nonraidSettingsDialog.check.enabled"
++                hide-details="auto"
++                density="compact"
++                append-inner-icon="mdi-calendar-clock"
++                @click:append-inner="openCronDialog(nonraidSettingsDialog.check.schedule, (schedule) => (nonraidSettingsDialog.check.schedule = schedule))"
++              />
++            </div>
++          </helpTip>
+ 
+           <v-divider class="mt-6 mb-4"></v-divider>
+         </template>
+@@ -1687,94 +1861,102 @@
+         <span class="text-title-medium font-weight-medium">{{ $t('usage alerts') }}</span>
+         <v-row class="mt-4">
+           <v-col cols="12" md="6">
+-            <v-text-field v-model="nonraidSettingsDialog.usage_alert.warning" :label="$t('warning')" type="number" suffix="%" hide-details="auto" />
++            <helpTip :text="$t('pageHelp.pools.nonraid_warning')">
++              <v-text-field v-model="nonraidSettingsDialog.usage_alert.warning" :label="$t('warning')" type="number" suffix="%" hide-details="auto" />
++            </helpTip>
+           </v-col>
+           <v-col cols="12" md="6">
+-            <v-text-field v-model="nonraidSettingsDialog.usage_alert.alert" :label="$t('alert')" type="number" suffix="%" hide-details="auto" />
++            <helpTip :text="$t('pageHelp.pools.nonraid_alert')">
++              <v-text-field v-model="nonraidSettingsDialog.usage_alert.alert" :label="$t('alert')" type="number" suffix="%" hide-details="auto" />
++            </helpTip>
+           </v-col>
+         </v-row>
+ 
+         <v-divider class="mt-6 mb-4"></v-divider>
+ 
+         <span class="text-title-medium font-weight-medium">{{ $t('spindown') }}</span>
+-        <div v-if="nonraidSettingsDialog.pool && nonraidSettingsDialog.pool.data_devices.length > 0" class="mt-4">
+-          <div class="d-flex align-center justify-space-between mb-2">
+-            <span class="text-body-2 font-weight-medium">{{ $t('data devices') }}</span>
+-            <v-btn
+-              v-if="getAvailableSpindownDevices(nonraidSettingsDialog.pool, nonraidSettingsDialog.pool.data_devices, nonraidSettingsDialog.spindown.data_devices).length > 0"
+-              variant="text"
+-              size="small"
+-              color="success"
+-              prepend-icon="mdi-plus"
+-              @click="openAddSpindownDeviceDialog('nonraid-data', nonraidSettingsDialog.pool, nonraidSettingsDialog.pool.data_devices, nonraidSettingsDialog.spindown.data_devices)"
+-            >
+-              {{ $t('add') }}
+-            </v-btn>
++        <helpTip v-if="nonraidSettingsDialog.pool && nonraidSettingsDialog.pool.data_devices.length > 0" :text="$t('pageHelp.pools.spindown')">
++          <div class="mt-4">
++            <div class="d-flex align-center justify-space-between mb-2">
++              <span class="text-body-2 font-weight-medium">{{ $t('data devices') }}</span>
++              <v-btn
++                v-if="getAvailableSpindownDevices(nonraidSettingsDialog.pool, nonraidSettingsDialog.pool.data_devices, nonraidSettingsDialog.spindown.data_devices).length > 0"
++                variant="text"
++                size="small"
++                color="success"
++                prepend-icon="mdi-plus"
++                @click="openAddSpindownDeviceDialog('nonraid-data', nonraidSettingsDialog.pool, nonraidSettingsDialog.pool.data_devices, nonraidSettingsDialog.spindown.data_devices)"
++              >
++                {{ $t('add') }}
++              </v-btn>
++            </div>
++            <v-sheet v-if="!nonraidSettingsDialog.spindown.data_devices.length" border rounded class="pa-4 text-center text-medium-emphasis mb-2">
++              {{ $t('no devices') }}
++            </v-sheet>
++            <v-sheet v-for="(spindownDevice, idx) in nonraidSettingsDialog.spindown.data_devices" :key="idx" border rounded class="pa-3 mb-2">
++              <v-row align="center" no-gutters>
++                <v-col class="flex-grow-1">
++                  <span class="text-body-2">{{ spindownDevice.device }}</span>
++                </v-col>
++                <v-col class="flex-grow-0 pl-2" style="min-width: 120px">
++                  <v-text-field
++                    v-model.number="spindownDevice.value"
++                    type="number"
++                    density="compact"
++                    :placeholder="$t('spindown (min)')"
++                    hide-details
++                    variant="outlined"
++                    @blur="ensureSpindownNull(spindownDevice)"
++                  />
++                </v-col>
++                <v-col class="flex-grow-0 pl-2">
++                  <v-btn icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(nonraidSettingsDialog.spindown.data_devices, spindownDevice.slot)" />
++                </v-col>
++              </v-row>
++            </v-sheet>
+           </div>
+-          <v-sheet v-if="!nonraidSettingsDialog.spindown.data_devices.length" border rounded class="pa-4 text-center text-medium-emphasis mb-2">
+-            {{ $t('no devices') }}
+-          </v-sheet>
+-          <v-sheet v-for="(spindownDevice, idx) in nonraidSettingsDialog.spindown.data_devices" :key="idx" border rounded class="pa-3 mb-2">
+-            <v-row align="center" no-gutters>
+-              <v-col class="flex-grow-1">
+-                <span class="text-body-2">{{ spindownDevice.device }}</span>
+-              </v-col>
+-              <v-col class="flex-grow-0 pl-2" style="min-width: 120px">
+-                <v-text-field
+-                  v-model.number="spindownDevice.value"
+-                  type="number"
+-                  density="compact"
+-                  :placeholder="$t('spindown (min)')"
+-                  hide-details
+-                  variant="outlined"
+-                  @blur="ensureSpindownNull(spindownDevice)"
+-                />
+-              </v-col>
+-              <v-col class="flex-grow-0 pl-2">
+-                <v-btn icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(nonraidSettingsDialog.spindown.data_devices, spindownDevice.slot)" />
+-              </v-col>
+-            </v-row>
+-          </v-sheet>
+-        </div>
+-        <div v-if="nonraidSettingsDialog.pool && nonraidSettingsDialog.pool.parity_devices.length > 0" class="mt-6">
+-          <div class="d-flex align-center justify-space-between mb-2">
+-            <span class="text-body-2 font-weight-medium">{{ $t('parity devices') }}</span>
+-            <v-btn
+-              v-if="getAvailableSpindownDevices(nonraidSettingsDialog.pool, nonraidSettingsDialog.pool.parity_devices, nonraidSettingsDialog.spindown.parity_devices).length > 0"
+-              variant="text"
+-              size="small"
+-              color="success"
+-              prepend-icon="mdi-plus"
+-              @click="openAddSpindownDeviceDialog('nonraid-parity', nonraidSettingsDialog.pool, nonraidSettingsDialog.pool.parity_devices, nonraidSettingsDialog.spindown.parity_devices)"
+-            >
+-              {{ $t('add') }}
+-            </v-btn>
++        </helpTip>
++        <helpTip v-if="nonraidSettingsDialog.pool && nonraidSettingsDialog.pool.parity_devices.length > 0" :text="$t('pageHelp.pools.spindown')">
++          <div class="mt-6">
++            <div class="d-flex align-center justify-space-between mb-2">
++              <span class="text-body-2 font-weight-medium">{{ $t('parity devices') }}</span>
++              <v-btn
++                v-if="getAvailableSpindownDevices(nonraidSettingsDialog.pool, nonraidSettingsDialog.pool.parity_devices, nonraidSettingsDialog.spindown.parity_devices).length > 0"
++                variant="text"
++                size="small"
++                color="success"
++                prepend-icon="mdi-plus"
++                @click="openAddSpindownDeviceDialog('nonraid-parity', nonraidSettingsDialog.pool, nonraidSettingsDialog.pool.parity_devices, nonraidSettingsDialog.spindown.parity_devices)"
++              >
++                {{ $t('add') }}
++              </v-btn>
++            </div>
++            <v-sheet v-if="!nonraidSettingsDialog.spindown.parity_devices.length" border rounded class="pa-4 text-center text-medium-emphasis mb-2">
++              {{ $t('no devices') }}
++            </v-sheet>
++            <v-sheet v-for="(spindownDevice, idx) in nonraidSettingsDialog.spindown.parity_devices" :key="idx" border rounded class="pa-3 mb-2">
++              <v-row align="center" no-gutters>
++                <v-col class="flex-grow-1">
++                  <span class="text-body-2">{{ spindownDevice.device }}</span>
++                </v-col>
++                <v-col class="flex-grow-0 pl-2" style="min-width: 120px">
++                  <v-text-field
++                    v-model.number="spindownDevice.value"
++                    type="number"
++                    density="compact"
++                    :placeholder="$t('spindown (min)')"
++                    hide-details
++                    variant="outlined"
++                    @blur="ensureSpindownNull(spindownDevice)"
++                  />
++                </v-col>
++                <v-col class="flex-grow-0 pl-2">
++                  <v-btn icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(nonraidSettingsDialog.spindown.parity_devices, spindownDevice.slot)" />
++                </v-col>
++              </v-row>
++            </v-sheet>
+           </div>
+-          <v-sheet v-if="!nonraidSettingsDialog.spindown.parity_devices.length" border rounded class="pa-4 text-center text-medium-emphasis mb-2">
+-            {{ $t('no devices') }}
+-          </v-sheet>
+-          <v-sheet v-for="(spindownDevice, idx) in nonraidSettingsDialog.spindown.parity_devices" :key="idx" border rounded class="pa-3 mb-2">
+-            <v-row align="center" no-gutters>
+-              <v-col class="flex-grow-1">
+-                <span class="text-body-2">{{ spindownDevice.device }}</span>
+-              </v-col>
+-              <v-col class="flex-grow-0 pl-2" style="min-width: 120px">
+-                <v-text-field
+-                  v-model.number="spindownDevice.value"
+-                  type="number"
+-                  density="compact"
+-                  :placeholder="$t('spindown (min)')"
+-                  hide-details
+-                  variant="outlined"
+-                  @blur="ensureSpindownNull(spindownDevice)"
+-                />
+-              </v-col>
+-              <v-col class="flex-grow-0 pl-2">
+-                <v-btn icon="mdi-delete-outline" variant="text" color="error" size="small" @click="removeSpindownDevice(nonraidSettingsDialog.spindown.parity_devices, spindownDevice.slot)" />
+-              </v-col>
+-            </v-row>
+-          </v-sheet>
+-        </div>
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+@@ -1793,10 +1975,14 @@
+         <span class="text-title-medium font-weight-medium">{{ $t('usage alerts') }}</span>
+         <v-row class="mt-4">
+           <v-col cols="12" md="6">
+-            <v-text-field v-model="singleSettingsDialog.usage_alert.warning" :label="$t('warning')" type="number" suffix="%" hide-details="auto" />
++            <helpTip :text="$t('pageHelp.pools.single_warning')">
++              <v-text-field v-model="singleSettingsDialog.usage_alert.warning" :label="$t('warning')" type="number" suffix="%" hide-details="auto" />
++            </helpTip>
+           </v-col>
+           <v-col cols="12" md="6">
+-            <v-text-field v-model="singleSettingsDialog.usage_alert.alert" :label="$t('alert')" type="number" suffix="%" hide-details="auto" />
++            <helpTip :text="$t('pageHelp.pools.single_alert')">
++              <v-text-field v-model="singleSettingsDialog.usage_alert.alert" :label="$t('alert')" type="number" suffix="%" hide-details="auto" />
++            </helpTip>
+           </v-col>
+         </v-row>
+       </v-card-text>
+@@ -1814,7 +2000,9 @@
+   <v-dialog v-model="createVpoolDialog.value" max-width="600" persistent>
+     <v-card class="pa-0" :title="t('create virtual pool')" prepend-icon="mdi-plus" style="max-height: 60vh; display: flex; flex-direction: column">
+       <v-card-text style="overflow: auto">
+-        <v-text-field v-model="createVpoolDialog.name" :label="$t('name')" density="comfortable" class="pt-2" />
++        <helpTip :text="$t('pageHelp.pools.vpool_name')">
++          <v-text-field v-model="createVpoolDialog.name" :label="$t('name')" density="comfortable" class="pt-2" />
++        </helpTip>
+         <div class="mb-4">
+           <div class="d-flex justify-space-between align-center">
+             <label class="text-body-2 font-weight-medium">{{ $t('paths') }}</label>
+@@ -1829,11 +2017,21 @@
+             </v-chip>
+           </div>
+         </div>
+-        <v-text-field v-model="createVpoolDialog.comment" :label="$t('comment')" density="comfortable" />
+-        <v-select v-model="createVpoolDialog.config.policies.create" :items="availablePolicies" :label="$t('create policy')" density="comfortable" />
+-        <v-select v-model="createVpoolDialog.config.policies.search" :items="availableSearchPolicies" :label="$t('search policy')" density="comfortable" />
+-        <v-switch v-model="createVpoolDialog.automount" :label="$t('automount')" hide-details density="compact" color="green" inset />
+-        <v-switch v-model="createVpoolDialog.config.shared" :label="$t('shared')" hide-details density="compact" color="green" inset />
++        <helpTip :text="$t('pageHelp.pools.vpool_comment')">
++          <v-text-field v-model="createVpoolDialog.comment" :label="$t('comment')" density="comfortable" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.vpool_policy_create')">
++          <v-select v-model="createVpoolDialog.config.policies.create" :items="availablePolicies" :label="$t('create policy')" density="comfortable" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.vpool_policy_search')">
++          <v-select v-model="createVpoolDialog.config.policies.search" :items="availableSearchPolicies" :label="$t('search policy')" density="comfortable" />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.vpool_automount')" inline>
++          <v-switch v-model="createVpoolDialog.automount" :label="$t('automount')" hide-details density="compact" color="green" inset />
++        </helpTip>
++        <helpTip :text="$t('pageHelp.pools.vpool_shared')" inline>
++          <v-switch v-model="createVpoolDialog.config.shared" :label="$t('shared')" hide-details density="compact" color="green" inset />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions style="flex-shrink: 0">
+@@ -1848,7 +2046,9 @@
+     <v-card>
+       <v-card-title>{{ $t('add') }} {{ $t('device') }}</v-card-title>
+       <v-card-text>
+-        <v-select v-model="addSpindownDeviceDialog.selectedDevice" :items="addSpindownDeviceDialog.availableDevices" item-title="device" item-value="slot" :label="$t('device')" />
++        <helpTip :text="$t('pageHelp.pools.spindown_device')">
++          <v-select v-model="addSpindownDeviceDialog.selectedDevice" :items="addSpindownDeviceDialog.availableDevices" item-title="device" item-value="slot" :label="$t('device')" />
++        </helpTip>
+       </v-card-text>
+       <v-divider />
+       <v-card-actions>
+@@ -1874,7 +2074,7 @@
+   <!-- Floating Action Button with Menu -->
+   <v-menu location="top">
+     <template v-slot:activator="{ props }">
+-      <v-fab v-bind="props" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
++      <v-fab v-bind="props" :aria-label="$t('actions')" :title="$t('actions')" color="primary" style="position: fixed; bottom: 32px; right: 32px; z-index: 1000" size="large" icon>
+         <v-icon color="onPrimary">mdi-dots-vertical</v-icon>
+       </v-fab>
+     </template>
+@@ -1895,6 +2095,19 @@
+   </v-menu>
+ </template>
+ 
++<style>
++/* A phone has no room for the automount explanation beside the pool name: shown, it gets a line of its own. */
++@media (max-width: 599px) {
++  .pool-head:has(.help-tip__text) {
++    flex-wrap: wrap;
++  }
++  .pool-head > .pool-head__auto:has(.help-tip__text) {
++    order: 1;
++    flex-basis: 100%;
++  }
++}
++</style>
++
+ <script setup>
+ import { ref, onMounted, onUnmounted, reactive, watch, nextTick } from 'vue';
+ import { io } from 'socket.io-client';
+@@ -1904,6 +2117,7 @@ import draggable from 'vuedraggable';
+ import CronScheduleDialog from '@/components/cronScheduleDialog.vue';
+ import fsNavigatorDialog from '@/components/fsNavigatorDialog.vue';
+ import { useApi } from '@/composables/useApi';
++import helpTip from '@/components/helpTip.vue';
+ 
+ const emit = defineEmits(['refresh-drawer', 'refresh-notifications-badge']);
+ const { call } = useApi();
