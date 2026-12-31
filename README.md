@@ -1,6 +1,10 @@
+<img src="images/feature-preview.png" alt="Feature Preview icon" width="96" align="right">
+
 # mos-feature-preview
 
 Feature preview for [MOS](https://docs.mos-official.net/), the Modular Operating System for NAS (network-attached storage), home servers and homelabs: our proposed changes to MOS, before they are merged, on a released MOS. Early fixes and features (NonRAID parity array, pools, SnapRAID, UPS, help texts, forms) behind one switch.
+
+**See the changes in pictures: [changes to MOS, before and after](https://luuvasara.github.io/mos-changes/).** That page also shows newer changes and plugins that are not in this package.
 
 Not made or endorsed by MOS. It replaces files of a running MOS. Use it where you can restart the server and reach its boot stick.
 
@@ -30,7 +34,7 @@ Before the first switch-on, `/boot/config` is copied to `/boot/feature-preview-b
 | Web pages | Help texts for fields, forms as tables, buttons with names, temperatures |
 | Parity driver | Two fixes: a disk is compared by its serial number first; a disk stays invalid when parts of it could not be rebuilt |
 
-The plugin page lists every change. They are all on or all off.
+The plugin page lists every change, and the [changes page](https://luuvasara.github.io/mos-changes/) shows many of them before and after. They are all on or all off.
 
 While it is on, MOS's automatic update is skipped, so that it does not replace the changed system by itself. You still get MOS's notice of a new version; update by hand when you want it.
 
