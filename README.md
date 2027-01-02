@@ -40,14 +40,29 @@ Before the first switch-on, `/boot/config` is copied to `/boot/feature-preview-b
 | Parity array | A data disk can be taken out; a filled disk can join and parity is built again; a missing data disk is served from parity; no start that would disable a second disk; an existing array can be registered through the API; read-only pools and disks that are not mounted |
 | Pools | Scripts before unmount and after mount; mergerfs disks with different file systems; a second yes before a disk is erased |
 | SnapRAID | Schedules of every pool are kept; failed runs are reported as failed; what is left out of parity is a setting |
-| Settings and start | Settings files are replaced in one step; Docker, LXC and virtual machines do not start when their pool is not mounted |
-| UPS | The shutdown timer starts, low limits take effect, stopped services return |
+| Settings and start | Settings files are replaced in one step; Docker, LXC and virtual machines are not started when their pool is not mounted, but not yet at a server start ([see below](#at-a-server-start)) |
+| UPS | The shutdown timer starts, low limits take effect, stopped services return when power returns, but are not asked back after a server restart ([see below](#at-a-server-start)) |
 | Web pages | Help texts for fields, forms as tables, buttons with names, temperatures |
 | Parity driver | Two fixes: a disk is compared by its serial number first; a disk stays invalid when parts of it could not be rebuilt |
 
 The plugin page lists every change, and the [changes page](https://luuvasara.github.io/mos-changes/) shows many of them before and after. They are all on or all off.
 
 While it is on, MOS's automatic update is skipped, so that it does not replace the changed system by itself. You still get MOS's notice of a new version; update by hand when you want it.
+
+## At a server start
+
+The plugin puts its files in place while the server is starting, from inside MOS's start script. Whatever runs after that as a program of its own is the changed one. The start script that is already running goes on as it was, so the changes to that script do not act during a server start:
+
+- Docker, LXC and virtual machines are still told to start when their pool is not mounted, and no notification about it is sent.
+- After a restart, what was stopped for a UPS power failure is not asked to start again. MOS starts what is set to start at a server start, as usual.
+
+What does act at a server start:
+
+- The folder of a pool that is not mounted is closed, so nothing new can be made in it while it is empty.
+- Creating or updating a container with a path on such a pool is refused.
+- The UPS shutdown timer and low limits.
+
+Once the server is up, a service of a missing pool that is switched off and on in the web pages is held back, with a notification. What a power failure stopped is started when power returns while the server is still running, and also after the UPS settings are saved.
 
 ## What switching off does not undo
 
