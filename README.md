@@ -4,6 +4,10 @@
 
 Feature preview for [MOS](https://docs.mos-official.net/), the Modular Operating System for NAS (network-attached storage), home servers and homelabs: our proposed changes to MOS, before they are merged, on a released MOS. Early fixes and features (NonRAID parity array, pools, SnapRAID, UPS, help texts, forms) behind one switch.
 
+## Why this plugin
+
+Without this plugin, a change proposed to MOS can be tried only by building the system yourself. So few people can say whether a change works for them before it is decided on. The plugin was made so that anybody with a test server can try the proposed changes and say what breaks.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshot-1-dark.png">
   <img src="images/screenshot-1.png" alt="Feature Preview page with the switch off: what the changes add, what switching off again does and does not undo, and the Apply button">
